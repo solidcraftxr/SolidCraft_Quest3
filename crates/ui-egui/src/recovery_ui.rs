@@ -101,6 +101,25 @@ pub fn start(app: &mut SolveApp, dir: &std::path::Path, interval: std::time::Dur
     }
 }
 
+/// The app may be ended from now on without a word (a headset or phone app paused or stopped,
+/// which its system kills when it needs the memory): every open design's unsaved work is written
+/// now, on this thread, and autosaving goes on as before.
+pub fn flush(app: &mut SolveApp) {
+    let Some(a) = app.autosave.as_mut() else { return };
+    let mut error = None;
+    for slot in app.docs.background_mut() {
+        if let Err(e) = save_slot(&a.dir, &mut slot.autosave, &slot.session, true, true) {
+            error.get_or_insert(e);
+        }
+    }
+    if let Err(e) = a.save(&app.session) {
+        error.get_or_insert(e);
+    }
+    if let Some(e) = error {
+        app.set_status(format!("autosave failed: {e}"), true);
+    }
+}
+
 /// The app is closing: keep unsaved work for the next launch, drop everything else.
 pub fn close(app: &mut SolveApp) {
     if let Some(mut a) = app.autosave.take() {
@@ -134,17 +153,115 @@ pub fn ago_between(now: u64, secs: u64) -> String {
     }
 }
 
+/// What the "Recover unsaved design?" prompt shows: its list, or the question Discard all asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prompt {
+    List,
+    ConfirmDiscardAll,
+}
+
+/// What the prompt shows now, `None` while nothing waits to be recovered. The desktop's window
+/// and the headset's card (`vr_tools`) both go by this.
+pub fn prompt(app: &SolveApp) -> Option<Prompt> {
+    if app.recoverable.is_empty() {
+        None
+    } else if app.recovery_discard_all {
+        Some(Prompt::ConfirmDiscardAll)
+    } else {
+        Some(Prompt::List)
+    }
+}
+
+/// One design the prompt lists, as both its windows show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offered {
+    /// Its recovery entry's id ([`Choice::Recover`], [`Choice::Discard`]).
+    pub id: String,
+    pub name: String,
+    /// Its file, how many features it has and when it was autosaved, in the user's language.
+    pub detail: String,
+}
+
+/// The designs the prompt lists, in its order (at most 20).
+pub fn offered(app: &SolveApp) -> Vec<Offered> {
+    app.recoverable
+        .iter()
+        .take(20)
+        .map(|e| {
+            let file = e.path.clone().unwrap_or_else(|| solidcraft_ui_text::tr("recovery.never_saved").to_string());
+            let detail =
+                solidcraft_ui_text::format("recovery.detail", &[("file", &file), ("features", &e.features.to_string()), ("when", &ago(e.saved_at))]);
+            Offered { id: e.id.clone(), name: e.name.clone(), detail }
+        })
+        .collect()
+}
+
+/// The question Discard all asks first: "Discard 3 autosaves?".
+pub fn discard_all_title(app: &SolveApp) -> String {
+    match app.recoverable.len() {
+        1 => solidcraft_ui_text::tr("recovery.discard_all_title_one").to_string(),
+        count => solidcraft_ui_text::format("recovery.discard_all_title", &[("count", &count.to_string())]),
+    }
+}
+
+/// An answer given in the prompt, in the desktop's window or the headset's card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// Recover the design with this entry id.
+    Recover(String),
+    /// Discard the design with this entry id.
+    Discard(String),
+    /// Keep them all for the next launch.
+    Later,
+    /// Discard all: ask first.
+    DiscardAll,
+    /// Discard all, asked and confirmed.
+    ConfirmDiscardAll,
+    /// Discard all, asked and cancelled: back to the list.
+    CancelDiscardAll,
+}
+
+/// Do what `choice` says. Both windows answer through here, so the two never differ.
+pub fn choose(app: &mut SolveApp, choice: Choice) {
+    let entry = |app: &SolveApp, id: &str| app.recoverable.iter().find(|e| e.id == id).cloned();
+    match choice {
+        Choice::Recover(id) => {
+            if let Some(e) = entry(app, &id) {
+                apply(app, e, true);
+            }
+        }
+        Choice::Discard(id) => {
+            if let Some(e) = entry(app, &id) {
+                apply(app, e, false);
+            }
+        }
+        Choice::Later => {
+            let _ = answer(app, "later", None);
+        }
+        Choice::DiscardAll => app.recovery_discard_all = true,
+        Choice::ConfirmDiscardAll => {
+            app.recovery_discard_all = false;
+            discard_all(app);
+        }
+        Choice::CancelDiscardAll => app.recovery_discard_all = false,
+    }
+}
+
 pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     // File view presents the same entries inline, without a second window covering them.
-    if app.home.open || app.recoverable.is_empty() {
-        app.recovery_discard_all = false;
-        return;
-    }
-    if app.recovery_discard_all {
-        confirm_discard_all(app, ctx);
-        return;
-    }
-    let mut act: Option<(Entry, bool)> = None;
+    let shown = if app.home.open { None } else { prompt(app) };
+    let list = match shown {
+        None => {
+            app.recovery_discard_all = false;
+            return;
+        }
+        Some(Prompt::ConfirmDiscardAll) => {
+            confirm_discard_all(app, ctx);
+            return;
+        }
+        Some(Prompt::List) => offered(app),
+    };
+    let mut act: Option<Choice> = None;
     let mut discard_all = false;
     let (closed, action) =
         ui_kit::Window::new(egui::Id::unique("sc_recover_prompt"), "restore", solidcraft_ui_text::tr_label("Recover unsaved design?"))
@@ -158,22 +275,17 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                         solidcraft_ui_text::tr_label("SolidCraft closed before these designs were saved. Their last autosave can be opened."),
                         ui_kit::Text::Report("intro", false),
                     );
-                    for (index, e) in app.recoverable.iter().take(20).enumerate() {
+                    for (index, e) in list.iter().enumerate() {
                         ui_kit::divider(ui, &format!("entry:{index}"));
                         ui_kit::label_actions(ui, &e.name, |ui| {
                             if ui_kit::button(ui, solidcraft_ui_text::tr_label("Recover"), ui_kit::Button::Normal).clicked() {
-                                act = Some((e.clone(), true));
+                                act = Some(Choice::Recover(e.id.clone()));
                             }
                             if ui_kit::button(ui, solidcraft_ui_text::tr_label("Discard"), ui_kit::Button::Normal).clicked() {
-                                act = Some((e.clone(), false));
+                                act = Some(Choice::Discard(e.id.clone()));
                             }
                         });
-                        let file = e.path.clone().unwrap_or_else(|| solidcraft_ui_text::tr("recovery.never_saved").to_string());
-                        let detail = solidcraft_ui_text::format(
-                            "recovery.detail",
-                            &[("file", &file), ("features", &e.features.to_string()), ("when", &ago(e.saved_at))],
-                        );
-                        ui_kit::text(ui, &detail, ui_kit::Text::Note(&format!("detail:{index}")));
+                        ui_kit::text(ui, &e.detail, ui_kit::Text::Note(&format!("detail:{index}")));
                     }
                 },
                 // Away from Later: it asks first, then discards every listed autosave (#9299).
@@ -184,15 +296,14 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                 },
             );
     if discard_all {
-        app.recovery_discard_all = true;
+        choose(app, Choice::DiscardAll);
         return;
     }
-    let later = closed || action != ui_kit::Action::None;
-    if let Some((entry, recover)) = act {
-        apply(app, entry, recover);
+    if let Some(choice) = act {
+        choose(app, choice);
     }
-    if later {
-        let _ = answer(app, "later", None);
+    if closed || action != ui_kit::Action::None {
+        choose(app, Choice::Later);
     }
 }
 
@@ -301,12 +412,7 @@ pub fn browser_copies_window(ctx: &egui::Context, language: &str, copies: &[Brow
 
 /// Discard all asks first; Cancel (or the close button) goes back to the list unchanged.
 fn confirm_discard_all(app: &mut SolveApp, ctx: &egui::Context) {
-    let count = app.recoverable.len();
-    let title = if count == 1 {
-        solidcraft_ui_text::tr("recovery.discard_all_title_one").to_string()
-    } else {
-        solidcraft_ui_text::format("recovery.discard_all_title", &[("count", &count.to_string())])
-    };
+    let title = discard_all_title(app);
     let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_recover_discard_all"), "delete", &title)
         .tone(ui_kit::Tone::Danger)
         .actions(solidcraft_ui_text::tr("recovery.discard_all"), solidcraft_ui_text::tr("ui.cancel"), None)
@@ -314,12 +420,9 @@ fn confirm_discard_all(app: &mut SolveApp, ctx: &egui::Context) {
             ui_kit::text(ui, solidcraft_ui_text::tr("recovery.discard_all_detail"), ui_kit::Text::Report("discard_all", false));
         });
     match action {
-        ui_kit::Action::Ok => {
-            app.recovery_discard_all = false;
-            discard_all(app);
-        }
-        ui_kit::Action::Cancel => app.recovery_discard_all = false,
-        _ if closed => app.recovery_discard_all = false,
+        ui_kit::Action::Ok => choose(app, Choice::ConfirmDiscardAll),
+        ui_kit::Action::Cancel => choose(app, Choice::CancelDiscardAll),
+        _ if closed => choose(app, Choice::CancelDiscardAll),
         _ => {}
     }
 }
@@ -414,6 +517,26 @@ mod tests {
         h.step(&json!({"restart":"crash"})).unwrap();
         h.run(&json!([{ "widget":"Recover" }])).unwrap();
         assert_eq!(h.app.session.doc.features.len(), latest, "the simulated crash must follow the zero-interval checkpoint");
+    }
+
+    /// A flush (the headset app paused) writes every dirty design at once, long before the next
+    /// autosave is due, and autosaving goes on: the app killed after it offers the work again.
+    #[test]
+    fn a_flush_keeps_every_dirty_design_before_the_next_autosave() {
+        let (mut app, dir) = app("flush", Duration::from_secs(3600));
+        name(&mut app, "Behind");
+        edit(&mut app);
+        documents::new_tab(&mut app);
+        name(&mut app, "In front");
+        edit(&mut app);
+        tick(&mut app);
+        assert!(entries(&dir).is_empty(), "nothing is due for an hour");
+        flush(&mut app);
+        let names: Vec<String> = entries(&dir).into_iter().map(|e| e.name).collect();
+        assert_eq!(names.len(), 2, "both designs kept: {names:?}");
+        assert!(app.autosave.as_ref().is_some_and(|a| a.active.is_some()), "autosaving goes on");
+        drop(app); // Killed while paused: no final save.
+        assert_eq!(restart(&dir).recoverable.len(), 2);
     }
 
     #[test]

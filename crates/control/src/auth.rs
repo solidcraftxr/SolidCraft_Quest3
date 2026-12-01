@@ -325,7 +325,11 @@ fn write_token_file_with(path: &Path, token: &str, restrict: impl FnOnce(&Path) 
     let _ = std::fs::remove_file(path);
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
-    #[cfg(unix)]
+    // Android keeps an app's folders to the app itself (its own files, and from Android 11 its
+    // external files folder too, which only it and `adb shell` reach), whatever the modes say.
+    // Modes set in the external one would shut out the storage service `adb shell` reads it
+    // through (its group's access), and the headset's token is there to be read so.
+    #[cfg(all(unix, not(target_os = "android")))]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;

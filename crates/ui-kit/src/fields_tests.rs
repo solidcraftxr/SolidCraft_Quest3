@@ -213,6 +213,138 @@ fn numeric_unit_prefix_parsing_preserves_complete_values_and_identifiers() {
     }
 }
 
+/// The headset's hand changing numbers (`hand_scrub`): a form of five expression rows and two
+/// number fields.
+struct HandForm {
+    length: String,
+    formula: String,
+    radius: String,
+    count: String,
+    empty: String,
+    share: f32,
+    whole: u16,
+}
+
+impl HandForm {
+    fn new() -> HandForm {
+        HandForm {
+            length: "10 mm".into(),
+            formula: "2*w".into(),
+            radius: "2,5mm".into(),
+            count: "3".into(),
+            empty: String::new(),
+            share: 0.5,
+            whole: 40,
+        }
+    }
+
+    /// One pass of the form in `ctx`: each row's accepted Enter, each number field's change.
+    fn pass(&mut self, ctx: &egui::Context) -> ([bool; 5], [bool; 2], egui::FullOutput) {
+        let mut enters = [false; 5];
+        let mut changed = [false; 2];
+        let output = raw_frame(ctx, egui::RawInput::default(), |ui| {
+            ui.set_width(320.0);
+            scope(ui, |ui| {
+                enters[0] = expr_row(ui, "Length", &mut self.length);
+                enters[1] = expr_row(ui, "Formula", &mut self.formula);
+                enters[2] = expr_row_positive(ui, "Radius", &mut self.radius);
+                enters[3] = count_row(ui, "Count", &mut self.count, &Count { min: 1, max: 9, eval: &|t: &str| parse_number(t) });
+                enters[4] = expr_row(ui, "Empty", &mut self.empty);
+                changed[0] = row(ui, "Share", |ui| number_field(ui, &mut self.share, 0.0..=2.0, 0.05, "")).changed();
+                changed[1] = row(ui, "Whole", |ui| number_field(ui, &mut self.whole, 1..=500, 1.0, " px")).changed();
+            });
+        });
+        (enters, changed, output)
+    }
+}
+
+/// A context that offers its number fields to the hand says where each is and what it holds: a
+/// plain number with its unit as typed, a formula as a formula (an empty field not at all), a
+/// count with its limits, a row that stops at zero as one, a number field with its limits, drag
+/// step and unit. A drive gives an expression field the value as typed text, at the precision
+/// asked, its unit kept, and a number field the value within its limits as a change; a formula is
+/// never rewritten; the driven field is lit with the caption; a committed drive is the row's
+/// accepted Enter.
+#[test]
+fn a_hand_drives_number_fields_as_typing_and_enter_do() {
+    use hand_scrub::{ScrubDrive, ScrubKind};
+    let ctx = context();
+    install_expressions(&ctx, std::sync::Arc::new(UnitExpressions));
+    let mut form = HandForm::new();
+    hand_scrub::offer(&ctx, true);
+    form.pass(&ctx);
+    let fields = hand_scrub::fields(&ctx);
+    let labels: Vec<&str> = fields.iter().map(|f| f.label.as_str()).collect();
+    assert_eq!(labels, ["Length", "Formula", "Radius", "Count", "Share", "Whole"], "an empty field is not offered");
+    let of = |label: &str| fields.iter().find(|f| f.label == label).cloned().unwrap();
+    assert_eq!(of("Length").kind, ScrubKind::Literal(Literal { number: 10.0, unit: " mm".into(), comma: false }));
+    assert_eq!(of("Formula").kind, ScrubKind::Formula);
+    assert_eq!(of("Radius").kind, ScrubKind::Literal(Literal { number: 2.5, unit: "mm".into(), comma: true }));
+    assert!(of("Radius").stops_at_zero && !of("Length").stops_at_zero);
+    assert_eq!((of("Count").count, of("Length").count), (Some((1, 9)), None));
+    assert_eq!(of("Share").kind, ScrubKind::Number { value: 0.5, min: 0.0, max: 2.0, speed: 0.05, whole: false, suffix: String::new() });
+    assert!(matches!(of("Whole").kind, ScrubKind::Number { whole: true, min: 1.0, max: 500.0, .. }));
+    assert!(fields.iter().all(|f| f.rect.is_positive()), "{fields:?}");
+    let drive = |field: &str, value: f64, precision: f64, commit: bool| {
+        Some(ScrubDrive { id: of(field).id, value: Some(value), precision, caption: "12.5 mm · 1 mm".into(), commit })
+    };
+    // Moving: the text as typed, nothing committed, the caption shown.
+    hand_scrub::drive(&ctx, drive("Length", 12.5, 0.1, false));
+    let (enters, _, output) = form.pass(&ctx);
+    assert_eq!(form.length, "12.5 mm");
+    assert_eq!(enters, [false; 5]);
+    assert!(text_shapes(&output).any(|s| s.galley.text() == "12.5 mm · 1 mm"), "the caption is shown");
+    // Let go: committed as Enter commits.
+    hand_scrub::drive(&ctx, drive("Length", 12.5, 0.1, true));
+    let (enters, _, _) = form.pass(&ctx);
+    assert_eq!((form.length.as_str(), enters), ("12.5 mm", [true, false, false, false, false]));
+    // The unit and the decimal mark as typed; a count's whole number.
+    hand_scrub::drive(&ctx, drive("Radius", 3.25, 0.01, false));
+    form.pass(&ctx);
+    assert_eq!(form.radius, "3,25mm");
+    hand_scrub::drive(&ctx, drive("Count", 7.0, 1.0, true));
+    let (enters, _, _) = form.pass(&ctx);
+    assert_eq!((form.count.as_str(), enters[3]), ("7", true));
+    // A formula is never rewritten.
+    hand_scrub::drive(&ctx, Some(ScrubDrive { id: of("Formula").id, value: Some(5.0), precision: 1.0, caption: "A formula".into(), commit: true }));
+    let (_, _, output) = form.pass(&ctx);
+    assert_eq!(form.formula, "2*w");
+    assert!(text_shapes(&output).any(|s| s.galley.text() == "A formula"));
+    // A number field takes the value as a change, within its limits.
+    hand_scrub::drive(&ctx, drive("Share", 1.25, 0.01, false));
+    let (_, changed, _) = form.pass(&ctx);
+    assert_eq!((form.share, changed), (1.25, [true, false]));
+    hand_scrub::drive(&ctx, drive("Share", 7.0, 0.01, false));
+    form.pass(&ctx);
+    assert_eq!(form.share, 2.0, "kept within its limits");
+    let (_, changed, _) = form.pass(&ctx);
+    assert_eq!(changed, [false, false], "the same value again is no change");
+    hand_scrub::drive(&ctx, drive("Whole", 120.0, 1.0, true));
+    form.pass(&ctx);
+    assert_eq!(form.whole, 120);
+    hand_scrub::drive(&ctx, None);
+}
+
+/// A context that does not offer its fields (the desktop's) offers none and takes no drive: its
+/// fields draw and behave as they always have.
+#[test]
+fn a_context_that_does_not_offer_its_fields_takes_no_drive() {
+    let ctx = context();
+    install_expressions(&ctx, std::sync::Arc::new(UnitExpressions));
+    let mut form = HandForm::new();
+    // Offered once to learn an id, then not.
+    hand_scrub::offer(&ctx, true);
+    form.pass(&ctx);
+    let id = hand_scrub::fields(&ctx).first().map(|f| f.id).unwrap();
+    hand_scrub::offer(&ctx, false);
+    let drive = hand_scrub::ScrubDrive { id, value: Some(99.0), precision: 1.0, caption: "caption".into(), commit: true };
+    hand_scrub::drive(&ctx, Some(drive));
+    let (enters, changed, output) = form.pass(&ctx);
+    assert!(hand_scrub::fields(&ctx).is_empty());
+    assert_eq!((form.length.as_str(), enters, changed), ("10 mm", [false; 5], [false; 2]));
+    assert!(!text_shapes(&output).any(|s| s.galley.text() == "caption"));
+}
+
 #[test]
 fn numeric_preview_pause_restarts_after_each_edit() {
     let ctx = context();

@@ -1,0 +1,25 @@
+[package]
+name = "solidcraft-vr-ui"
+description = "SolidCraft's VR interface: the headset's frames, what they draw, and how the controllers work the app (the belt, menus, windows and pointers), shared by the desktop app's VR view and the standalone headset app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Where the xr crate has an OpenXR session: the crate is empty elsewhere (src/lib.rs).
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))'.dependencies]
+egui = { workspace = true }
+egui-wgpu = { workspace = true }
+log = { workspace = true }
+serde_json = { workspace = true }
+solidcraft-engine = { workspace = true }
+solidcraft-theme = { workspace = true }
+solidcraft-ui-egui = { workspace = true }
+solidcraft-ui-text = { workspace = true }
+solidcraft-viewport-gpu = { workspace = true }
+# The room's maths, the grab and the controllers' marks; the OpenXR session under them.
+solidcraft-vr = { workspace = true }
+solidcraft-xr = { workspace = true }

@@ -1,0 +1,3460 @@
+//! Editing and dimensioning an open sketch with the right hand's grab sphere (docs/vr.md,
+//! "Editing and dimensioning a sketch by hand"). What of the sketch the sphere is on, the drags,
+//! the values and the dimensions placed are the app's (`ui_egui::vr_sketch_edit`, on the sketch's
+//! exact geometry and through its commands); the value's change follows the hand as a handle's
+//! does (`solidcraft_vr::handles::Drag`). Here they meet the frame:
+//!
+//! - **What the sphere is on**, while a sketch is open: a point anywhere in it, else a curve it
+//!   reaches, else a dimension's value within [`TEXT_REACH`] past it, else a relation's glyph, else
+//!   a body's corner or edge (the workpiece's, for a relation or a dimension to tie the sketch to:
+//!   lit where it is; once selected, where it lands on the sketch's plane is drawn dotted, a dot
+//!   for a corner, in the selection's colour), else the closed shape it is over; lit in the
+//!   sphere's red (a glyph with what it ties). What a
+//!   press takes with it is the sphere's size's ([`Step::choice`]), all of it lit while the sphere
+//!   hovers: at its smallest that one thing alone; at the next every point and every curve in it
+//!   together; at the largest and past it every closed shape it is over too. Whatever is alone in
+//!   the sphere is taken at every size.
+//! - **Right B with the right grip held** on one of them deletes it (the whole selection when it
+//!   is in it, and everything the press took), as the window's Delete does
+//!   ([`SketchEdit::back`]).
+//! - **The right grip** pressed on one of them is this module's until let go ([`take_right_grip`]):
+//!   let go without moving (a tap), what the press takes is selected, in place of the selection, or
+//!   added to it with the left grip held (so press after press gathers a selection); a tap on what
+//!   is all selected already takes that out of the selection instead, the rest staying (tap, tap
+//!   toggles); moved [`DRAG_START`], a point or a curve is dragged as the mouse drags it, with
+//!   everything selected when it is (what the press takes joins the selection first with the left
+//!   grip held, or when the press was on something already selected; else it is the selection),
+//!   and stays selected when let go. What can turn (a
+//!   curve, a point dragged with a selection) also turns with the hand's twist about the sketch's
+//!   normal, past [`TWIST_START`], about where the hand took hold, in the same frame as the move
+//!   and as far as the constraints let it. Moved [`SCRUB_START`] on a value, the value follows the
+//!   hand up and down. Pressed on nothing, it is the model's grab as ever.
+//! - **The Dimension tool**, while the left trigger is held, pressed with the right hand idle (a
+//!   momentary button), or armed from the tool arc until B ([`SketchEdit::arm_dimension`]): each
+//!   right grip press on a point or a curve picks it, and as soon as the picks make a dimension it
+//!   stands on the sketch with its value. The trigger let go, the grip goes back to its own work at
+//!   once (picks that made no dimension go); the dimension standing stays: right A keeps it, right
+//!   B takes it back. Its value changed by the grip while the trigger still holds the tool is
+//!   unsnapped. Pressed with the right hand busy (drawing, holding something of the sketch, a
+//!   number or a handle changing), the trigger is that work's snap until let go instead.
+//! - **While a drag or a value's change is live**, the left trigger held is the snap (a tick in the
+//!   right hand at each step it takes: a dragged point on the grid, a curve or a selection dragged
+//!   by it in whole steps, a turn by whole angle steps, a value by its step) and the left stick the
+//!   level, about the snapping's
+//!   centre ([`Step::centre`]): they select nothing and undo nothing. The left grip snaps nothing:
+//!   it stays the model's, and gathers the selection.
+//! - **Drawn in the room**: the sketch's dimensions (their lines and their values), what the sphere
+//!   is on in the sphere's red, the Dimension tool's picks in the accent; the readout inside the
+//!   right controller.
+//!
+//! [`take_right_grip`]: SketchEdit::take_right_grip
+
+use serde_json::{Value, json};
+use solidcraft_ui_egui::SolveApp;
+use solidcraft_ui_egui::ui_kit::{Literal, scrub_text};
+use solidcraft_ui_egui::vr_handles::Unit;
+use solidcraft_ui_egui::vr_sketch_edit::{self as edit, On};
+use solidcraft_vr::handles::Drag as ValueDrag;
+use solidcraft_vr::marks::{self, Vertex};
+use solidcraft_vr::room::Transform;
+use solidcraft_vr::scrub::{Felt, Level, Quantity};
+use solidcraft_xr::input::{Button, HandInput, Pulse};
+
+use crate::grab_sphere::HAND;
+use crate::handles::{READOUT_EVERY, WRITE_BUSY, WRITE_EVERY};
+use crate::number_scrub::{LEVEL, REFUSED, STARTED, STEPPED};
+
+/// The other hand: its trigger snaps and its stick sets the level while the right hand drags.
+const OTHER: usize = 1 - HAND;
+
+/// The most dimensions' values standing in the room at once: the nearest the head.
+pub(crate) const MAX_DIMS: usize = 24;
+
+/// The most pieces a dimension's lines are drawn with, and a lit or picked curve.
+const DIM_SEGMENTS: usize = 48;
+const CURVE_SEGMENTS: usize = 160;
+
+/// The most curves, points and closed shapes' loops lit together, of everything a press takes at
+/// once at the sphere's larger sizes (a chain of curves at the next size lit whole).
+const MAX_LIT: usize = 48;
+
+/// The most pieces of where the selected body edges and corners land on the sketch's plane drawn
+/// at once.
+const MAX_PROJECTED: usize = 8;
+
+/// Where a selected body edge lands on the sketch's plane is drawn dotted: dashes this long, this
+/// far apart (room metres), at most [`CURVE_SEGMENTS`] dashes a piece.
+const DASH: f64 = 0.003;
+const DASH_GAP: f64 = 0.002;
+
+/// A circle's or an arc's centre, drawn as the window draws a sketch point: half the side of its
+/// square, and the radius of the ring round a selected one (room metres; the window's are 5 and
+/// 12 points across), the ring in so many pieces, and at most so many centres.
+const CENTRE_HALF: f64 = 0.0015;
+const CENTRE_RING: f64 = 0.0035;
+const RING_SEGMENTS: usize = 10;
+const MAX_CENTRES: usize = 64;
+
+/// The sketch's origin: its X and Y arrows' length in the room whatever the model's scale, their
+/// heads' length and how far off the shaft they spread (radians), and half their width (metres).
+const ORIGIN_ARROW: f64 = 0.015;
+const ORIGIN_HEAD: f64 = 0.004;
+const ORIGIN_SPREAD: f64 = 0.45;
+const ORIGIN_HALF_WIDTH: f64 = 0.0007;
+
+/// A relation's glyph: its side in the room (metres) whatever the model's scale, how far past the
+/// sphere it is reached (a share of its side, as the window's pointer reaches its glyphs), at
+/// most so many standing at once (the nearest the head), and at most so many curves and points it
+/// ties lit with it.
+const GLYPH_SIZE: f64 = 0.01;
+const GLYPH_REACH: f64 = 0.6;
+pub(crate) const MAX_GLYPHS: usize = 32;
+const MAX_TIES: usize = 4;
+
+/// Where the grab sphere meets the sketch's plane: the ring of the cut in so many pieces; the
+/// shadow under its middle shows from this many of its radii off the plane, and at least this far
+/// (room metres), growing to this half side (metres) as the sphere comes down to the plane.
+const CONTACT_SEGMENTS: usize = 32;
+const CONTACT_REACH_RADII: f64 = 3.0;
+const CONTACT_REACH_LEAST: f64 = 0.03;
+const SHADOW_HALF: f64 = 0.002;
+
+/// Switches for measuring, live, what an open sketch's work on every frame costs (above 0.5 on,
+/// as by default; off, that work is not done and nothing else changes): the bodies' corners and
+/// edges looked for under the sphere when it is on nothing of the sketch (`vr_sketch_edit`'s
+/// `touched`: off, they are not taken); the relations' glyphs laid out (off, none stand); and the
+/// drawing's and a drag's snapping measured onto the edges of model faces in the sketch's plane
+/// (`vr_sketch_draw::snap`'s last stage: off, only its worked-out points are offered).
+const SKETCH_MODEL_TOUCH: f64 = 1.0;
+const SKETCH_GLYPHS: f64 = 1.0;
+const SNAP_MODEL_EDGES: f64 = 1.0;
+
+/// Whether the snapping measures onto the model faces' edges now ([`SNAP_MODEL_EDGES`]), for the
+/// drawing (`sketch_draw`) and a drag alike.
+pub(crate) fn snap_model_edges() -> bool {
+    solidcraft_vr::tune!(SNAP_MODEL_EDGES) > 0.5
+}
+
+/// The signs [`SketchEdit::boards`] puts up: the dimensions' values, then the relations' glyphs.
+pub(crate) const SLOTS: usize = MAX_DIMS + MAX_GLYPHS;
+
+/// The most vertices [`SketchEdit::vertices`] makes: the dimensions' lines, three curves (the one
+/// the sphere is on and two picks), three dots, the centres (a square and a ring each), the
+/// origin's two arrows (three lines each), a relation's glyphs' leaders and what the one the
+/// sphere is on ties (its curves and points), where a body's edge or corner lands on the
+/// sketch's plane, and the grab sphere's contact with the plane (a ring, a dot and a line), a
+/// [`marks::line`] a piece.
+pub(crate) const MARK_VERTICES: usize = (CONTACT_SEGMENTS
+    + 2
+    + MAX_DIMS * DIM_SEGMENTS
+    + (3 + MAX_LIT) * CURVE_SEGMENTS
+    + 3 * 2
+    + MAX_CENTRES * (1 + RING_SEGMENTS)
+    + 2 * 3
+    + MAX_GLYPHS
+    + MAX_TIES * (CURVE_SEGMENTS + 2)
+    + MAX_PROJECTED * (CURVE_SEGMENTS + 2)
+    + 4)
+    * 12;
+
+/// How tall a dimension's value stands in the room (metres); its picture is laid out for it
+/// (`vr_sketch_edit::LINE_PX` pixels a line).
+const TEXT_HEIGHT: f64 = 0.012;
+
+/// How far past its radius the grab sphere reaches a dimension's value (room metres).
+const TEXT_REACH: f64 = 0.008;
+
+/// How far the hand moves (room metres), the grip held on a point or a curve, before that is a
+/// drag of it: more than a hand's jolt as it squeezes, little enough that taking hold and moving
+/// is one movement.
+const DRAG_START: f64 = 0.008;
+
+/// How far the hand moves (room metres), the grip held on a dimension's value, before the value
+/// follows it.
+const SCRUB_START: f64 = 0.01;
+
+/// How much of a linear dimension's value the dry run grows it by to find which end of what it
+/// measures moves, and which way (`vr_sketch_edit::value_axis`).
+const SCRUB_PROBE: f64 = 0.01;
+
+/// How far the hand moves up or down (room metres) for one step of a value at the normal level:
+/// 1 mm of a length, or 1° of an angle, for each centimetre of hand, as a number field's.
+const HAND_PER_STEP: f64 = 0.01;
+
+/// A dragged point's target, while the hand is still, is asked again only past this (the design's
+/// units): the solver is not asked to go nowhere every frame.
+const STILL: f64 = 1e-4;
+
+/// How far the right hand turns about the sketch's normal (degrees), dragging, before what it
+/// drags turns with it: a plain move does not turn it by accident. Past it, the turn follows the
+/// hand from there (no jump), and stays on for the rest of the drag.
+const TWIST_START: f64 = 8.0;
+
+/// How far past its radius the grab sphere reaches a dimension's lines (room metres): its
+/// dimension line, arrows and extension lines, which move where it is drawn.
+const DIM_LINE_REACH: f64 = 0.003;
+
+/// With the right trigger held, a dragged point snaps onto a point within this many degrees of it
+/// seen from the head, else onto a curve or an edge within the second; what it is snapped onto
+/// holds it to the third times that (the drawing's reach, `sketch_draw::SNAP_POINT_DEGREES`).
+const DRAG_SNAP_POINT_DEGREES: f64 = 1.5;
+const DRAG_SNAP_CURVE_DEGREES: f64 = 1.0;
+const DRAG_SNAP_HOLD: f64 = 1.5;
+
+/// The snap mark where a drag is snapped: half its width for each metre from the head, within
+/// [`DRAG_SNAP_MARK_HALF`] (the drawing's mark).
+const DRAG_SNAP_MARK_PER_METRE: f64 = 0.012;
+const DRAG_SNAP_MARK_HALF: std::ops::RangeInclusive<f64> = 0.004..=0.03;
+
+/// The right hand's turn about the open sketch's normal while it drags, since it took hold: the
+/// twist part of the hand's turn about that axis, so tilting the hand other ways turns nothing.
+#[derive(Clone, Copy, Debug)]
+struct Twist {
+    /// The hand's right, up and back as it took hold (the model's directions).
+    from: [[f64; 3]; 3],
+    /// Its twist about the normal last frame (radians, within half a turn of where it took hold),
+    /// and the twist counted on through whole turns (degrees, counter-clockwise in the sketch).
+    last: f64,
+    total: f64,
+    /// Past [`TWIST_START`]: the edge it passed (±[`TWIST_START`]), the turn counted from there.
+    edge: Option<f64>,
+}
+
+impl Twist {
+    /// The hand taking hold, its right, up and back `axes` in the room, the model placed by `t`.
+    fn new(axes: Option<[[f64; 3]; 3]>, t: &Transform) -> Option<Twist> {
+        Some(Twist { from: axes?.map(|a| t.direction_to_model(a)), last: 0.0, total: 0.0, edge: None })
+    }
+
+    /// The hand now, its `axes` in the room, the model placed by `t` and the sketch's normal
+    /// `normal` (the model's, of length 1): its twist since it took hold, counted on.
+    fn update(&mut self, axes: Option<[[f64; 3]; 3]>, t: &Transform, normal: [f64; 3]) {
+        let Some(now) = axes.map(|a| a.map(|v| t.direction_to_model(v))) else { return };
+        let Some(raw) = twist(self.from, now, normal) else { return };
+        let by = (raw - self.last + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        self.last = raw;
+        self.total += by.to_degrees();
+        if self.edge.is_none() && self.total.abs() > solidcraft_vr::tune!(TWIST_START) {
+            self.edge = Some(solidcraft_vr::tune!(TWIST_START).copysign(self.total));
+        }
+    }
+
+    /// Whether the hand has turned past [`TWIST_START`] in this drag.
+    fn started(&self) -> bool {
+        self.edge.is_some()
+    }
+
+    /// How far what it drags is to turn (degrees): nothing within [`TWIST_START`], then the
+    /// twist past the edge it passed.
+    fn turn(&self) -> f64 {
+        self.edge.map_or(0.0, |edge| self.total - edge)
+    }
+}
+
+/// The twist about `n` (of length 1) of the turn taking the frame `from` to `now` (each its three
+/// axes, of length 1 and square to each other): the angle (radians, counter-clockwise about `n`,
+/// within half a turn) of that turn's swing-twist part about `n`. `None` for frames that are not.
+fn twist(from: [[f64; 3]; 3], now: [[f64; 3]; 3], n: [f64; 3]) -> Option<f64> {
+    // The turn as a matrix, R = Σ now_k from_kᵀ, then as a quaternion.
+    let r = |i: usize, j: usize| (0..3).map(|k| now[k][i] * from[k][j]).sum::<f64>();
+    let trace = r(0, 0) + r(1, 1) + r(2, 2);
+    let (w, v) = if trace > 0.0 {
+        let s = (trace + 1.0).sqrt() * 2.0;
+        (0.25 * s, [(r(2, 1) - r(1, 2)) / s, (r(0, 2) - r(2, 0)) / s, (r(1, 0) - r(0, 1)) / s])
+    } else if r(0, 0) > r(1, 1) && r(0, 0) > r(2, 2) {
+        let s = (1.0 + r(0, 0) - r(1, 1) - r(2, 2)).sqrt() * 2.0;
+        ((r(2, 1) - r(1, 2)) / s, [0.25 * s, (r(0, 1) + r(1, 0)) / s, (r(0, 2) + r(2, 0)) / s])
+    } else if r(1, 1) > r(2, 2) {
+        let s = (1.0 + r(1, 1) - r(0, 0) - r(2, 2)).sqrt() * 2.0;
+        ((r(0, 2) - r(2, 0)) / s, [(r(0, 1) + r(1, 0)) / s, 0.25 * s, (r(1, 2) + r(2, 1)) / s])
+    } else {
+        let s = (1.0 + r(2, 2) - r(0, 0) - r(1, 1)).sqrt() * 2.0;
+        ((r(1, 0) - r(0, 1)) / s, [(r(0, 2) + r(2, 0)) / s, (r(1, 2) + r(2, 1)) / s, 0.25 * s])
+    };
+    // The twist part: the quaternion's part along `n`.
+    let along = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+    let angle = 2.0 * along.atan2(w);
+    let angle = (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    angle.is_finite().then_some(angle)
+}
+
+/// What a drag is snapped onto, to tell another target from the same one slid along: a point by
+/// its id (or where it is), a curve by its id, a model edge as any edge.
+fn snap_target(s: &solidcraft_ui_egui::vr_sketch_draw::Snap) -> (&'static str, String) {
+    use solidcraft_ui_egui::vr_sketch_draw::SnapKind;
+    let place = match s.kind {
+        SnapKind::Curve => {
+            s.id.as_deref()
+                .and_then(|id| id.strip_prefix("on:"))
+                .and_then(|rest| rest.rsplit_once(':'))
+                .map(|(c, _)| c.to_string())
+                .unwrap_or_default()
+        }
+        SnapKind::Edge => String::new(),
+        _ => s.id.clone().unwrap_or_else(|| format!("{:?}", s.world)),
+    };
+    (s.kind.name(), place)
+}
+
+/// `angle` (degrees) written at the precision of `step` (degrees): "30°", "12.5°".
+fn angle_text(angle: f64, step: f64) -> String {
+    let decimals = if step.is_finite() && step > 0.0 && step < 1.0 { (-step.log10()).ceil().clamp(0.0, 6.0) as usize } else { 0 };
+    format!("{angle:.decimals$}°")
+}
+
+/// How far (a share of its radius) the ball moves in the model, or its radius changes, before
+/// what it is on is asked again.
+const ASK_AGAIN: f64 = 0.02;
+
+/// A write that took longer than this (seconds) makes the next wait the busy one
+/// ([`WRITE_BUSY`]): the sketch and what follows it are slow to solve.
+const SLOW_WRITE: f64 = 0.03;
+
+/// The drawn lines: half their width (metres), the lit and picked ones' wider, and how far they
+/// are lifted toward the head off the sketch, so a face under them does not hide them.
+const LINE_HALF_WIDTH: f64 = 0.0005;
+const LIT_HALF_WIDTH: f64 = 0.0013;
+const LIFT: f64 = 0.002;
+
+/// A point's dot: half its side for each metre between it and the head, within these (metres).
+const DOT_PER_METRE: f64 = 0.008;
+const DOT_HALF: std::ops::RangeInclusive<f64> = 0.003..=0.02;
+
+/// What a frame gives the sketch editing ([`SketchEdit::step`]).
+pub(crate) struct Step<'a> {
+    /// The grab sphere: its middle in the room and its radius (metres), while tracked.
+    pub ball: Option<([f64; 3], f64)>,
+    pub transform: Option<&'a Transform>,
+    pub hands: &'a [HandInput; 2],
+    /// The right hand is free to touch the design: not on the belt or a window, not holding the
+    /// tool arc or the section.
+    pub free: bool,
+    pub head: Option<[f64; 3]>,
+    /// The frame's time (seconds).
+    pub now: f64,
+    /// How the sphere chooses, at its size, among several things in it.
+    pub choice: edit::Choice,
+    /// The snapping's centre, in powers of ten from the normal step (`scrub::Quantity::grid`).
+    pub centre: i32,
+    /// The right hand is busy elsewhere: its trigger draws a shape, it changes a window's number
+    /// or pulls a handle on the model. The left trigger pressed then is that work's snap.
+    pub busy: bool,
+    /// The left hand's ray is on the belt, a window or Options: its trigger is their click.
+    pub left_on_panel: bool,
+    /// The body corner or edge under the ball, as the grab sphere's worker last answered
+    /// ([`SketchEdit::model_question`]); never measured here.
+    pub model: Option<crate::grab_sphere::SketchAnswer>,
+}
+
+/// What the right grip's press became.
+#[derive(Debug)]
+enum Press {
+    /// Pressed on `on` with the sphere's middle at `from` (the room), not moved past its start
+    /// yet; `add`: the left grip was held, so what the press takes is added to the selection;
+    /// `all`: everything the press takes together at the sphere's size (`on` among it), or nothing
+    /// where it takes `on` alone.
+    Waiting { on: On, from: Option<[f64; 3]>, add: bool, all: Vec<On> },
+    /// A point or a curve (`on`) follows the hand: the left stick's level and the left trigger's
+    /// snap (a point's target on the grid of `step`, the design's units, a curve moved by whole
+    /// steps), and where the hand was last asked for; and, for what can turn, the hand's twist
+    /// about the sketch's normal and the turn last asked for (degrees).
+    Dragging { on: On, drag: edit::Drag, level: Level, snap: bool, step: f64, hand: [f64; 3], retry: bool, twist: Option<Twist>, turn: f64 },
+    /// A dimension's value follows the hand along its dimension line (or its arc, or up and down).
+    Scrubbing(Scrub),
+    /// A dimension (`on`, its lines) moves where it is drawn with the hand; its value stays. The
+    /// left stick's level and the left trigger's snap as a drag's, and where the hand was last.
+    Placing { on: On, placing: edit::Placing, level: Level, hand: [f64; 3] },
+    /// Nothing more until let go: the press picked for the Dimension tool, or deleted what it held
+    /// (`on: None`), or was refused on what it still holds (`on`, which B deletes).
+    Held { on: Option<On> },
+}
+
+/// A dimension's value changing with the hand.
+#[derive(Debug)]
+struct Scrub {
+    /// The dimension's constraint.
+    constraint: String,
+    /// The one being placed (its value placed again at each write), or an existing one's
+    /// parameter, written in one undo step from the history's length then.
+    target: Target,
+    drag: ValueDrag,
+    /// Its number as typed when taken: its unit and decimal mark.
+    literal: Literal,
+    /// The value the design holds from this change, when it was written, and whether that write
+    /// was slow.
+    written: f64,
+    wrote_at: f64,
+    busy: bool,
+    /// The way the value follows the hand (`vr_sketch_edit::value_axis`, the way the value as the
+    /// drag counts it grows), none: up and down; and for one that flips, whether what it measures
+    /// stands on the other side now than when the hand took hold (the value then counted below
+    /// zero).
+    axis: Option<edit::ValueAxis>,
+    flipped: bool,
+    /// Its unit, and the hand's travel along `axis` counted from `travel_from` with the hand at
+    /// `hand_from` (the design's units), at the `reach` the drag was taken with: aimed again when
+    /// it flips, the travel goes on from where it was.
+    unit: Unit,
+    travel_from: f64,
+    hand_from: [f64; 3],
+    reach: f64,
+}
+
+impl Scrub {
+    /// The value as shown: its size, for one that flips (the other side is no other number).
+    fn shown(&self) -> f64 {
+        let value = self.drag.value();
+        if self.axis.is_some_and(|a| a.flips) { value.abs() } else { value }
+    }
+
+    /// The hand's travel along the dimension for the hand `at` (the design's units), as the drag
+    /// counts it: the reach it was taken with for each of the axis's own.
+    fn travel(&self, at: [f64; 3]) -> Option<f64> {
+        let axis = self.axis?;
+        let along = (0..3).map(|k| (at[k] - self.hand_from[k]) * axis.axis[k]).sum::<f64>();
+        Some(self.travel_from + along * self.reach / axis.per)
+    }
+}
+
+#[derive(Debug)]
+enum Target {
+    Draft,
+    Param { param: String, depth: usize },
+}
+
+/// Where the ball was (its middle and radius, the design's units), the design's uid and revision,
+/// and the serial of the worker's answer in, when what the sphere is on was last asked.
+type Asked = ([f64; 3], f64, u64, u64, Option<u64>);
+
+/// What the drawn sketch was last made from ([`SketchEdit::step`]), so an unchanged sketch makes
+/// nothing again: the dimensions and the centres from the design (its uid and revision), the
+/// scale (`px`), the dimension being placed, the ellipse axes' preference and the selection; the
+/// glyphs from those, their size, whether they are shown and the one the sphere is on; and the lit
+/// paths from the design, what the sphere is on, what a press takes together, whether the
+/// Dimension tool picks and its picks.
+#[derive(Default)]
+struct Made {
+    design: Option<(u64, u64)>,
+    px: f64,
+    keep: Option<String>,
+    half_axes: bool,
+    selection: Vec<solidcraft_engine::Sel>,
+    side: f64,
+    glyphs_on: bool,
+    touched_glyph: Option<String>,
+    paths: Option<((u64, u64), Option<On>, Vec<On>, bool, Vec<On>)>,
+}
+
+/// What the sphere is on, among everything a press there takes together (`all`): itself, unless
+/// one held a little past the sphere is not among it; then its first point, or curve, stands for it.
+fn among(on: Option<On>, all: &[On]) -> Option<On> {
+    if all.len() > 1 && !on.as_ref().is_some_and(|on| all.iter().any(|o| o.same(on))) {
+        let first = |kind: fn(&On) -> bool| all.iter().find(|o| kind(o));
+        return first(|o| matches!(o, On::Point { .. })).or_else(|| first(|o| matches!(o, On::Curve { .. }))).or(all.first()).cloned();
+    }
+    on
+}
+
+/// Editing and dimensioning the open sketch, between frames.
+#[derive(Default)]
+pub(crate) struct SketchEdit {
+    /// The open sketch the hand edits, as the last frame found it.
+    sketch: Option<u64>,
+    /// What the grab sphere is on (or pressed on, while held).
+    on: Option<On>,
+    /// Where the ball was (its middle and radius, the design's units) in which design at which
+    /// revision, and which answer of the grab sphere's worker was in, when what it is on was last
+    /// asked.
+    asked: Option<Asked>,
+    /// What the sphere is on of the sketch alone (its own items and closed shapes, no body), and
+    /// what a press there takes together: what a press takes while [`SketchEdit::on`] is a body's
+    /// corner or edge from an answer for somewhere else than where the ball is (`fresh_model`
+    /// false), as with the body search switched off.
+    sketch_on: Option<On>,
+    sketch_all: Vec<On>,
+    fresh_model: bool,
+    /// The right hand was free to touch the design last frame: the body under the ball is asked
+    /// only then ([`SketchEdit::model_question`]).
+    free: bool,
+    /// What the drawn sketch was last made from.
+    made: Made,
+    /// The open sketch's dimensions this frame, and those nearest the head (at most
+    /// [`MAX_DIMS`], in the sketch's order).
+    dims: Vec<edit::Shown>,
+    near: Vec<usize>,
+    /// Where the model stands this frame.
+    transform: Option<Transform>,
+    /// The right grab sphere (its middle in the room and its radius, metres) while it is shown
+    /// with a sketch open, for its contact with the sketch's plane.
+    contact: Option<([f64; 3], f64)>,
+    press: Option<Press>,
+    /// The Dimension tool is armed from the tool arc: a latch, until B (or the left trigger held
+    /// for it and let go).
+    armed: bool,
+    /// The left trigger is held for the Dimension tool: the right grip picks while it is.
+    held: bool,
+    /// The left trigger, pressed while the right hand was busy (or on a panel), is not the
+    /// Dimension tool's until it is let go: the busy work's snap, or the panel's click.
+    trigger_elsewhere: bool,
+    /// What it has picked for the dimension it places next (at most two).
+    picks: Vec<On>,
+    /// The dimension it places now, standing on the sketch with its value.
+    draft: Option<edit::Draft>,
+    /// The paths to light (the design's units): the curve (or the body's edge) the sphere is on,
+    /// and the picked ones.
+    lit: Vec<[f64; 3]>,
+    picked: Vec<Vec<[f64; 3]>>,
+    /// Where the selected body edges and corners land on the sketch's plane (the design's units:
+    /// runs of points, a point alone for a corner), and the selection and the design (its uid and
+    /// revision) they were asked for.
+    projection: Vec<Vec<[f64; 3]>>,
+    projected_for: Option<(Vec<solidcraft_engine::Sel>, u64, u64)>,
+    /// The open sketch's circles' and arcs' centres, and its origin with its X and Y directions
+    /// (the design's units), to draw.
+    centres: Vec<edit::Centre>,
+    origin: Option<([f64; 3], [f64; 3], [f64; 3])>,
+    /// The open sketch's relations' glyphs this frame, those standing (the nearest the head, at
+    /// most [`MAX_GLYPHS`], in the sketch's order), and what the one the sphere is on ties (the
+    /// design's units: its curves' paths and its points).
+    glyphs: Vec<edit::ShownGlyph>,
+    near_glyphs: Vec<usize>,
+    ties: (Vec<Vec<[f64; 3]>>, Vec<[f64; 3]>),
+    /// The left trigger as a button (held from idle, the Dimension tool; held while a drag or a
+    /// value's change is live, it snaps), and whether the left Select is this module's (read let
+    /// go by everything else).
+    snap: Button,
+    own_left: bool,
+    /// The right trigger as a button (held while the grip drags, the drag snaps onto other
+    /// geometry), whether the right Select is this module's (read let go by everything else), and
+    /// the model's points and edges the drag snaps to (`vr_sketch_draw::ModelSnaps`).
+    geometry: Button,
+    own_right: bool,
+    model_snaps: solidcraft_ui_egui::vr_sketch_draw::ModelSnaps,
+    /// How the sphere chose when what it is on was last asked, and the snapping's centre this
+    /// frame.
+    choice: Option<edit::Choice>,
+    centre: i32,
+    /// Everything of the sketch a press takes together at the sphere's size
+    /// (`vr_sketch_edit::within`); empty at the smallest, or on a value or a glyph. And what of it
+    /// is lit (a curve's path, a point alone, a closed shape's loops), when it is more than one
+    /// thing.
+    all: Vec<On>,
+    together: Vec<Vec<[f64; 3]>>,
+    /// What the right hand feels and its sign says, this frame.
+    pulse: Option<Pulse>,
+    said: Option<String>,
+    /// The readout inside the right controller, and when it was last written (seconds).
+    readout: Option<String>,
+    readout_at: f64,
+    /// What the last press did, for `vr.state`.
+    last: Option<&'static str>,
+}
+
+/// A value's quantity as the hand's maths takes it.
+fn quantity(unit: Unit) -> Quantity {
+    match unit {
+        Unit::Length { mm } => Quantity::Length { mm },
+        Unit::Angle { degrees } => Quantity::Angle { degrees },
+    }
+}
+
+fn tr(id: &str) -> String {
+    solidcraft_ui_text::tr(id).to_string()
+}
+
+impl SketchEdit {
+    /// Arm the Dimension tool and keep it armed (a latch, where the left trigger is a button held):
+    /// each right grip press on a point or a curve then picks it, until B disarms it (or the left
+    /// trigger is held for it and let go). For the tool arc's Sketch context to start the headset's Dimension tool
+    /// (in place of the window's), which cannot be held. Whether it is armed: not without an open
+    /// sketch.
+    pub(crate) fn arm_dimension(&mut self, app: &SolveApp) -> bool {
+        if edit::open(app).is_none() {
+            return false;
+        }
+        if !self.armed {
+            self.armed = true;
+            self.picks.clear();
+            self.said = Some(tr("vr.sketch_dimension_on"));
+            self.pulse = Some(Pulse::TICK);
+        }
+        true
+    }
+
+    /// Whether the right grip picks for a dimension now: the left trigger holds it, or it is armed
+    /// from the tool arc.
+    fn picking(&self) -> bool {
+        self.held || self.armed
+    }
+
+    /// Whether the left trigger snaps what the right grip moves now: held, and not for the
+    /// Dimension tool (a value of the dimension being placed changed while the trigger holds the
+    /// tool moves unsnapped: the trigger cannot be both).
+    fn snapping(&self) -> bool {
+        self.snap.down && !self.held
+    }
+
+    /// Whether a drag or a value's change follows the hand now: the left trigger is then the snap
+    /// and the left stick the level.
+    pub(crate) fn live(&self) -> bool {
+        matches!(self.press, Some(Press::Dragging { .. } | Press::Scrubbing(_) | Press::Placing { .. }))
+    }
+
+    /// The hand whose stick picks the level, while a drag or a value's change is live.
+    pub(crate) fn modifier(&self) -> Option<usize> {
+        self.live().then_some(OTHER)
+    }
+
+    /// Whether the grab sphere is on something of the open sketch, or the right grip holds what it
+    /// pressed: the sphere is red, and the right grip is no other gesture's.
+    pub(crate) fn touching(&self) -> bool {
+        self.on.is_some() || self.press.is_some()
+    }
+
+    /// The left hand's Select this frame, as read: while a drag or a value's change is live its
+    /// trigger is the snap, so its Select is read let go by everything else (it selects nothing),
+    /// and stays so until it is let go. Already while the sphere is on something of the sketch or
+    /// the right grip holds it: a left trigger squeezed ready for the snap, before the hand has
+    /// moved, must not click the sketch with the left ray (and drop what is selected). And in an
+    /// open sketch (`open`) always, but for a press that goes down with the left ray on the belt, a
+    /// window or Options (`on_panel`), theirs until let go: the left trigger is the Dimension
+    /// tool's or the snap there, and the left ray points at nothing in the design.
+    pub(crate) fn take_left_select(&mut self, select: &mut Button, open: bool, on_panel: bool) {
+        let ours = self.touching() || self.held;
+        self.own_left = if select.pressed || !select.down { ours || (open && !on_panel) } else { ours || self.own_left };
+        if self.own_left {
+            *select = Button::default();
+        }
+    }
+
+    /// The right hand's Select this frame, as read: while the right grip holds something of the
+    /// sketch its trigger snaps the drag onto other geometry and does nothing else (no drawing, no
+    /// ray pick), until it is let go.
+    pub(crate) fn take_right_select(&mut self, select: &mut Button) {
+        self.own_right = self.press.is_some() || (self.own_right && select.down);
+        if self.own_right {
+            *select = Button::default();
+        }
+    }
+
+    /// What a press takes now, and what it takes together with it (nothing where it takes that
+    /// alone): what the sphere is on; but a body's corner or edge only from the worker's answer for
+    /// where the ball is, else what the sketch gives there, as with the body search switched off
+    /// (nothing waits for the worker).
+    fn pressed(&self) -> Option<(On, Vec<On>)> {
+        let (on, all) = match &self.on {
+            Some(On::Model { .. }) if !self.fresh_model => (self.sketch_on.as_ref()?, &self.sketch_all),
+            on => (on.as_ref()?, &self.all),
+        };
+        Some((on.clone(), if all.len() > 1 { all.clone() } else { Vec::new() }))
+    }
+
+    /// The question for the grab sphere's worker this frame ([`crate::grab_sphere::Input::sketch`]):
+    /// which body corner or edge the ball is on, what it was on given. Asked while a sketch is open,
+    /// the right hand free, nothing pressed, and the body search on ([`SKETCH_MODEL_TOUCH`]).
+    pub(crate) fn model_question(&self, app: &SolveApp) -> Option<crate::grab_sphere::SketchAsk> {
+        let asks = self.free && self.press.is_none() && solidcraft_vr::tune!(SKETCH_MODEL_TOUCH) > 0.5 && edit::open(app).is_some();
+        asks.then(|| crate::grab_sphere::SketchAsk { held: self.on.as_ref().and_then(On::touched_model) })
+    }
+
+    /// The right hand's Grab this frame, as read, with the sphere's middle at `ball` (the room, as
+    /// last known) and the right hand `free`; `add`: the left grip is held. Pressed with the sphere
+    /// on something of the open sketch ([`SketchEdit::pressed`]), it is this module's until let
+    /// go: while the Dimension tool picks (the left trigger held for it, or armed), a point or a
+    /// curve is picked for it; otherwise the press takes what the sphere would take at its size,
+    /// and waits to see whether the hand moves ([`SketchEdit::step`]). Let go: a press that stayed
+    /// one (a tap) selects, or takes out of the selection what is all selected already
+    /// ([`SketchEdit::release`]); a drag ends, having selected what it took; a value is written
+    /// once more. Pressed on nothing, it is left as read: the model's grab.
+    pub(crate) fn take_right_grip(&mut self, app: &mut SolveApp, grab: &mut Button, ball: Option<[f64; 3]>, add: bool, free: bool) {
+        if self.press.is_some() && !grab.down {
+            self.release(app, add);
+        }
+        if grab.pressed
+            && self.press.is_none()
+            && free
+            && edit::open(app).is_some()
+            && let Some((on, all)) = self.pressed()
+        {
+            if self.picking() && matches!(on, On::Point { .. } | On::Curve { .. } | On::Model { .. }) {
+                self.pick(app, on);
+                self.press = Some(Press::Held { on: None });
+            } else {
+                self.press = Some(Press::Waiting { on, from: ball, add, all });
+            }
+        }
+        if self.press.is_some() {
+            *grab = Button::default();
+        }
+    }
+
+    /// The right grip let go: what its press does then. A tap (let go before the hand moved
+    /// [`DRAG_START`], or [`SCRUB_START`] on a value) on what is all selected already takes it out
+    /// of the selection, the rest staying (so a second tap undoes the first); else it selects what
+    /// the press takes, in place of the selection or added to it (`add`, the left grip). A tick
+    /// either way.
+    fn release(&mut self, app: &mut SolveApp, add: bool) {
+        match self.press.take() {
+            Some(Press::Waiting { on, add: was, all, .. }) => {
+                let added = was || add;
+                let taken = if all.len() > 1 { all } else { vec![on] };
+                if taken.iter().all(|o| edit::selected(app, o)) {
+                    edit::deselect(app, &taken);
+                    self.last = Some("deselected");
+                } else {
+                    if let [one] = taken.as_slice() {
+                        edit::select(app, one, added);
+                    } else {
+                        edit::select_together(app, &taken, added);
+                    }
+                    self.last = Some(if added { "added" } else { "selected" });
+                }
+                self.pulse = Some(Pulse::TICK);
+            }
+            Some(Press::Dragging { drag, .. }) => {
+                // Let go snapped onto other geometry: tied to it, or why not (the move stays).
+                let tied = drag.snapped().is_some();
+                if let Some(why) = edit::drag_end(app, drag) {
+                    self.said = Some(why);
+                    self.pulse = Some(REFUSED);
+                }
+                self.last = Some(if tied { "dragged_snapped" } else { "dragged" });
+            }
+            Some(Press::Scrubbing(mut scrub)) => {
+                let value = scrub.drag.value();
+                if value != scrub.written {
+                    self.write(app, &mut scrub, value, f64::INFINITY);
+                }
+                self.last = Some("changed");
+                self.readout = None;
+            }
+            // Moved where it is drawn: the move is already in, one undo step.
+            Some(Press::Placing { .. }) => self.last = Some("placed"),
+            Some(Press::Held { .. }) | None => {}
+        }
+    }
+
+    /// What the right grip holds now, for B to delete: what it pressed on (a point, a curve, a
+    /// dimension's value or a relation's glyph), dragged or changing or not. None while it holds
+    /// nothing, or only a pick for the Dimension tool.
+    fn held_on(&self) -> Option<On> {
+        match &self.press {
+            Some(Press::Waiting { on, .. } | Press::Dragging { on, .. } | Press::Placing { on, .. }) => Some(on.clone()),
+            Some(Press::Scrubbing(scrub)) => {
+                let at = self.dims.iter().find(|d| d.id == scrub.constraint).map_or([0.0; 3], |d| d.at);
+                Some(On::Dimension { id: scrub.constraint.clone(), at })
+            }
+            Some(Press::Held { on }) => on.clone(),
+            None => None,
+        }
+    }
+
+    /// Right B pressed while the right grip holds `on`: it is deleted as the window deletes it
+    /// (`vr_sketch_edit::delete`: the whole selection when `on` is in it). What the grip did ends
+    /// first, where it is: a drag ends as the mouse's does (`sketch.drag_end`, its own undo step,
+    /// so the delete is the next), a value keeps what was written. The dimension being placed is
+    /// taken back instead (the design as it was before it); anything else deleted keeps that one as
+    /// it stands first. The grip is held with nothing until let go. What to say.
+    fn delete_held(&mut self, app: &mut SolveApp, on: On) -> String {
+        // What the press takes is selected first, as a press let go selects it (in place of the
+        // selection, or added to it with the left grip held), so all of it goes.
+        if let Some(Press::Waiting { on: pressed, add, all, .. }) = &self.press {
+            if all.len() > 1 {
+                edit::select_together(app, all, *add);
+            } else if *add {
+                edit::select(app, pressed, true);
+            }
+        }
+        match self.press.take() {
+            // Deleted: the drag ends where it is, tying nothing.
+            Some(Press::Dragging { drag, .. }) => {
+                edit::drag_end(app, drag.unsnapped());
+            }
+            Some(Press::Scrubbing(mut scrub)) if matches!(scrub.target, Target::Param { .. }) => {
+                let value = scrub.drag.value();
+                if value != scrub.written {
+                    self.write(app, &mut scrub, value, f64::INFINITY);
+                }
+            }
+            _ => {}
+        }
+        self.press = Some(Press::Held { on: None });
+        self.readout = None;
+        self.on = None;
+        self.asked = None;
+        let placing =
+            matches!(&on, On::Dimension { id, .. } | On::DimensionLine { id, .. } if self.draft.as_ref().is_some_and(|d| d.constraint == *id));
+        if placing {
+            self.give_up(app);
+            self.last = Some("cancelled");
+            return tr("vr.sketch_dimension_cancelled");
+        }
+        self.keep(app);
+        match edit::delete(app, &on) {
+            Ok(_) => {
+                self.last = Some("deleted");
+                tr("vr.sketch_deleted")
+            }
+            Err(why) => {
+                self.pulse = Some(REFUSED);
+                self.last = Some("refused");
+                why
+            }
+        }
+    }
+
+    /// `on` picked for the Dimension tool, as a click of the window's tool picks: a point waits
+    /// for a second pick; a curve, or a second pick, places the dimension they make (the one shown
+    /// before is taken back first); a pick that makes none says why and leaves the one shown. A
+    /// third pick starts again from it. The first pick of a new hold of the left trigger, with a
+    /// dimension still standing from the last one, keeps that one as it stands first.
+    fn pick(&mut self, app: &mut SolveApp, on: On) {
+        if self.picks.iter().any(|p| p.same(&on)) {
+            self.pulse = Some(crate::confirm::NOTHING);
+            return;
+        }
+        if self.picks.is_empty() {
+            self.keep(app);
+        }
+        if self.picks.len() >= 2 {
+            if let Some(draft) = self.draft.take() {
+                edit::cancel_draft(app, draft);
+            }
+            self.picks.clear();
+        }
+        let mut picks = self.picks.clone();
+        // A body's edge is a length of its own, as a curve is; its corner waits as a point does
+        // (the window's Dimension tool, #7912).
+        let curve = matches!(on, On::Curve { .. } | On::Model { corner: false, .. });
+        picks.push(on);
+        self.last = Some("picked");
+        if !(curve || picks.len() == 2) {
+            self.picks = picks;
+            self.pulse = Some(Pulse::TICK);
+            return;
+        }
+        let shown = self.draft.take();
+        if let Some(draft) = shown.as_ref() {
+            edit::cancel_draft(app, draft.clone());
+        }
+        let entities = picks.iter().filter_map(|p| edit::entity(app, p)).collect();
+        match edit::begin_draft(app, entities) {
+            Ok(draft) => {
+                self.draft = Some(draft);
+                self.picks = picks;
+                self.pulse = Some(Pulse::TICK);
+            }
+            Err(why) => {
+                // The one shown before stands again.
+                if shown.is_some() {
+                    let entities = self.picks.iter().filter_map(|p| edit::entity(app, p)).collect();
+                    self.draft = edit::begin_draft(app, entities).ok();
+                }
+                self.said = Some(why);
+                self.pulse = Some(REFUSED);
+                self.last = Some("refused");
+            }
+        }
+    }
+
+    /// The dimension being placed and the picks are given up: the design goes back to before it.
+    fn give_up(&mut self, app: &mut SolveApp) {
+        if let Some(draft) = self.draft.take() {
+            edit::cancel_draft(app, draft);
+        }
+        self.picks.clear();
+    }
+
+    /// The dimension being placed is kept as it stands.
+    fn keep(&mut self, app: &mut SolveApp) {
+        if let Some(draft) = self.draft.take() {
+            edit::accept_draft(app, draft);
+        }
+        self.picks.clear();
+    }
+
+    /// Right B pressed (Back), before Back's own: while the right grip holds something of the
+    /// sketch (dragged, changing or not), that is deleted ([`SketchEdit::delete_held`]); while it
+    /// holds a pick, or nothing, the dimension being placed (or the picks made) is taken back; else
+    /// a Dimension tool armed from the tool arc is disarmed; else it is Back's (`None`): the left trigger
+    /// held arms nothing to disarm. The press is taken only on the frame it goes down, and Back
+    /// reads only that one, so a B held on reaches nothing after. What to say (empty: nothing).
+    pub(crate) fn back(&mut self, app: &mut SolveApp) -> Option<String> {
+        if let Some(on) = self.held_on() {
+            return Some(self.delete_held(app, on));
+        }
+        if self.draft.is_some() || !self.picks.is_empty() {
+            self.give_up(app);
+            self.last = Some("cancelled");
+            return Some(tr("vr.sketch_dimension_cancelled"));
+        }
+        if self.armed {
+            self.armed = false;
+            self.last = Some("disarmed");
+            return Some(tr("vr.sketch_dimension_off"));
+        }
+        // The right grip still held on what it deleted or picked: B undoes nothing under it.
+        if self.press.is_some() {
+            return Some(String::new());
+        }
+        None
+    }
+
+    /// Right A pressed (Confirm), before Confirm's own: while a drag or a value's change is live it
+    /// does nothing; the dimension being placed is kept at the value it shows, the tool as it was
+    /// (still armed, or picking while the left trigger is held) for the next; else it is Confirm's and
+    /// the tool arc's (`None`). What to say (empty: nothing).
+    pub(crate) fn confirm(&mut self, app: &mut SolveApp) -> Option<String> {
+        if self.live() {
+            return Some(String::new());
+        }
+        self.draft.as_ref()?;
+        self.keep(app);
+        self.last = Some("accepted");
+        Some(tr("vr.sketch_dimension_added"))
+    }
+
+    /// What the right hand feels and its sign says from this frame's editing, once.
+    pub(crate) fn felt(&mut self) -> (Option<Pulse>, Option<String>) {
+        (self.pulse.take(), self.said.take().filter(|s| !s.is_empty()))
+    }
+
+    /// Everything is let go (the headset was taken off, the session ends): a drag ends where it
+    /// is, a value keeps what was written; the dimension being placed stays shown.
+    pub(crate) fn let_go(&mut self, app: &mut SolveApp) {
+        if let Some(Press::Dragging { drag, .. }) = self.press.take() {
+            edit::drag_end(app, drag.unsnapped());
+        }
+        self.own_left = false;
+        self.own_right = false;
+        self.contact = None;
+        self.free = false;
+        self.on = None;
+        self.all.clear();
+        self.sketch_on = None;
+        self.sketch_all.clear();
+        self.fresh_model = false;
+        self.together.clear();
+        self.projection.clear();
+        self.projected_for = None;
+        self.asked = None;
+        self.made = Made::default();
+        self.readout = None;
+    }
+
+    /// The open sketch is another one, or none: what was being done in the last one ends, and the
+    /// dimension being placed there is kept as the design holds it.
+    fn reset(&mut self, app: &mut SolveApp) {
+        self.let_go(app);
+        if let Some(draft) = self.draft.take() {
+            edit::accept_draft(app, draft);
+        }
+        self.picks.clear();
+        self.armed = false;
+        self.held = false;
+        self.dims.clear();
+        self.near.clear();
+        self.lit.clear();
+        self.picked.clear();
+        self.centres.clear();
+        self.origin = None;
+        self.glyphs.clear();
+        self.near_glyphs.clear();
+        self.ties = Default::default();
+    }
+
+    /// One frame, after the grab sphere stood where the hand is: the left trigger held from idle
+    /// makes the right grip pick for a dimension, let go it no longer does; the press goes on (a drag, a value's
+    /// change, or waiting to see which); what the sphere is on is asked; the dimensions and the
+    /// readout are made for drawing.
+    pub(crate) fn step(&mut self, app: &mut SolveApp, s: Step<'_>) {
+        let sketch = edit::open(app);
+        if sketch != self.sketch {
+            self.reset(app);
+            self.sketch = sketch;
+        }
+        self.transform = s.transform.copied();
+        self.centre = s.centre;
+        self.snap = self.snap.next(s.hands.get(OTHER).map_or(0.0, |h| h.trigger));
+        self.geometry = self.geometry.next(s.hands.get(HAND).map_or(0.0, |h| h.trigger));
+        // Another size of the sphere chooses otherwise: what it is on is asked again.
+        if self.choice != Some(s.choice) {
+            self.choice = Some(s.choice);
+            self.asked = None;
+        }
+        let (Some(_), Some(transform)) = (sketch, s.transform.copied()) else {
+            self.on = None;
+            self.all.clear();
+            self.together.clear();
+            self.asked = None;
+            self.held = false;
+            self.trigger_elsewhere = self.snap.down;
+            self.contact = None;
+            self.free = false;
+            self.sketch_on = None;
+            self.sketch_all.clear();
+            self.fresh_model = false;
+            return;
+        };
+        self.contact = s.ball.filter(|_| s.free);
+        self.free = s.free;
+        // The left trigger going down (as far as Select's press) with the right hand idle: the
+        // Dimension tool for as long as it is held, the right grip picking for a dimension. With
+        // the right hand busy (its trigger down drawing, its grip holding something of the sketch,
+        // a window's number or a handle on the model changing), it is that work's snap until let
+        // go, and arms nothing when the work ends first; on a panel, it is the panel's click. A
+        // latch from the tool arc gives way to the hold, so letting go leaves the tool disarmed.
+        if self.snap.pressed {
+            let right_trigger = s.hands.get(HAND).is_some_and(|h| h.trigger >= solidcraft_xr::input::RELEASE);
+            let busy = s.busy || right_trigger || self.press.is_some();
+            if busy || s.left_on_panel {
+                self.trigger_elsewhere = true;
+            } else {
+                self.armed = false;
+                self.held = true;
+                self.last = Some("held");
+                self.pulse = Some(Pulse::TICK);
+            }
+        }
+        // Let go, the right grip goes back to its own work at once: picks that made no dimension
+        // go, a dimension standing stays to be kept, taken back or changed.
+        if !self.snap.down {
+            self.trigger_elsewhere = false;
+            if self.held {
+                self.held = false;
+                self.picks.clear();
+                self.last = Some("let_go");
+            }
+        }
+        // Something else changed the design under the dimension being placed: it is kept as the
+        // design holds it, and the picks start again.
+        if self.draft.as_ref().is_some_and(|d| !d.current(app)) {
+            self.keep(app);
+        }
+        // The press goes on.
+        self.advance(app, &s, &transform);
+        // What is drawn of the sketch is made again only when what it is made from changed: the
+        // design (its uid and revision), the selection, the scale, the dimension being placed, the
+        // sphere's glyph (an unchanged sketch makes nothing a frame).
+        let design = (app.session.uid, app.session.revision);
+        let px = solidcraft_vr::tune!(TEXT_HEIGHT) / edit::LINE_PX / transform.scale;
+        let keep = self.draft.as_ref().map(|d| d.constraint.clone());
+        let half_axes = app.preferences.ellipse_axes;
+        let same_design = self.made.design == Some(design);
+        let laid = same_design
+            && self.made.px == px
+            && self.made.keep == keep
+            && self.made.half_axes == half_axes
+            && self.made.selection == app.session.selection;
+        // The dimensions, laid out for a value [`TEXT_HEIGHT`] tall in the room, and the centres.
+        if !laid {
+            self.dims = edit::dimensions(app, px, keep.as_deref());
+            self.centres = edit::centres(app);
+        }
+        if !same_design {
+            self.origin = edit::origin(app);
+        }
+        self.near = nearest(&self.dims, &transform, s.head);
+        // The relations' glyphs, [`GLYPH_SIZE`] across in the room, the one the sphere is on red.
+        let touched_glyph = match &self.on {
+            Some(On::Glyph { id, .. }) => Some(id.clone()),
+            _ => None,
+        };
+        // Switched off for measuring (`SKETCH_GLYPHS`), none stand.
+        let (side, glyphs_on) = (solidcraft_vr::tune!(GLYPH_SIZE) / transform.scale, solidcraft_vr::tune!(SKETCH_GLYPHS) > 0.5);
+        if !(laid && self.made.side == side && self.made.glyphs_on == glyphs_on && self.made.touched_glyph == touched_glyph) {
+            self.glyphs = if glyphs_on { edit::glyphs(app, side, &self.dims, touched_glyph.as_deref()) } else { Vec::new() };
+        }
+        self.near_glyphs = nearest_of(self.glyphs.iter().map(|g| g.at), MAX_GLYPHS, &transform, s.head);
+        if !laid {
+            self.made.selection.clone_from(&app.session.selection);
+        }
+        (self.made.design, self.made.px, self.made.keep, self.made.half_axes) = (Some(design), px, keep, half_axes);
+        (self.made.side, self.made.glyphs_on, self.made.touched_glyph) = (side, glyphs_on, touched_glyph);
+        // What the sphere is on: what it pressed while the grip holds it, else asked (again only
+        // once the ball has moved in the model, the design or its size changed, or another answer
+        // of the grab sphere's worker came).
+        if self.press.is_none() {
+            let ball = s.ball.filter(|_| s.free).map(|(centre, radius)| (transform.to_model(centre), radius / transform.scale));
+            // The body corner or edge under the ball, as the worker last answered for this design
+            // and this size of ball (an answer for another revision, design or size is stale). It
+            // is never measured here: that walks the bodies, and would hold the frame.
+            let answer = s.model.as_ref().filter(|a| {
+                solidcraft_vr::tune!(SKETCH_MODEL_TOUCH) > 0.5
+                    && a.design == design
+                    && ball.is_some_and(|(_, radius)| (a.radius - radius).abs() <= ASK_AGAIN * radius)
+            });
+            let key = ball.map(|(centre, radius)| (centre, radius, design.0, design.1, answer.map(|a| a.serial)));
+            let same = match (key, self.asked) {
+                (Some((c, r, uid, revision, serial)), Some((c0, r0, uid0, revision0, serial0))) => {
+                    (uid, revision, serial) == (uid0, revision0, serial0)
+                        && crate::between(c, c0) <= ASK_AGAIN * r0
+                        && (r - r0).abs() <= ASK_AGAIN * r0
+                }
+                _ => false,
+            };
+            if !same {
+                let standing: Vec<edit::ShownGlyph> = self.near_glyphs.iter().filter_map(|k| self.glyphs.get(*k).cloned()).collect();
+                let signs = edit::Signs {
+                    dims: &self.dims,
+                    text_reach: TEXT_REACH / transform.scale,
+                    line_reach: solidcraft_vr::tune!(DIM_LINE_REACH) / transform.scale,
+                    glyphs: &standing,
+                    glyph_reach: solidcraft_vr::tune!(GLYPH_SIZE) * GLYPH_REACH / transform.scale,
+                    skip_model: true,
+                };
+                // The sketch's own items first; where the ball is on none of them (or only over a
+                // closed shape), the body corner or edge the worker found, as `touched` orders them.
+                let sketch_on = ball.and_then(|(centre, radius)| edit::touched(app, centre, radius, &signs, self.on.as_ref()));
+                let model_on = answer.and_then(|a| a.on.clone());
+                let on = match &sketch_on {
+                    None | Some(On::Profile { .. }) => model_on.or_else(|| sketch_on.clone()),
+                    Some(_) => sketch_on.clone(),
+                };
+                // On the sketch's geometry, at the sphere's larger sizes: what a press takes with it
+                // (not while the Dimension tool picks, which takes one thing a press).
+                let picking = self.picking();
+                let all_of = |on: &Option<On>| match (on, ball) {
+                    (Some(On::Point { .. } | On::Curve { .. } | On::Profile { .. }), Some((centre, radius))) if !picking => {
+                        edit::within(app, centre, radius, s.choice)
+                    }
+                    _ => Vec::new(),
+                };
+                let all = all_of(&on);
+                self.on = among(on, &all);
+                self.all = all;
+                // A press on a body's corner or edge takes it only from an answer for where the ball
+                // is; else what the sketch gives there ([`SketchEdit::pressed`]).
+                let model = matches!(self.on, Some(On::Model { .. }));
+                self.fresh_model =
+                    model && answer.zip(ball).is_some_and(|(a, (centre, radius))| crate::between(a.centre, centre) <= ASK_AGAIN * radius);
+                self.sketch_all = if model { all_of(&sketch_on) } else { Vec::new() };
+                self.sketch_on = if model { among(sketch_on, &self.sketch_all) } else { None };
+                self.asked = key;
+            }
+        } else {
+            self.asked = None;
+        }
+        // Where the selected body edges and corners land on the sketch's plane, for a relation
+        // with the sketch: asked again only when the selection or the design changes. Touched
+        // only, nothing of a body is projected.
+        let current = self.projected_for.as_ref().is_some_and(|(selection, uid, revision)| {
+            *selection == app.session.selection && (*uid, *revision) == (app.session.uid, app.session.revision)
+        });
+        if !current {
+            self.projection = edit::selected_projections(app).into_iter().take(MAX_PROJECTED).collect();
+            self.projected_for = Some((app.session.selection.clone(), app.session.uid, app.session.revision));
+        }
+        // The paths to light, made again only when the design or what they light changed.
+        let picking = self.picking();
+        let current = self
+            .made
+            .paths
+            .as_ref()
+            .is_some_and(|(d, on, all, p, picks)| *d == design && *on == self.on && *all == self.all && *p == picking && *picks == self.picks);
+        if !current {
+            self.make_paths(app);
+            self.made.paths = Some((design, self.on.clone(), self.all.clone(), picking, self.picks.clone()));
+        }
+        self.make_readout(app, s.now);
+    }
+
+    /// The paths to light (the design's units): the curve or the body's edge the sphere is on,
+    /// what a glyph it is on ties, everything a press would take together (the closed shapes'
+    /// loops first, then the curves and the points), and the Dimension tool's picks.
+    fn make_paths(&mut self, app: &SolveApp) {
+        self.lit = match &self.on {
+            Some(On::Curve { id, .. }) => edit::curve_path(app, id),
+            Some(on @ On::Model { .. }) => edit::model_path(app, on),
+            _ => Vec::new(),
+        };
+        self.ties = match &self.on {
+            Some(On::Glyph { id, .. }) => edit::glyph_ties(app, id),
+            _ => Default::default(),
+        };
+        let lit_of = |o: &On| match o {
+            On::Profile { index, .. } => edit::profile_paths(app, *index, CURVE_SEGMENTS),
+            On::Curve { id, .. } => vec![edit::curve_path(app, id)],
+            On::Point { id, .. } => edit::point_at(app, id).map(|at| vec![vec![at]]).unwrap_or_default(),
+            On::Dimension { .. } | On::DimensionLine { .. } | On::Glyph { .. } | On::Model { .. } => Vec::new(),
+        };
+        let taken = self.all.iter().filter(|_| self.all.len() > 1 && !self.picking());
+        let (shapes, rest): (Vec<&On>, Vec<&On>) = taken.partition(|o| matches!(o, On::Profile { .. }));
+        self.together = shapes.into_iter().chain(rest).flat_map(lit_of).take(MAX_LIT).collect();
+        self.picked = self
+            .picks
+            .iter()
+            .filter_map(|p| match p {
+                On::Curve { id, .. } => Some(edit::curve_path(app, id)),
+                On::Point { id, .. } => edit::point_at(app, id).map(|at| vec![at]),
+                On::Model { corner: true, at, .. } => Some(vec![*at]),
+                On::Model { .. } => Some(edit::model_path(app, p)),
+                On::Dimension { .. } | On::DimensionLine { .. } | On::Glyph { .. } | On::Profile { .. } => None,
+            })
+            .collect();
+    }
+
+    /// The press goes on this frame.
+    fn advance(&mut self, app: &mut SolveApp, s: &Step<'_>, transform: &Transform) {
+        let ball = s.ball.map(|(centre, _)| centre);
+        let stick = s.hands.get(OTHER).map_or(0.0, |h| h.stick[1]);
+        // The right hand's right, up and back in the room, while its grip is tracked.
+        let right_axes = s.hands.get(HAND).and_then(|h| h.grip).and_then(|g| g.axes());
+        match self.press.take() {
+            Some(Press::Waiting { on, from, add, all }) => {
+                let from = from.or(ball);
+                let moved = ball.zip(from).map_or(0.0, |(b, f)| crate::between(b, f));
+                let value = match &on {
+                    On::Dimension { id, .. } => Some(id.clone()),
+                    On::Point { .. } | On::Curve { .. } | On::DimensionLine { .. } | On::Glyph { .. } | On::Profile { .. } | On::Model { .. } => None,
+                };
+                let lines = match &on {
+                    On::DimensionLine { id, .. } => Some(id.clone()),
+                    _ => None,
+                };
+                // A relation's glyph, a closed shape and a body's edge or corner are not moved:
+                // held, they only wait to be let go (selected) or deleted.
+                let geometry = matches!(on, On::Point { .. } | On::Curve { .. });
+                let next = match (ball, value) {
+                    // On a value: it follows the hand from where the hand is now.
+                    (Some(ball), Some(id)) if moved > solidcraft_vr::tune!(SCRUB_START) => {
+                        self.start_scrub(app, &on, &id, [ball, from.unwrap_or(ball)], transform, s.now)
+                    }
+                    // On a dimension's lines: it moves where it is drawn with the hand from where
+                    // the hand is now (a dimension standing is kept as it stands first).
+                    (Some(ball), None) if lines.is_some() && moved > solidcraft_vr::tune!(DRAG_START) && !self.picking() => {
+                        let id = lines.unwrap_or_default();
+                        let text = self.dims.iter().find(|d| d.id == id).map(|d| d.at);
+                        if self.draft.as_ref().is_some_and(|d| d.constraint != id) {
+                            self.keep(app);
+                        }
+                        let hand = transform.to_model(ball);
+                        match text.and_then(|text| edit::place_dimension(app, &id, text, hand)) {
+                            Some(placing) => {
+                                self.pulse = Some(STARTED);
+                                Press::Placing { on, placing, level: Level::Normal, hand }
+                            }
+                            None => Press::Held { on: Some(on) },
+                        }
+                    }
+                    // On a point or a curve: taken hold of where the hand is now, so nothing jumps;
+                    // a dimension standing is kept as it stands first.
+                    (Some(ball), None) if geometry && moved > solidcraft_vr::tune!(DRAG_START) && !self.picking() => {
+                        self.keep(app);
+                        // What the press takes joins the selection, and all of it moves together
+                        // (as a drag in the window that starts on a selected entity): with the
+                        // left grip held, or pressed on something already selected. Else what it
+                        // takes is the selection from now on, and is dragged: a grab selects
+                        // whether the hand moves or not (the relations for it are then on offer).
+                        let joins = add || edit::selected(app, &on);
+                        if all.len() > 1 {
+                            edit::select_together(app, &all, joins);
+                        } else {
+                            edit::select(app, &on, joins);
+                        }
+                        let hand = transform.to_model(ball);
+                        match edit::drag_start(app, &on, hand) {
+                            Some(drag) => {
+                                self.pulse = Some(STARTED);
+                                // What can turn turns with the hand's twist from here.
+                                let twist = drag.turns().then(|| Twist::new(right_axes, transform)).flatten();
+                                Press::Dragging { on, drag, level: Level::Normal, snap: false, step: 0.0, hand, retry: false, twist, turn: 0.0 }
+                            }
+                            None => Press::Held { on: Some(on) },
+                        }
+                    }
+                    _ => Press::Waiting { on, from, add, all },
+                };
+                self.press = Some(next);
+            }
+            Some(Press::Dragging { on, mut drag, level, snap, step, hand, retry, mut twist, turn }) => {
+                let now_level = Level::of_stick(level, stick);
+                let now_snap = self.snapping();
+                let unit = edit::unit_mm(app);
+                let now_step = Quantity::Length { mm: unit }.grid(now_level, s.centre) * unit;
+                // The hand's twist about the sketch's normal: past the dead zone, the turn asked
+                // for, snapped to the angle's grid at the level and the centre while the left
+                // trigger is held.
+                let normal = self.origin.and_then(|(_, x, y)| unit_vector(cross(x, y)));
+                if let (Some(twist), Some(normal)) = (twist.as_mut(), normal) {
+                    twist.update(right_axes, transform, normal);
+                }
+                let angle_step = Quantity::Angle { degrees: 1.0 }.grid(now_level, s.centre);
+                let now_turn =
+                    twist.filter(Twist::started).map_or(0.0, |t| if now_snap { (t.turn() / angle_step).round() * angle_step } else { t.turn() });
+                let turned = (now_turn - turn).abs() > 1e-9;
+                // The right trigger held: the drag snaps onto other geometry, seen from the head.
+                let geometry_on = self.geometry.down;
+                let changed = now_level != level || now_snap != snap || now_step != step || turned || self.geometry.pressed || self.geometry.released;
+                if now_level != level || now_snap != snap {
+                    self.pulse = Some(LEVEL);
+                }
+                if geometry_on {
+                    self.model_snaps.refresh(app);
+                    self.model_snaps.measure_edges(snap_model_edges());
+                }
+                let at = ball.map(|b| transform.to_model(b)).unwrap_or(hand);
+                let moved = (0..3).map(|k| (at[k] - hand[k]).powi(2)).sum::<f64>().sqrt() > STILL;
+                let mut again = retry;
+                if moved || retry || changed {
+                    let was = drag.to();
+                    let snapped_before = drag.snapped().map(snap_target);
+                    let asked = twist.filter(Twist::started).map(|_| now_turn);
+                    let reach = solidcraft_ui_egui::vr_sketch_draw::Reach {
+                        points: solidcraft_vr::tune!(DRAG_SNAP_POINT_DEGREES),
+                        curves: solidcraft_vr::tune!(DRAG_SNAP_CURVE_DEGREES),
+                        hold: solidcraft_vr::tune!(DRAG_SNAP_HOLD),
+                    };
+                    let geometry = s.head.filter(|_| geometry_on).map(|head| edit::GeometrySnap {
+                        model: &self.model_snaps,
+                        eye: transform.to_model(head),
+                        reach,
+                    });
+                    again = edit::drag_to(app, &mut drag, at, now_snap.then_some(now_step), asked, geometry);
+                    // A tick at each step the snapped drag takes (a point onto the next line of
+                    // the grid, a curve or a selection one step further, a turn by one more step).
+                    if now_snap && self.pulse.is_none() && ((was.is_some() && drag.to() != was) || turned) {
+                        self.pulse = Some(STEPPED);
+                    }
+                    // And as it snaps onto something else of the sketch or the model.
+                    let snapped_now = drag.snapped().map(snap_target);
+                    if snapped_now.is_some() && snapped_now != snapped_before && self.pulse.is_none() {
+                        self.pulse = Some(STEPPED);
+                    }
+                }
+                self.press = Some(Press::Dragging {
+                    on,
+                    drag,
+                    level: now_level,
+                    snap: now_snap,
+                    step: now_step,
+                    hand: at,
+                    retry: again,
+                    twist,
+                    turn: now_turn,
+                });
+            }
+            Some(Press::Placing { on, placing, level, hand }) => {
+                // Moved where it is drawn by the hand's way on the plane, in whole steps of the
+                // grid while the left trigger is held.
+                let now_level = Level::of_stick(level, stick);
+                if now_level != level {
+                    self.pulse = Some(LEVEL);
+                }
+                let at = ball.map(|b| transform.to_model(b)).unwrap_or(hand);
+                let moved = (0..3).map(|k| (at[k] - hand[k]).powi(2)).sum::<f64>().sqrt() > STILL;
+                if moved || self.snap.pressed || self.snap.released {
+                    let unit = edit::unit_mm(app);
+                    let step = Quantity::Length { mm: unit }.grid(now_level, s.centre) * unit;
+                    edit::place_to(app, &placing, at, self.snapping().then_some(step));
+                }
+                self.press = Some(Press::Placing { on, placing, level: now_level, hand: at });
+            }
+            Some(Press::Scrubbing(mut scrub)) => {
+                let moved_centre = scrub.drag.set_centre(s.centre);
+                // The hand's way along the dimension's line (its arc, its radial line), in the
+                // design's units; else up and down in the room.
+                let at = ball.map(|b| transform.to_model(b));
+                let travel = match scrub.axis {
+                    Some(_) => at.and_then(|at| scrub.travel(at)),
+                    None => ball.map(|b| b[1]),
+                };
+                let felt = scrub.drag.update(travel, stick, self.snapping()).or(moved_centre);
+                match felt {
+                    Some(Felt::Stepped) => self.pulse = Some(STEPPED),
+                    Some(Felt::Level) => self.pulse = Some(LEVEL),
+                    Some(Felt::Started) | None => {}
+                }
+                let value = scrub.drag.value();
+                let wait = if scrub.busy { WRITE_BUSY } else { WRITE_EVERY };
+                if value != scrub.written && s.now - scrub.wrote_at >= wait {
+                    let was = scrub.flipped;
+                    self.write(app, &mut scrub, value, s.now);
+                    // Gone over to the other side: which end moves, and which way, is measured
+                    // again there, so what it measures still goes with the hand.
+                    if scrub.flipped != was
+                        && let (Some(at), Some(travel)) = (at, travel)
+                    {
+                        self.aim(app, &mut scrub, at, travel);
+                    }
+                }
+                self.press = Some(Press::Scrubbing(scrub));
+            }
+            other => self.press = other,
+        }
+    }
+
+    /// The right grip held on the value of dimension `id` has moved past its start, the hand at
+    /// `ball` (the room): the value follows the hand from there, along the dimension's own line
+    /// (`vr_sketch_edit::value_axis`: what it measures follows the hand, going on through zero to
+    /// the other side for one that flips; the end it moves found by a dry run, the hand where the
+    /// grip closed, `took`, telling which where both move), else up and down. Another dimension
+    /// than the one being placed keeps that one as it stands first. A driven dimension, and one
+    /// whose value is a parameter or a formula, refuse (said, and felt).
+    fn start_scrub(&mut self, app: &mut SolveApp, on: &On, id: &str, [ball, took]: [[f64; 3]; 2], transform: &Transform, now: f64) -> Press {
+        let placing = self.draft.as_ref().is_some_and(|d| d.constraint == id);
+        if !placing && self.draft.is_some() {
+            self.keep(app);
+        }
+        let number = match self.draft.as_ref().filter(|_| placing) {
+            Some(draft) => edit::draft_number(app, draft),
+            None => edit::number(app, id),
+        };
+        let number = match number {
+            Ok(number) => number,
+            Err(refused) => {
+                self.said = Some(tr(refused.words()));
+                self.pulse = Some(REFUSED);
+                return Press::Held { on: Some(on.clone()) };
+            }
+        };
+        let quantity = quantity(number.unit);
+        let text = self.dims.iter().find(|d| d.id == id).map_or_else(|| on.at(), |d| d.at);
+        // The way its size grows; a value counted below zero (one that flips, standing on the
+        // other side) grows the other way.
+        let probe = solidcraft_vr::tune!(SCRUB_PROBE);
+        let axis = edit::value_axis(app, id, text, number.unit, transform.to_model(took), probe)
+            .map(|a| if a.flips && number.literal.number < 0.0 { edit::ValueAxis { axis: a.axis.map(|v| -v), ..a } } else { a });
+        let limits = match number.unit {
+            Unit::Length { .. } if axis.is_some_and(|a| a.flips) => (f64::NEG_INFINITY, f64::INFINITY),
+            Unit::Length { .. } => (0.0, f64::INFINITY),
+            Unit::Angle { degrees } => (-360.0 / degrees, 360.0 / degrees),
+        };
+        // Along the dimension: what it measures moves as far as the hand (the design's units for
+        // one unit of the value); else up and down, a step for each centimetre of hand.
+        let at = transform.to_model(ball);
+        let reach = match axis {
+            Some(a) => a.per,
+            None => solidcraft_vr::tune!(HAND_PER_STEP) / quantity.step(Level::Normal),
+        };
+        let travel = if axis.is_some() { 0.0 } else { ball[1] };
+        let Some(drag) = ValueDrag::linear(number.literal.number, quantity, limits, reach, Some(travel)) else {
+            return Press::Held { on: Some(on.clone()) };
+        };
+        let target = if placing { Target::Draft } else { Target::Param { param: number.param, depth: app.session.undo.len() } };
+        self.pulse = Some(STARTED);
+        let written = number.literal.number;
+        Press::Scrubbing(Scrub {
+            constraint: id.to_string(),
+            target,
+            drag,
+            literal: number.literal,
+            written,
+            wrote_at: now - WRITE_BUSY,
+            busy: false,
+            axis,
+            flipped: false,
+            unit: number.unit,
+            travel_from: 0.0,
+            hand_from: at,
+            reach,
+        })
+    }
+
+    /// The scrub has gone over to the other side (or back), the hand at `at` (the design's units)
+    /// and its travel `travel`: which end of what it measures moves, and which way, measured again
+    /// there (`vr_sketch_edit::value_axis`'s dry run), the value as the drag counts it (below zero
+    /// on the other side) growing the way that end goes out, the travel going on from where it is.
+    /// The way it had stays when it cannot be measured.
+    fn aim(&self, app: &SolveApp, scrub: &mut Scrub, at: [f64; 3], travel: f64) {
+        let Some(old) = scrub.axis else { return };
+        let text = self.dims.iter().find(|d| d.id == scrub.constraint).map_or(at, |d| d.at);
+        let Some(new) = edit::value_axis(app, &scrub.constraint, text, scrub.unit, at, solidcraft_vr::tune!(SCRUB_PROBE)) else { return };
+        let way = if scrub.drag.value() < 0.0 { -1.0 } else { 1.0 };
+        scrub.axis = Some(edit::ValueAxis { axis: new.axis.map(|v| v * way), per: new.per, flips: old.flips });
+        scrub.travel_from = travel;
+        scrub.hand_from = at;
+    }
+
+    /// `value` written into the dimension `scrub` changes, as typed at its precision. Below zero
+    /// (one that flips): the dimension being placed is placed again at it (a negative value puts
+    /// what it measures on the other side, from the design as it was); an existing one is written
+    /// negative only to go over to the other side, or back (the design keeps the size and flips
+    /// what it measures, `parameters.change`), else as its size.
+    fn write(&mut self, app: &mut SolveApp, scrub: &mut Scrub, value: f64, now: f64) {
+        let took = std::time::Instant::now();
+        let precision = scrub.drag.precision();
+        match &scrub.target {
+            Target::Draft => {
+                let text = scrub_text(value, precision, &scrub.literal);
+                if let Some(draft) = self.draft.as_mut()
+                    && let Err(why) = edit::set_draft_value(app, draft, &text)
+                {
+                    self.said = Some(why);
+                }
+            }
+            Target::Param { param, depth } => {
+                let flips = scrub.axis.is_some_and(|a| a.flips);
+                let over = flips && value.abs() >= precision * 0.5 && (value < 0.0) != scrub.flipped;
+                let written = if !flips {
+                    value
+                } else if over {
+                    -value.abs()
+                } else {
+                    value.abs()
+                };
+                if edit::write(app, param, written, precision, &scrub.literal, *depth) && over {
+                    scrub.flipped = !scrub.flipped;
+                }
+            }
+        }
+        scrub.written = value;
+        scrub.wrote_at = now;
+        scrub.busy = took.elapsed().as_secs_f64() > SLOW_WRITE;
+    }
+
+    /// The readout's words this frame: while a value changes, the value, the level's step and the
+    /// snap, as a handle's ("12.5 mm · 1 mm · snap"), at most every [`READOUT_EVERY`]; while a
+    /// point is dragged, where it goes, and a curve how far it went (with the step and the snap),
+    /// and once it turns how far it turned (with the angle's step too); while the Dimension tool
+    /// picks or a dimension stands, the
+    /// tool ("Dimension" with the left trigger held, "Dimension (armed)" from the tool arc) and what it
+    /// waits for or shows.
+    fn make_readout(&mut self, app: &SolveApp, now: f64) {
+        let words = match &self.press {
+            Some(Press::Scrubbing(scrub)) => {
+                if self.readout.is_some() && now - self.readout_at < READOUT_EVERY {
+                    return;
+                }
+                let value = scrub_text(scrub.shown(), scrub.drag.precision(), &scrub.literal);
+                let step = scrub_text(scrub.drag.step(), scrub.drag.step(), &scrub.literal);
+                Some(caption(&value, &step, scrub.drag.snapping()))
+            }
+            // A point: where it goes; a curve (and a selection dragged by it): how far it went;
+            // turning, how far it turned beside it, and the angle's step beside the length's.
+            Some(Press::Dragging { drag, step, snap, level, twist, .. }) => {
+                let words = if drag.point() {
+                    drag.to().map(|[x, y]| format!("{}, {}", edit::shown_length(app, x), edit::shown_length(app, y)))
+                } else {
+                    drag.moved().map(|[x, y]| {
+                        let (x, y) = (edit::shown_length(app, x), edit::shown_length(app, y));
+                        solidcraft_ui_text::format("vr.sketch_moved", &[("x", &x), ("y", &y)])
+                    })
+                };
+                let step_words = edit::shown_length(app, *step);
+                words.map(|words| match twist.filter(Twist::started) {
+                    Some(_) => {
+                        let angle_step = Quantity::Angle { degrees: 1.0 }.grid(*level, self.centre);
+                        let angle = angle_text(drag.turned(), angle_step);
+                        let words = solidcraft_ui_text::format("vr.sketch_turned", &[("moved", &words), ("angle", &angle)]);
+                        caption(&words, &format!("{step_words} · {}", angle_text(angle_step, angle_step)), *snap)
+                    }
+                    None => caption(&words, &step_words, *snap),
+                })
+            }
+            _ if self.picking() || self.draft.is_some() => {
+                let tool = tr(if self.armed { "vr.sketch_dimension_armed" } else { "vr.sketch_dimension" });
+                Some(match (&self.draft, self.picks.len()) {
+                    (Some(draft), _) => {
+                        let value = self.dims.iter().find(|d| d.id == draft.constraint).map(|d| d.text.clone()).unwrap_or_default();
+                        solidcraft_ui_text::format("vr.sketch_dimension_value", &[("tool", &tool), ("value", &value)])
+                    }
+                    (None, 0) => tool,
+                    (None, _) => solidcraft_ui_text::format("vr.sketch_dimension_next", &[("tool", &tool)]),
+                })
+            }
+            _ => None,
+        };
+        self.readout = words;
+        self.readout_at = now;
+    }
+
+    /// The readout inside the right controller: the hand and its words.
+    pub(crate) fn readout_board(&self) -> Option<(usize, String)> {
+        self.readout.clone().map(|words| (HAND, words))
+    }
+
+    /// What the controller says now, the dimensions' values standing on their own signs instead
+    /// (`labels`): while a value changes, the level's step and the snap (`labels::step_hint`;
+    /// nothing at the middle level unsnapped); while the Dimension tool picks or places, the tool
+    /// and what it waits for, without the value; else the readout as it is (a point dragged: where
+    /// it goes; a curve: how far it went; and how far either turned).
+    pub(crate) fn controller(&self) -> Option<(usize, String)> {
+        let words = match &self.press {
+            Some(Press::Scrubbing(scrub)) => crate::labels::step_hint(scrub.drag.level(), scrub.drag.snapping(), scrub.drag.step(), &scrub.literal),
+            Some(Press::Dragging { .. }) => return self.readout_board(),
+            _ if self.picking() || self.draft.is_some() => {
+                let tool = tr(if self.armed { "vr.sketch_dimension_armed" } else { "vr.sketch_dimension" });
+                Some(match (&self.draft, self.picks.len()) {
+                    (None, n) if n > 0 => solidcraft_ui_text::format("vr.sketch_dimension_next", &[("tool", &tool)]),
+                    _ => tool,
+                })
+            }
+            _ => None,
+        };
+        words.map(|words| (HAND, words))
+    }
+
+    /// The dimension whose value the right grip changes and its value as the hand has it now, as
+    /// its field would write it (ahead of what the sketch holds between two writes): for its sign
+    /// to follow the hand ([`SketchEdit::slot_of`]).
+    pub(crate) fn scrubbed(&self) -> Option<(&str, String)> {
+        match &self.press {
+            Some(Press::Scrubbing(scrub)) => Some((scrub.constraint.as_str(), scrub_text(scrub.shown(), scrub.drag.precision(), &scrub.literal))),
+            _ => None,
+        }
+    }
+
+    /// Where dimension `id`'s sign is among those [`SketchEdit::boards`] puts up (from its
+    /// `first`), while it stands.
+    pub(crate) fn slot_of(&self, id: &str) -> Option<usize> {
+        self.near.iter().take(MAX_DIMS).position(|k| self.dims.get(*k).is_some_and(|d| d.id == id))
+    }
+
+    /// What of the open sketch the sphere is on is lit in the design as the sphere's own pick
+    /// (`Stereo::touch`): after the frame's own sphere light, which it stands in for while a
+    /// sketch is open.
+    pub(crate) fn light(&self, app: &mut SolveApp) {
+        if self.sketch.is_some() {
+            // Of several things taken together, the closed shape is the one lit in the design (the
+            // points and the curves are drawn lit in the room).
+            let shape = self.all.iter().filter(|_| self.all.len() > 1).find(|o| matches!(o, On::Profile { .. }));
+            edit::light(app, shape.or(self.on.as_ref()));
+        }
+    }
+
+    /// The marks in the room, seen from `head`: the dimensions' lines (the one being placed in the
+    /// `accent`, the one the sphere is on in the sphere's red); the sketch's origin, its X and Y
+    /// arrows lying in its plane in the theme's `axis_x` and `axis_y`; its circles' and arcs'
+    /// centres as the window draws its points (a square in the point's colour, a ring in
+    /// `sel_edge` round a selected one); the curve or the point the sphere is on in red; the
+    /// Dimension tool's picks in the accent. At most [`MARK_VERTICES`].
+    pub(crate) fn vertices(&self, head: Option<[f64; 3]>, accent: [f32; 3]) -> Vec<Vertex> {
+        let mut out = Vec::new();
+        let (Some(head), Some(t)) = (head, self.transform.as_ref()) else { return out };
+        let tokens = solidcraft_theme::Tokens::get();
+        let red = linear(tokens.error);
+        let draft = self.draft.as_ref().map(|d| d.constraint.as_str());
+        // A dimension's lines are lit only where the sphere is on them (its value is lit on its
+        // own sign, `boards`).
+        let touched = match &self.on {
+            Some(On::DimensionLine { id, .. }) => Some(id.as_str()),
+            _ => None,
+        };
+        for &k in &self.near {
+            let Some(d) = self.dims.get(k) else { continue };
+            let colour = if touched == Some(d.id.as_str()) {
+                red
+            } else if draft == Some(d.id.as_str()) {
+                accent
+            } else {
+                linear(d.colour)
+            };
+            let mut left = DIM_SEGMENTS;
+            for line in &d.lines {
+                for w in line.windows(2) {
+                    if left == 0 {
+                        break;
+                    }
+                    segment(&mut out, t.apply(w[0]), t.apply(w[1]), head, solidcraft_vr::tune!(LINE_HALF_WIDTH), colour);
+                    left -= 1;
+                }
+            }
+        }
+        if let Some((o, x, y)) = self.origin {
+            origin(&mut out, t, head, (o, x, y), [linear(tokens.axis_x), linear(tokens.axis_y)]);
+            // Where the grab sphere meets the plane, in the sphere's own colour.
+            if let Some((centre, radius)) = self.contact {
+                contact(&mut out, t, head, (o, x, y), (centre, radius), linear(tokens.figure_shadow));
+            }
+        }
+        for c in self.centres.iter().take(MAX_CENTRES) {
+            let at = t.apply(c.at);
+            square(&mut out, at, head, CENTRE_HALF, linear(c.colour));
+            if c.selected {
+                ring(&mut out, at, head, CENTRE_RING, linear(tokens.sel_edge));
+            }
+        }
+        // A glyph pushed off its entity: the window's faint leader back to it.
+        let leader = linear(tokens.text_dim.gamma_multiply(0.6));
+        for g in self.near_glyphs.iter().filter_map(|k| self.glyphs.get(*k)).filter(|g| g.leader) {
+            segment(&mut out, t.apply(g.base), t.apply(g.at), head, solidcraft_vr::tune!(LINE_HALF_WIDTH), leader);
+        }
+        path(&mut out, &self.lit, t, head, red);
+        // Where the drag is snapped onto other geometry: the drawing's snap mark (a diamond on a
+        // point, a cross on a curve or an edge), in the accent.
+        if let Some(Press::Dragging { drag, .. }) = &self.press
+            && let Some(snap) = drag.snapped()
+        {
+            let per_metre = solidcraft_vr::tune!(DRAG_SNAP_MARK_PER_METRE);
+            for [a, b] in solidcraft_vr::sketch_draw::snap_mark(t.apply(snap.world), head, snap.kind.is_point(), per_metre, DRAG_SNAP_MARK_HALF) {
+                segment(&mut out, a, b, head, solidcraft_vr::tune!(LINE_HALF_WIDTH), accent);
+            }
+        }
+        // Everything a press at the largest size takes together, in the sphere's red.
+        for lit in &self.together {
+            match lit.as_slice() {
+                [at] => dot(&mut out, t.apply(*at), head, red),
+                points => path(&mut out, points, t, head, red),
+            }
+        }
+        // What the relation the sphere is on ties, in the sphere's red.
+        for tied in self.ties.0.iter().take(MAX_TIES) {
+            path(&mut out, tied, t, head, red);
+        }
+        for at in self.ties.1.iter().take(MAX_TIES) {
+            dot(&mut out, t.apply(*at), head, red);
+        }
+        for picked in &self.picked {
+            match picked.as_slice() {
+                [at] => dot(&mut out, t.apply(*at), head, accent),
+                points => path(&mut out, points, t, head, accent),
+            }
+        }
+        if let Some(On::Point { at, .. } | On::Model { corner: true, at, .. }) = &self.on {
+            dot(&mut out, t.apply(*at), head, red);
+        }
+        // Where the selected body edges and corners land on the sketch's plane, for a relation:
+        // dotted, a dot for a corner, in the selection's colour.
+        let selected = linear(tokens.sel_edge);
+        for run in self.projection.iter().take(MAX_PROJECTED) {
+            match run.as_slice() {
+                [at] => dot(&mut out, t.apply(*at), head, selected),
+                points => dotted(&mut out, points, t, head, selected),
+            }
+        }
+        out.truncate(MARK_VERTICES);
+        out
+    }
+
+    /// The dimensions' values standing in the room, into `out` from `first` on (at most
+    /// [`MAX_DIMS`]): each turned toward the head where the window lays it out, the one being
+    /// placed in the accent, the one the sphere is on in the sphere's red, a driven one dimmed;
+    /// then the relations' glyphs (at most [`MAX_GLYPHS`], [`SLOTS`] in all), [`GLYPH_SIZE`]
+    /// across, where and as the window draws them.
+    pub(crate) fn boards(&self, out: &mut [Option<crate::Board>], first: usize) {
+        let Some(t) = self.transform.as_ref() else { return };
+        let tokens = solidcraft_theme::Tokens::get();
+        let draft = self.draft.as_ref().map(|d| d.constraint.as_str());
+        let touched = match &self.on {
+            Some(On::Dimension { id, .. }) => Some(id.as_str()),
+            _ => None,
+        };
+        for (slot, &k) in self.near.iter().enumerate().take(MAX_DIMS) {
+            let (Some(d), Some(place)) = (self.dims.get(k), out.get_mut(first + slot)) else { continue };
+            let (fill, ink) = if touched == Some(d.id.as_str()) {
+                (tokens.error, tokens.on_accent)
+            } else if draft == Some(d.id.as_str()) {
+                (tokens.accent, tokens.on_accent)
+            } else if d.failing {
+                (tokens.nav_tip, tokens.error)
+            } else if d.driven {
+                (tokens.nav_tip, tokens.text_dim)
+            } else {
+                (tokens.nav_tip, tokens.nav_tip_ink)
+            };
+            *place = Some(crate::Board {
+                text: d.text.clone(),
+                at: t.apply(d.at),
+                height: Some(solidcraft_vr::tune!(TEXT_HEIGHT)),
+                factor: 1.0,
+                look: crate::sign::Look::Sign,
+                fill,
+                ink,
+                bend: None,
+                axes: None,
+            });
+        }
+        // The relations' glyphs after the values, each painted as the window paints it.
+        for (slot, &k) in self.near_glyphs.iter().enumerate().take(MAX_GLYPHS) {
+            let (Some(g), Some(place)) = (self.glyphs.get(k), out.get_mut(first + MAX_DIMS + slot)) else { continue };
+            *place = Some(crate::Board {
+                text: String::new(),
+                at: t.apply(g.at),
+                height: Some(solidcraft_vr::tune!(GLYPH_SIZE)),
+                factor: 1.0,
+                look: crate::sign::Look::Glyph { glyph: g.glyph },
+                fill: g.glyph.fill,
+                ink: g.glyph.ink,
+                bend: None,
+                axes: None,
+            });
+        }
+    }
+
+    /// For `vr.state`: whether the Dimension tool is armed from the tool arc, whether the left
+    /// trigger is held for it (and what the left trigger is now: `dimension`, `other` for a busy
+    /// right hand's snap or a panel's click, or none), whether the right grip picks for it, what the sphere is on (its kind, id
+    /// and where, the design's units), the press going on, the picks, the dimension being placed,
+    /// the dimensions standing in the room (each one's id, value and where, the room), the readout
+    /// and what the last press did.
+    pub(crate) fn json(&self) -> Value {
+        let on = self.on.as_ref().map(|on| json!({"kind": on.kind(), "id": on.id(), "at": on.at()}));
+        let press = self.press.as_ref().map(|p| match p {
+            Press::Waiting { on, .. } => json!({"kind": "waiting", "on": on.id()}),
+            Press::Dragging { drag, level, snap, step, twist, turn, .. } => json!({
+                "kind": "dragging",
+                "to": drag.to(),
+                "level": level.name(),
+                "snap": snap,
+                "step": step,
+                "twist": twist.map(|t| t.total),
+                "turning": twist.is_some_and(|t| t.started()),
+                "turn": turn,
+                "turned": drag.turned(),
+                "snapped": drag.snapped().map(|s| json!({"kind": s.kind.name(), "at": s.world, "id": s.id})),
+            }),
+            Press::Scrubbing(scrub) => json!({
+                "kind": "scrubbing",
+                "dimension": scrub.constraint,
+                "value": scrub.drag.value(),
+                "written": scrub.written,
+                "level": scrub.drag.level().name(),
+                "snap": scrub.drag.snapping(),
+                "placing": matches!(scrub.target, Target::Draft),
+            }),
+            Press::Placing { placing, .. } => json!({"kind": "placing", "dimension": placing.id()}),
+            Press::Held { on } => json!({"kind": "held", "on": on.as_ref().map(On::id)}),
+        });
+        let glyphs: Vec<Value> = self
+            .near_glyphs
+            .iter()
+            .filter_map(|k| self.glyphs.get(*k))
+            .map(|g| json!({"id": g.id, "icon": g.glyph.icon, "at": self.transform.as_ref().map(|t| t.apply(g.at))}))
+            .collect();
+        let dims: Vec<Value> = self
+            .near
+            .iter()
+            .filter_map(|k| self.dims.get(*k))
+            .map(|d| json!({"id": d.id, "text": d.text, "at": self.transform.as_ref().map(|t| t.apply(d.at)), "driven": d.driven}))
+            .collect();
+        json!({
+            "sketch": self.sketch,
+            "armed": self.armed,
+            "held": self.held,
+            "left_trigger": if self.held { Some("dimension") } else if self.trigger_elsewhere { Some("other") } else { None },
+            "picking": self.picking(),
+            "on": on,
+            "press": press,
+            "picks": self.picks.iter().map(On::id).collect::<Vec<_>>(),
+            "draft": self.draft.as_ref().map(|d| json!({"dimension": d.constraint, "param": d.param, "entities": d.entities})),
+            "dimensions": dims,
+            "glyphs": glyphs,
+            "readout": self.readout,
+            "choice": self.choice.map(edit::Choice::name),
+            "together": self.all.iter().filter(|_| self.all.len() > 1 && !self.picking()).map(On::id).collect::<Vec<_>>(),
+            "projection": self.projection,
+            "own_left_select": self.own_left,
+            "centre": self.centre,
+            "last": self.last,
+        })
+    }
+}
+
+/// The readout's words: a value, the level's step and whether it snaps, as a number field's
+/// caption says them.
+fn caption(value: &str, step: &str, snap: bool) -> String {
+    let key = if snap { "vr.scrub_readout_snap" } else { "vr.scrub_readout" };
+    solidcraft_ui_text::format(key, &[("value", value), ("step", step)])
+}
+
+/// The places in `dims` of those drawn: all of them up to [`MAX_DIMS`], else the nearest the head,
+/// in the sketch's order (a board keeps its slot while the same ones stand).
+fn nearest(dims: &[edit::Shown], transform: &Transform, head: Option<[f64; 3]>) -> Vec<usize> {
+    nearest_of(dims.iter().map(|d| d.at), MAX_DIMS, transform, head)
+}
+
+/// The places among `ats` (the design's units) of those standing: all of them up to `most`, else
+/// the nearest the head, in their own order.
+fn nearest_of(ats: impl Iterator<Item = [f64; 3]>, most: usize, transform: &Transform, head: Option<[f64; 3]>) -> Vec<usize> {
+    let ats: Vec<[f64; 3]> = ats.collect();
+    let mut all: Vec<usize> = (0..ats.len()).collect();
+    if let Some(head) = head.filter(|_| ats.len() > most) {
+        let far = |k: &usize| ats.get(*k).map_or(f64::INFINITY, |at| crate::between(transform.apply(*at), head));
+        all.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        all.truncate(most);
+        all.sort_unstable();
+    }
+    all.truncate(most);
+    all
+}
+
+fn linear(c: egui::Color32) -> [f32; 3] {
+    let l = egui::Rgba::from(c);
+    [l.r(), l.g(), l.b()]
+}
+
+/// `p` lifted toward `head` by [`LIFT`].
+fn lifted(p: [f64; 3], head: [f64; 3]) -> [f64; 3] {
+    let away = crate::between(head, p);
+    if away > LIFT { [0, 1, 2].map(|k| p[k] + (head[k] - p[k]) / away * LIFT) } else { p }
+}
+
+/// A line from `a` to `b` (the room) seen from `head`, lifted toward it.
+fn segment(out: &mut Vec<Vertex>, a: [f64; 3], b: [f64; 3], head: [f64; 3], half: f64, colour: [f32; 3]) {
+    let (a, b) = (lifted(a, head), lifted(b, head));
+    let toward = [0, 1, 2].map(|k| head[k] - (a[k] + b[k]) * 0.5);
+    marks::line(out, a, b, toward, half, colour);
+}
+
+/// The path `points` (the design's units) drawn wide in the room, at most [`CURVE_SEGMENTS`]
+/// pieces (a longer one taken every so-many-th point).
+fn path(out: &mut Vec<Vertex>, points: &[[f64; 3]], t: &Transform, head: [f64; 3], colour: [f32; 3]) {
+    if points.len() < 2 {
+        return;
+    }
+    let every = points.len().div_ceil(CURVE_SEGMENTS).max(1);
+    let mut kept: Vec<[f64; 3]> = points.iter().step_by(every).map(|p| t.apply(*p)).collect();
+    if let Some(last) = points.last()
+        && !(points.len() - 1).is_multiple_of(every)
+    {
+        kept.push(t.apply(*last));
+    }
+    for w in kept.windows(2) {
+        segment(out, w[0], w[1], head, solidcraft_vr::tune!(LIT_HALF_WIDTH), colour);
+    }
+}
+
+/// The path `points` (the design's units) drawn dotted and thin in the room: dashes [`DASH`]
+/// long, [`DASH_GAP`] apart along it, at most [`CURVE_SEGMENTS`] of them.
+fn dotted(out: &mut Vec<Vertex>, points: &[[f64; 3]], t: &Transform, head: [f64; 3], colour: [f32; 3]) {
+    let room: Vec<[f64; 3]> = points.iter().map(|p| t.apply(*p)).collect();
+    let period = solidcraft_vr::tune!(DASH) + solidcraft_vr::tune!(DASH_GAP);
+    let (mut walked, mut dashes) = (0.0, 0);
+    for w in room.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let length = crate::between(a, b);
+        if !(length.is_finite() && length > 1e-12) {
+            continue;
+        }
+        let at = |d: f64| [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * d / length);
+        // The dashes this piece meets, from the one it starts in.
+        let mut k = (walked / period).floor();
+        while dashes < CURVE_SEGMENTS {
+            let from = k * period - walked;
+            if from >= length {
+                break;
+            }
+            let (s, e) = (from.max(0.0), (from + solidcraft_vr::tune!(DASH)).min(length));
+            if e > s {
+                segment(out, at(s), at(e), head, solidcraft_vr::tune!(LINE_HALF_WIDTH), colour);
+                dashes += 1;
+            }
+            k += 1.0;
+        }
+        walked += length;
+    }
+}
+
+/// Seen from `head`, at `at` (the room): the way toward the head, a level way across the line of
+/// sight and the way up across it (each length 1), how far the head is, and `at` lifted toward
+/// it. `None` with the head at `at`.
+fn facing(at: [f64; 3], head: [f64; 3]) -> Option<([f64; 3], [f64; 3], [f64; 3], f64, [f64; 3])> {
+    let away = crate::between(head, at);
+    if !(away.is_finite() && away > 1e-6) {
+        return None;
+    }
+    let toward = [0, 1, 2].map(|k| (head[k] - at[k]) / away);
+    let level = [toward[2], 0.0, -toward[0]];
+    let length = (level[0] * level[0] + level[2] * level[2]).sqrt();
+    let across = if length > 1e-6 { level.map(|v| v / length) } else { [1.0, 0.0, 0.0] };
+    let up = cross(toward, across);
+    let middle = [0, 1, 2].map(|k| at[k] + toward[k] * LIFT.min(away * 0.5));
+    Some((toward, across, up, away, middle))
+}
+
+/// A point's dot at `at` (the room) seen from `head`: a square turned toward the head, lifted
+/// toward it, about as big to the eye near or far.
+fn dot(out: &mut Vec<Vertex>, at: [f64; 3], head: [f64; 3], colour: [f32; 3]) {
+    let Some((_, _, _, away, _)) = facing(at, head) else { return };
+    square(out, at, head, (away * DOT_PER_METRE).clamp(*DOT_HALF.start(), *DOT_HALF.end()), colour);
+}
+
+/// A square `half` either way of `at` (the room), turned toward `head` and lifted toward it.
+fn square(out: &mut Vec<Vertex>, at: [f64; 3], head: [f64; 3], half: f64, colour: [f32; 3]) {
+    let Some((toward, across, _, _, middle)) = facing(at, head) else { return };
+    let (a, b) = ([0, 1, 2].map(|k| middle[k] - across[k] * half), [0, 1, 2].map(|k| middle[k] + across[k] * half));
+    marks::line(out, a, b, toward, half, colour);
+}
+
+/// A ring of `radius` round `at` (the room), turned toward `head` and lifted toward it, in
+/// [`RING_SEGMENTS`] pieces.
+fn ring(out: &mut Vec<Vertex>, at: [f64; 3], head: [f64; 3], radius: f64, colour: [f32; 3]) {
+    let Some((toward, across, up, _, middle)) = facing(at, head) else { return };
+    let around = |k: usize| {
+        let angle = std::f64::consts::TAU * k as f64 / RING_SEGMENTS as f64;
+        let (s, c) = angle.sin_cos();
+        [0, 1, 2].map(|i| middle[i] + (across[i] * c + up[i] * s) * radius)
+    };
+    for k in 0..RING_SEGMENTS {
+        marks::line(out, around(k), around(k + 1), toward, solidcraft_vr::tune!(LINE_HALF_WIDTH), colour);
+    }
+}
+
+/// The sketch's origin at `o` with its X and Y directions `x` and `y` (the design's units): an
+/// arrow along each, [`ORIGIN_ARROW`] long in the room, lying in the sketch's plane, lifted toward
+/// `head` off it, in `colours` (X's, then Y's).
+fn origin(out: &mut Vec<Vertex>, t: &Transform, head: [f64; 3], (o, x, y): ([f64; 3], [f64; 3], [f64; 3]), colours: [[f32; 3]; 2]) {
+    let start = t.apply(o);
+    let room_way = |d: [f64; 3]| {
+        let tip = t.apply([0, 1, 2].map(|k| o[k] + d[k]));
+        let way = [0, 1, 2].map(|k| tip[k] - start[k]);
+        let length = way.iter().map(|v| v * v).sum::<f64>().sqrt();
+        (length.is_finite() && length > 1e-12).then(|| way.map(|v| v / length))
+    };
+    let (Some(x), Some(y)) = (room_way(x), room_way(y)) else { return };
+    let normal = cross(x, y);
+    let at = |from: [f64; 3], way: [f64; 3], by: f64| lifted([0, 1, 2].map(|k| from[k] + way[k] * by), head);
+    for (way, colour) in [x, y].into_iter().zip(colours) {
+        let tip = [0, 1, 2].map(|k| start[k] + way[k] * ORIGIN_ARROW);
+        marks::line(out, lifted(start, head), lifted(tip, head), normal, ORIGIN_HALF_WIDTH, colour);
+        let side = cross(normal, way);
+        for turn in [ORIGIN_SPREAD, -ORIGIN_SPREAD] {
+            let (s, c) = turn.sin_cos();
+            let back = [0, 1, 2].map(|k| -way[k] * c + side[k] * s);
+            marks::line(out, lifted(tip, head), at(tip, back, ORIGIN_HEAD), normal, ORIGIN_HALF_WIDTH, colour);
+        }
+    }
+}
+
+/// The grab sphere (its middle `centre` in the room and its `radius`, metres) against the sketch's
+/// plane through `o` with directions `x` and `y` (the design's units), lying in the plane and
+/// lifted toward `head` off it, in `colour`: while the sphere cuts the plane, the ring of the cut
+/// (its radius √(r² − d²), the middle `d` off the plane); and from [`CONTACT_REACH_RADII`] of its
+/// radii off (at least [`CONTACT_REACH_LEAST`]) down into the plane, a shadow under its middle,
+/// growing to [`SHADOW_HALF`] as it comes, with a thin line from it up to the sphere while the
+/// sphere is off the plane.
+fn contact(
+    out: &mut Vec<Vertex>,
+    t: &Transform,
+    head: [f64; 3],
+    (o, x, y): ([f64; 3], [f64; 3], [f64; 3]),
+    (centre, radius): ([f64; 3], f64),
+    colour: [f32; 3],
+) {
+    let start = t.apply(o);
+    let room_way = |d: [f64; 3]| {
+        let tip = t.apply([0, 1, 2].map(|k| o[k] + d[k]));
+        unit_vector([0, 1, 2].map(|k| tip[k] - start[k]))
+    };
+    let (Some(u), Some(w)) = (room_way(x), room_way(y)) else { return };
+    let Some(normal) = unit_vector(cross(u, w)) else { return };
+    let Some(v) = unit_vector(cross(normal, u)) else { return };
+    if !(radius.is_finite() && radius > 0.0) {
+        return;
+    }
+    let off = (0..3).map(|k| (centre[k] - start[k]) * normal[k]).sum::<f64>();
+    let foot = [0, 1, 2].map(|k| centre[k] - normal[k] * off);
+    // The marks face the side of the plane the head is on.
+    let side = (0..3).map(|k| (head[k] - foot[k]) * normal[k]).sum::<f64>();
+    let facing = if side < 0.0 { normal.map(|n| -n) } else { normal };
+    let half = solidcraft_vr::tune!(LINE_HALF_WIDTH);
+    let reach = (radius * solidcraft_vr::tune!(CONTACT_REACH_RADII)).max(solidcraft_vr::tune!(CONTACT_REACH_LEAST));
+    let Some((cut, near)) = meets(off, radius, reach) else { return };
+    // The shadow: nothing at the reach, its full size from the plane's touch on.
+    let shadow = solidcraft_vr::tune!(SHADOW_HALF) * near;
+    if shadow > 0.0 {
+        let a = [0, 1, 2].map(|k| foot[k] - u[k] * shadow);
+        let b = [0, 1, 2].map(|k| foot[k] + u[k] * shadow);
+        marks::line(out, lifted(a, head), lifted(b, head), facing, shadow, colour);
+    }
+    let Some(cut) = cut else {
+        // Up from the shadow to the sphere's nearest point.
+        let toward = if off < 0.0 { -1.0 } else { 1.0 };
+        let bottom = [0, 1, 2].map(|k| centre[k] - normal[k] * toward * radius);
+        segment(out, foot, bottom, head, half, colour);
+        return;
+    };
+    // The ring where the sphere cuts the plane.
+    let around = |k: usize| {
+        let (s, c) = (std::f64::consts::TAU * k as f64 / CONTACT_SEGMENTS as f64).sin_cos();
+        lifted([0, 1, 2].map(|i| foot[i] + (u[i] * c + v[i] * s) * cut), head)
+    };
+    for k in 0..CONTACT_SEGMENTS {
+        marks::line(out, around(k), around(k + 1), facing, half, colour);
+    }
+}
+
+/// A sphere of `radius` whose middle is `off` from a plane (either side), against it: `None`
+/// farther than `reach` off it; else the radius of the circle it cuts the plane in (`None` while
+/// it is clear of the plane) and how near it has come, 0 at the reach to 1 from the touch on.
+fn meets(off: f64, radius: f64, reach: f64) -> Option<(Option<f64>, f64)> {
+    let gap = off.abs() - radius;
+    if !(gap.is_finite() && reach.is_finite() && reach > 0.0 && gap < reach) {
+        return None;
+    }
+    let near = (1.0 - gap.max(0.0) / reach).clamp(0.0, 1.0);
+    let cut = (gap <= 0.0).then(|| (radius * radius - off * off).max(0.0).sqrt());
+    Some((cut, near))
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// `v` made 1 long, or `None` where it has no length.
+fn unit_vector(v: [f64; 3]) -> Option<[f64; 3]> {
+    let length = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    (length.is_finite() && length > 1e-12).then(|| v.map(|x| x / length))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use solidcraft_ui_egui::scenario::Harness;
+
+    const PRESSED: Button = Button { down: true, pressed: true, released: false };
+    const DOWN: Button = Button { down: true, pressed: false, released: false };
+    const UP: Button = Button { down: false, pressed: false, released: false };
+
+    /// The model at real size: a millimetre of it a millimetre of the room.
+    const PLACED: Transform = Transform::MILLIMETRES;
+
+    /// The grab sphere's radius in the room (metres): 2 mm of the model.
+    const RADIUS: f64 = 0.002;
+
+    /// Where the design's point `p` (millimetres) stands in the room.
+    fn room(p: [f64; 3]) -> [f64; 3] {
+        PLACED.apply(p)
+    }
+
+    /// A sketch open on XY with a line from (0, 0) to (20, 0).
+    fn sketched() -> Harness {
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.settle();
+        h.app.run("sketch.line", json!({"points":[[0,0],[20,0]]})).unwrap();
+        h.settle();
+        h
+    }
+
+    /// Hands at rest, the left trigger held all the way for the Dimension tool as `dimension` says
+    /// and the left stick at `stick`.
+    fn hands(dimension: bool, stick: f32) -> [HandInput; 2] {
+        let trigger = if dimension { 1.0 } else { 0.0 };
+        [HandInput { trigger, stick: [0.0, stick], ..HandInput::NONE }, HandInput::NONE]
+    }
+
+    /// What the grab sphere's worker answers for the ball at `at` (the room) as `edit` asks it
+    /// (`grab_sphere`'s question for the sketch): the body corner or edge under it, with the
+    /// design and the ball it was asked for; numbered `serial`.
+    fn answered(edit: &SketchEdit, h: &Harness, at: [f64; 3], serial: u64) -> crate::grab_sphere::SketchAnswer {
+        let (world, bodies) = solidcraft_ui_egui::vr_grab::touchable(&h.app);
+        let (centre, radius) = (PLACED.to_model(at), RADIUS / PLACED.scale);
+        let held = edit.on.as_ref().and_then(On::touched_model);
+        let on = edit::model_under_in(&world, &bodies, centre, radius, held.as_ref());
+        crate::grab_sphere::SketchAnswer { design: (h.app.session.uid, h.app.session.revision), centre, radius, on, serial }
+    }
+
+    /// One frame with the ball at `at` (the room) and the hands as given, the head well back; the
+    /// grab sphere's worker has answered for where the ball is.
+    fn frame(edit: &mut SketchEdit, h: &mut Harness, at: [f64; 3], hands: &[HandInput; 2], now: f64) {
+        frame_with(edit, h, at, hands, now, edit::Choice::One, 0);
+    }
+
+    /// The same frame with the sphere choosing as `choice` and the snapping's centre at `centre`.
+    fn frame_with(edit: &mut SketchEdit, h: &mut Harness, at: [f64; 3], hands: &[HandInput; 2], now: f64, choice: edit::Choice, centre: i32) {
+        let model = Some(answered(edit, h, at, (now * 1000.0) as u64));
+        frame_answered(edit, h, at, hands, now, choice, centre, model);
+    }
+
+    /// The same frame with `model` as the worker's last answer (`None`: none yet).
+    #[allow(clippy::too_many_arguments)]
+    fn frame_answered(
+        edit: &mut SketchEdit,
+        h: &mut Harness,
+        at: [f64; 3],
+        hands: &[HandInput; 2],
+        now: f64,
+        choice: edit::Choice,
+        centre: i32,
+        model: Option<crate::grab_sphere::SketchAnswer>,
+    ) {
+        let head = room([10.0, 0.0, 400.0]);
+        let step = Step {
+            ball: Some((at, RADIUS)),
+            transform: Some(&PLACED),
+            hands,
+            free: true,
+            head: Some(head),
+            now,
+            choice,
+            centre,
+            busy: false,
+            left_on_panel: false,
+            model,
+        };
+        edit.step(&mut h.app, step);
+    }
+
+    /// The right grip this frame, `add` with the left one held.
+    fn grip(edit: &mut SketchEdit, h: &mut Harness, button: Button, at: [f64; 3], add: bool) -> Button {
+        let mut b = button;
+        edit.take_right_grip(&mut h.app, &mut b, Some(at), add, true);
+        b
+    }
+
+    /// The length of the open sketch's line, as the design holds it.
+    fn line_length(h: &Harness) -> f64 {
+        let sid = h.app.session.active_sketch.unwrap();
+        let sk = h.app.session.doc.sketch(sid).unwrap();
+        let c = sk.curves.iter().find(|c| matches!(c.kind, solidcraft_engine::sketch::CurveKind::Line { .. })).unwrap();
+        let (a, b) = c.kind.ends().unwrap();
+        let (a, b) = (sk.point(a).unwrap(), sk.point(b).unwrap());
+        ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt()
+    }
+
+    /// The sphere on the line's end, the right grip pressed and moved: the end follows the hand,
+    /// the grip is this module's (no model grab) and the left trigger is the snap meanwhile (its
+    /// Select selects nothing); let go, the drag ends in one undo step. Pressed and let go without
+    /// moving, it selects.
+    #[test]
+    fn the_right_grip_drags_a_point_and_selects_one_left_still() {
+        let mut h = sketched();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let end = room([20.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, end, &still, 0.0);
+        assert_eq!(edit.json()["on"]["kind"], "point", "{}", edit.json());
+        assert!(edit.touching());
+        // Pressed and let go where it is: selected.
+        assert_eq!(grip(&mut edit, &mut h, PRESSED, end, false), UP, "the press is this module's");
+        frame(&mut edit, &mut h, end, &still, 0.01);
+        grip(&mut edit, &mut h, UP, end, false);
+        assert_eq!(edit.json()["last"], "selected");
+        assert_eq!(h.app.session.selection.len(), 1);
+        // Pressed and moved: dragged, from where the hand is once it moved past the start.
+        let depth = h.app.session.undo.len();
+        frame(&mut edit, &mut h, end, &still, 0.02);
+        grip(&mut edit, &mut h, PRESSED, end, false);
+        frame(&mut edit, &mut h, room([20.0, 12.5, 0.0]), &still, 0.03);
+        assert!(edit.live(), "past the start: {}", edit.json());
+        assert_eq!(edit.modifier(), Some(OTHER));
+        let mut left = PRESSED;
+        edit.take_left_select(&mut left, false, false);
+        assert_eq!(left, UP, "the left trigger is the snap while it drags: its Select selects nothing");
+        let mut free = SketchEdit::default();
+        let mut left = PRESSED;
+        free.take_left_select(&mut left, false, false);
+        assert_eq!(left, PRESSED, "with the sphere on nothing the left Select is left as read");
+        grip(&mut edit, &mut h, DOWN, room([20.0, 12.5, 0.0]), false);
+        frame(&mut edit, &mut h, room([24.0, 15.5, 0.0]), &still, 0.04);
+        grip(&mut edit, &mut h, UP, room([24.0, 15.5, 0.0]), false);
+        assert_eq!(edit.json()["last"], "dragged");
+        assert!((line_length(&h) - (24.0f64.powi(2) + 3.0f64.powi(2)).sqrt()).abs() < 1e-6, "{}", line_length(&h));
+        assert_eq!(h.app.session.undo.len(), depth + 1);
+        // On nothing the grip is left as read: the model's grab.
+        frame(&mut edit, &mut h, room([10.0, 30.0, 0.0]), &still, 0.05);
+        assert_eq!(grip(&mut edit, &mut h, PRESSED, room([10.0, 30.0, 0.0]), false), PRESSED);
+    }
+
+    /// Whatever is alone in the sphere is taken at every size: the line off its ends (so it can
+    /// be dimensioned with the smallest sphere), its end, the closed shape it is over. With the
+    /// line and its end both in it, the sphere is on the end at every size, and a press takes: at
+    /// the smallest the end alone; at the next the end and the line together (both lit while it
+    /// hovers), in place of what was selected, and on the rectangle's corner the corner with its
+    /// sides' whole chain; at the largest, on the rectangle's corner, the corner, its two sides and
+    /// the rectangle, added with the left grip held.
+    #[test]
+    fn the_spheres_size_says_what_a_press_takes() {
+        use edit::Choice::{Everything, One, PointsAndCurves};
+        use solidcraft_engine::Sel;
+        let mut h = sketched();
+        h.app.run("sketch.rectangle.two_point", json!({"p0":[40,0],"p1":[100,60]})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        // Clear of the relations' glyphs, which the sphere takes at every size.
+        let (on_line, end, inside) = (room([14.0, 0.5, 0.0]), room([20.0, 0.5, 0.0]), room([85.0, 45.0, 0.5]));
+        let mut now = 0.0;
+        let mut on = |edit: &mut SketchEdit, h: &mut Harness, at: [f64; 3], choice: edit::Choice| {
+            now += 0.01;
+            frame_with(edit, h, at, &still, now, choice, 0);
+            edit.json()["on"]["kind"].as_str().map(str::to_owned)
+        };
+        let together = |edit: &SketchEdit| edit.json()["together"].as_array().map_or(0, Vec::len);
+        for choice in [One, PointsAndCurves, Everything] {
+            assert_eq!(on(&mut edit, &mut h, on_line, choice).as_deref(), Some("curve"), "the line alone: {choice:?}");
+            assert_eq!(together(&edit), 0, "{choice:?}");
+            assert_eq!(on(&mut edit, &mut h, end, choice).as_deref(), Some("point"), "its end: {choice:?}");
+            assert_eq!(on(&mut edit, &mut h, inside, choice).as_deref(), Some("profile"), "the closed shape alone: {choice:?}");
+            assert_eq!(together(&edit), 0, "{choice:?}");
+        }
+        // The closed shape alone is selected as the window's profile.
+        grip(&mut edit, &mut h, PRESSED, inside, false);
+        on(&mut edit, &mut h, inside, Everything);
+        grip(&mut edit, &mut h, UP, inside, false);
+        assert!(matches!(h.app.session.selection.as_slice(), [Sel::Profile { .. }]), "{:?}", h.app.session.selection);
+        // 1.5 mm short of the end along the line, the 2 mm ball holds both: the smallest takes the
+        // end alone, the next both, lit.
+        let both = room([18.5, 0.3, 0.0]);
+        assert_eq!(on(&mut edit, &mut h, both, One).as_deref(), Some("point"), "the point first");
+        assert_eq!((together(&edit), edit.together.len()), (0, 0), "one thing a press");
+        assert_eq!(on(&mut edit, &mut h, both, PointsAndCurves).as_deref(), Some("point"), "on the same one at every size");
+        assert_eq!((together(&edit), edit.together.len()), (2, 2), "the line and its end, lit: {}", edit.json());
+        grip(&mut edit, &mut h, PRESSED, both, false);
+        on(&mut edit, &mut h, both, PointsAndCurves);
+        grip(&mut edit, &mut h, UP, both, false);
+        assert_eq!(edit.json()["last"], "selected");
+        assert_eq!(h.app.session.selection.len(), 2, "{:?}", h.app.session.selection);
+        assert!(!h.app.session.selection.iter().any(|s| matches!(s, Sel::Profile { .. })), "the shape selected before is replaced");
+        // On the rectangle's corner at the next size: the corner and the whole chain of its sides
+        // (all four, joined end to end), lit whole, no shape. At the largest: the corner, its two
+        // sides and the rectangle, its loop lit with them; added with the left grip held, the line
+        // and its end kept.
+        let corner = room([40.5, 0.5, 0.0]);
+        on(&mut edit, &mut h, corner, PointsAndCurves);
+        assert_eq!(together(&edit), 5, "the next size: the corner and its chain, no shape: {}", edit.json());
+        assert_eq!(edit.together.len(), 5, "all of it lit");
+        on(&mut edit, &mut h, corner, Everything);
+        assert_eq!(together(&edit), 4, "{}", edit.json());
+        assert_eq!(edit.together.len(), 4, "its loop, its sides and its corner");
+        assert!(edit.together[0].len() > 4, "the loop first, round the whole rectangle: {:?}", edit.together[0]);
+        grip(&mut edit, &mut h, PRESSED, corner, true);
+        on(&mut edit, &mut h, corner, Everything);
+        grip(&mut edit, &mut h, UP, corner, true);
+        assert_eq!(edit.json()["last"], "added");
+        assert_eq!(h.app.session.selection.len(), 6, "{:?}", h.app.session.selection);
+        assert!(h.app.session.selection.iter().any(|s| matches!(s, Sel::Profile { .. })));
+        // Tapped again, all of it selected: those four go, the line and its end stay.
+        grip(&mut edit, &mut h, PRESSED, corner, true);
+        on(&mut edit, &mut h, corner, Everything);
+        grip(&mut edit, &mut h, UP, corner, true);
+        assert_eq!(edit.json()["last"], "deselected");
+        assert_eq!(h.app.session.selection.len(), 2, "{:?}", h.app.session.selection);
+        // Some of it selected (the corner, at the smallest size): a tap takes all of it again.
+        on(&mut edit, &mut h, corner, One);
+        grip(&mut edit, &mut h, PRESSED, corner, true);
+        on(&mut edit, &mut h, corner, One);
+        grip(&mut edit, &mut h, UP, corner, true);
+        assert_eq!(h.app.session.selection.len(), 3, "{:?}", h.app.session.selection);
+        on(&mut edit, &mut h, corner, Everything);
+        grip(&mut edit, &mut h, PRESSED, corner, true);
+        on(&mut edit, &mut h, corner, Everything);
+        grip(&mut edit, &mut h, UP, corner, true);
+        assert_eq!(edit.json()["last"], "added");
+        assert_eq!(h.app.session.selection.len(), 6, "{:?}", h.app.session.selection);
+    }
+
+    /// The left trigger held snaps a dragged point to the grid, a tick at each step it takes, and
+    /// the snapping's centre moves the grid a power of ten: 1 mm at the centre's middle, 10 mm one
+    /// up.
+    #[test]
+    fn the_left_trigger_snaps_a_dragged_point_to_the_centres_grid() {
+        let mut h = sketched();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let mut snapping = hands(false, 0.0);
+        snapping[OTHER].trigger = 1.0;
+        let end = room([20.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, end, &still, 0.0);
+        grip(&mut edit, &mut h, PRESSED, end, false);
+        frame(&mut edit, &mut h, room([20.0, 12.5, 0.0]), &still, 0.01);
+        assert!(edit.live(), "{}", edit.json());
+        let to = |edit: &SketchEdit| {
+            let to = edit.json()["press"]["to"].clone();
+            (to[0].as_f64().unwrap(), to[1].as_f64().unwrap())
+        };
+        frame(&mut edit, &mut h, room([23.3, 14.2, 0.0]), &snapping, 0.02);
+        let (x, y) = to(&edit);
+        assert!((x - x.round()).abs() < 1e-9 && (y - y.round()).abs() < 1e-9, "on the 1 mm grid: {x}, {y}");
+        assert_eq!(edit.json()["press"]["snap"], true);
+        edit.felt();
+        frame(&mut edit, &mut h, room([25.4, 14.2, 0.0]), &snapping, 0.03);
+        assert_eq!(edit.felt().0, Some(STEPPED), "a tick as it takes the next line");
+        frame(&mut edit, &mut h, room([25.45, 14.2, 0.0]), &snapping, 0.04);
+        assert_eq!(edit.felt().0, None, "none while it stays on its line");
+        frame_with(&mut edit, &mut h, room([33.0, 28.0, 0.0]), &snapping, 0.05, edit::Choice::One, 1);
+        let (x, y) = to(&edit);
+        assert!((x / 10.0 - (x / 10.0).round()).abs() < 1e-9 && (y / 10.0 - (y / 10.0).round()).abs() < 1e-9, "on the 10 mm grid: {x}, {y}");
+        assert_eq!(edit.json()["press"]["step"], 10.0);
+        grip(&mut edit, &mut h, UP, room([33.0, 28.0, 0.0]), false);
+    }
+
+    /// A tap of the right grip alone on a line selects it, and the relations one line takes are on
+    /// offer (the right stick's list); a second tap takes it out again, and a third selects it.
+    /// With two selected (the second added with the left grip), a tap on one, with the left grip
+    /// or without, takes only that one out.
+    #[test]
+    fn a_tap_selects_one_element_and_a_second_tap_takes_it_out() {
+        use solidcraft_engine::Sel;
+        use solidcraft_ui_egui::vr_sketch_draw::relations;
+        let mut h = sketched();
+        h.app.run("sketch.line", json!({"points":[[30,40],[50,45]]})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let mut now = 0.0;
+        let mut tap = |edit: &mut SketchEdit, h: &mut Harness, at: [f64; 3], add: bool| {
+            now += 0.01;
+            frame(edit, h, at, &still, now);
+            grip(edit, h, PRESSED, at, add);
+            frame(edit, h, at, &still, now + 0.005);
+            grip(edit, h, UP, at, add);
+            edit.felt().0
+        };
+        let (first, second) = (room([10.0, 0.5, 0.0]), room([40.0, 42.8, 0.0]));
+        assert_eq!(tap(&mut edit, &mut h, second, false), Some(Pulse::TICK));
+        assert_eq!(edit.json()["last"], "selected");
+        assert!(matches!(h.app.session.selection.as_slice(), [Sel::SketchCurve { .. }]), "{:?}", h.app.session.selection);
+        let offered = relations(&h.app);
+        assert!(offered.contains(&"sketch.constraint.horizontal_vertical") && offered.contains(&"sketch.constraint.fix"), "{offered:?}");
+        assert_eq!(tap(&mut edit, &mut h, second, false), Some(Pulse::TICK), "a tick as it goes");
+        assert_eq!(edit.json()["last"], "deselected");
+        assert!(h.app.session.selection.is_empty() && relations(&h.app).is_empty());
+        tap(&mut edit, &mut h, second, false);
+        assert_eq!(h.app.session.selection.len(), 1, "tap, tap, tap: selected again");
+        // The first line added with the left grip: a tap on the second takes only that one out.
+        tap(&mut edit, &mut h, first, true);
+        assert_eq!((edit.json()["last"].as_str(), h.app.session.selection.len()), (Some("added"), 2));
+        tap(&mut edit, &mut h, second, true);
+        assert_eq!(edit.json()["last"], "deselected");
+        let sk = h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap();
+        let line = sk.curves.first().unwrap().id.clone();
+        assert!(matches!(h.app.session.selection.as_slice(), [Sel::SketchCurve { id, .. }] if *id == line), "{:?}", h.app.session.selection);
+        // Without the left grip a tap on another replaces the selection; on one of two selected, it
+        // takes only that one out.
+        tap(&mut edit, &mut h, second, false);
+        assert_eq!(h.app.session.selection.len(), 1, "in place of the first");
+        tap(&mut edit, &mut h, first, true);
+        assert_eq!(h.app.session.selection.len(), 2);
+        tap(&mut edit, &mut h, first, false);
+        assert_eq!(edit.json()["last"], "deselected");
+        assert!(matches!(h.app.session.selection.as_slice(), [Sel::SketchCurve { id, .. }] if *id != line), "{:?}", h.app.session.selection);
+    }
+
+    /// A grab of the right grip alone that drags a line leaves it selected (alone, in place of what
+    /// was), and a drag of what is selected keeps it selected: a drag deselects nothing.
+    #[test]
+    fn a_drag_selects_what_it_grabbed_and_keeps_it_selected() {
+        use solidcraft_engine::Sel;
+        let mut h = sketched();
+        h.app.run("sketch.line", json!({"points":[[30,40],[50,45]]})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let first = room([10.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, first, &still, 0.0);
+        grip(&mut edit, &mut h, PRESSED, first, false);
+        frame(&mut edit, &mut h, first, &still, 0.01);
+        grip(&mut edit, &mut h, UP, first, false);
+        assert_eq!(h.app.session.selection.len(), 1);
+        let drag = |edit: &mut SketchEdit, h: &mut Harness, from: [f64; 3], to: [f64; 3], now: f64| {
+            frame(edit, h, room(from), &still, now);
+            grip(edit, h, PRESSED, room(from), false);
+            frame(edit, h, room([from[0], from[1] + 12.0, 0.0]), &still, now + 0.01);
+            assert!(edit.live(), "{}", edit.json());
+            grip(edit, h, DOWN, room(to), false);
+            frame(edit, h, room(to), &still, now + 0.02);
+            grip(edit, h, UP, room(to), false);
+            assert_eq!(edit.json()["last"], "dragged");
+        };
+        let second = |h: &Harness| {
+            let sk = h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap();
+            sk.curves.last().unwrap().id.clone()
+        };
+        drag(&mut edit, &mut h, [40.0, 42.8, 0.0], [40.0, 56.8, 0.0], 0.1);
+        let line = second(&h);
+        assert!(
+            matches!(h.app.session.selection.as_slice(), [Sel::SketchCurve { id, .. }] if *id == line),
+            "grabbed and dragged: selected, alone: {:?}",
+            h.app.session.selection
+        );
+        // Moved up 2 (the hand's way after the drag began): dragged again, it stays selected.
+        drag(&mut edit, &mut h, [40.0, 44.8, 0.0], [40.0, 58.8, 0.0], 0.2);
+        assert!(matches!(h.app.session.selection.as_slice(), [Sel::SketchCurve { id, .. }] if *id == line), "{:?}", h.app.session.selection);
+    }
+
+    /// Pressed with the left grip held and dragged, what the sphere is on joins the selection and
+    /// all of it moves together: the other end of a free line, selected before, goes with the end
+    /// dragged.
+    #[test]
+    fn a_drag_begun_with_the_left_grip_held_moves_the_whole_selection() {
+        let mut h = sketched();
+        h.app.run("sketch.line", json!({"points":[[30,40],[50,40]]})).unwrap();
+        h.settle();
+        let free_line = |h: &Harness| {
+            let sk = h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap();
+            let ends: Vec<_> = sk.curves.iter().filter_map(|c| c.kind.ends()).map(|(a, b)| (sk.point(a).unwrap(), sk.point(b).unwrap())).collect();
+            ends[1]
+        };
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let (start, end) = (room([30.0, 40.5, 0.0]), room([50.0, 40.5, 0.0]));
+        frame(&mut edit, &mut h, start, &still, 0.0);
+        grip(&mut edit, &mut h, PRESSED, start, false);
+        frame(&mut edit, &mut h, start, &still, 0.01);
+        grip(&mut edit, &mut h, UP, start, false);
+        assert_eq!(h.app.session.selection.len(), 1);
+        frame(&mut edit, &mut h, end, &still, 0.02);
+        grip(&mut edit, &mut h, PRESSED, end, true);
+        frame(&mut edit, &mut h, room([50.0, 52.5, 0.0]), &still, 0.03);
+        assert!(edit.live(), "{}", edit.json());
+        assert_eq!(h.app.session.selection.len(), 2, "it joined the selection");
+        grip(&mut edit, &mut h, DOWN, room([50.0, 52.5, 0.0]), true);
+        frame(&mut edit, &mut h, room([50.0, 62.5, 0.0]), &still, 0.04);
+        grip(&mut edit, &mut h, UP, room([50.0, 62.5, 0.0]), true);
+        let (a, b) = free_line(&h);
+        assert!((a.y - 50.0).abs() < 1e-6 && (b.y - 50.0).abs() < 1e-6 && (b.x - a.x - 20.0).abs() < 1e-6, "both ends moved together: {a:?} {b:?}");
+        assert_eq!(h.app.session.selection.len(), 2, "still selected");
+        // Pressed again without the left grip on an end already selected: all of it moves, the
+        // selection as it was.
+        let start = room([30.0, 50.5, 0.0]);
+        frame(&mut edit, &mut h, start, &still, 0.05);
+        grip(&mut edit, &mut h, PRESSED, start, false);
+        frame(&mut edit, &mut h, room([30.0, 62.5, 0.0]), &still, 0.06);
+        assert!(edit.live(), "{}", edit.json());
+        grip(&mut edit, &mut h, DOWN, room([30.0, 62.5, 0.0]), false);
+        frame(&mut edit, &mut h, room([30.0, 72.5, 0.0]), &still, 0.07);
+        grip(&mut edit, &mut h, UP, room([30.0, 72.5, 0.0]), false);
+        let (a, b) = free_line(&h);
+        assert!((a.y - 60.0).abs() < 1e-6 && (b.y - 60.0).abs() < 1e-6 && (b.x - a.x - 20.0).abs() < 1e-6, "both ends again: {a:?} {b:?}");
+        assert_eq!(h.app.session.selection.len(), 2, "the selection as it was");
+    }
+
+    /// A press at the sphere's next size on what is not selected, without the left grip, makes
+    /// what it takes the selection (a line and its end, in place of another line's end) and drags
+    /// all of it: the line moves whole, the other stays.
+    #[test]
+    fn a_drag_at_the_next_size_moves_what_the_press_takes() {
+        let mut h = sketched();
+        h.app.run("sketch.line", json!({"points":[[30,40],[50,40]]})).unwrap();
+        h.app.run("sketch.line", json!({"points":[[30,70],[50,70]]})).unwrap();
+        h.settle();
+        let ends = |h: &Harness| {
+            let sk = h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap();
+            sk.curves.iter().filter_map(|c| c.kind.ends()).map(|(a, b)| (sk.point(a).unwrap(), sk.point(b).unwrap())).collect::<Vec<_>>()
+        };
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let other = room([30.0, 70.5, 0.0]);
+        frame(&mut edit, &mut h, other, &still, 0.0);
+        grip(&mut edit, &mut h, PRESSED, other, false);
+        frame(&mut edit, &mut h, other, &still, 0.01);
+        grip(&mut edit, &mut h, UP, other, false);
+        assert_eq!(h.app.session.selection.len(), 1);
+        // 1.5 mm short of the first line's end along it: the end and the line.
+        let both = room([48.5, 40.3, 0.0]);
+        let next =
+            |edit: &mut SketchEdit, h: &mut Harness, at: [f64; 3], now: f64| frame_with(edit, h, at, &still, now, edit::Choice::PointsAndCurves, 0);
+        next(&mut edit, &mut h, both, 0.02);
+        grip(&mut edit, &mut h, PRESSED, both, false);
+        next(&mut edit, &mut h, room([48.5, 52.3, 0.0]), 0.03);
+        assert!(edit.live(), "{}", edit.json());
+        assert_eq!(h.app.session.selection.len(), 2, "the line and its end, in place of the other's end: {:?}", h.app.session.selection);
+        grip(&mut edit, &mut h, DOWN, room([48.5, 52.3, 0.0]), false);
+        next(&mut edit, &mut h, room([48.5, 62.3, 0.0]), 0.04);
+        grip(&mut edit, &mut h, UP, room([48.5, 62.3, 0.0]), false);
+        let lines = ends(&h);
+        let ((a, b), (c, d)) = (lines[1], lines[2]);
+        assert!((a.y - 50.0).abs() < 1e-6 && (b.y - 50.0).abs() < 1e-6 && (b.x - a.x - 20.0).abs() < 1e-6, "the line moved whole: {a:?} {b:?}");
+        assert!((c.y - 70.0).abs() < 1e-9 && (d.y - 70.0).abs() < 1e-9, "the other stayed: {c:?} {d:?}");
+    }
+
+    /// The left trigger held snaps a curve dragged (and what is selected with it) by whole steps
+    /// from where the hand took hold, a tick in the right hand at each step.
+    #[test]
+    fn the_left_trigger_snaps_a_dragged_curve_by_whole_steps() {
+        let mut h = sketched();
+        h.app.run("sketch.line", json!({"points":[[30,40],[50,40]]})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let mut snapping = hands(false, 0.0);
+        snapping[OTHER].trigger = 1.0;
+        let middle = room([40.0, 40.5, 0.0]);
+        frame(&mut edit, &mut h, middle, &still, 0.0);
+        assert_eq!(edit.json()["on"]["kind"], "curve");
+        grip(&mut edit, &mut h, PRESSED, middle, false);
+        frame(&mut edit, &mut h, room([40.0, 52.5, 0.0]), &still, 0.01);
+        assert!(edit.live(), "{}", edit.json());
+        frame(&mut edit, &mut h, room([43.3, 54.2, 0.0]), &snapping, 0.02);
+        let to = edit.json()["press"]["to"].clone();
+        let (x, y) = (to[0].as_f64().unwrap(), to[1].as_f64().unwrap());
+        assert!((x - 43.0).abs() < 1e-9 && (y - 42.0).abs() < 1e-9, "3 and 2 whole steps from where it took hold, (40, 40): {x}, {y}");
+        assert!(edit.readout_board().is_some_and(|(_, words)| words.contains('3')), "how far it went: {:?}", edit.readout_board());
+        edit.felt();
+        frame(&mut edit, &mut h, room([44.6, 54.2, 0.0]), &snapping, 0.03);
+        assert_eq!(edit.felt().0, Some(STEPPED), "a tick at the next step");
+        frame(&mut edit, &mut h, room([44.7, 54.2, 0.0]), &snapping, 0.04);
+        assert_eq!(edit.felt().0, None, "none within the step");
+        grip(&mut edit, &mut h, UP, room([44.7, 54.2, 0.0]), false);
+        let sk = h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap();
+        let (a, b) = sk.curves.iter().filter_map(|c| c.kind.ends()).map(|(a, b)| (sk.point(a).unwrap(), sk.point(b).unwrap())).nth(1).unwrap();
+        assert!(
+            (a.x - 35.0).abs() < 1e-6 && (a.y - 42.0).abs() < 1e-6 && (b.x - 55.0).abs() < 1e-6 && (b.y - 42.0).abs() < 1e-6,
+            "moved by (5, 2): {a:?} {b:?}"
+        );
+    }
+
+    /// Hands at rest, the right one's grip turned `degrees` about the room's Z (the sketch's
+    /// normal here), the left trigger held to snap or not.
+    fn twisted(degrees: f64, snap: bool) -> [HandInput; 2] {
+        let mut hands = hands(false, 0.0);
+        let (s, c) = (degrees.to_radians() * 0.5).sin_cos();
+        hands[HAND].grip = Some(solidcraft_xr::view::Pose { position: [0.0; 3], orientation: [0.0, 0.0, s, c] });
+        hands[OTHER].trigger = if snap { 1.0 } else { 0.0 };
+        hands
+    }
+
+    /// The open sketch's points (the design's units) by where they were: the lines' ends.
+    fn line_ends(h: &Harness, first: usize) -> Vec<[f64; 2]> {
+        let sk = h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap();
+        sk.curves
+            .iter()
+            .skip(first)
+            .filter_map(|c| c.kind.ends())
+            .flat_map(|(a, b)| [a, b])
+            .map(|q| sk.point(q).unwrap())
+            .map(|p| [p.x, p.y])
+            .collect()
+    }
+
+    /// `p` turned `degrees` counter-clockwise about `o`.
+    fn turned_about(p: [f64; 2], o: [f64; 2], degrees: f64) -> [f64; 2] {
+        let (s, c) = degrees.to_radians().sin_cos();
+        let (x, y) = (p[0] - o[0], p[1] - o[1]);
+        [o[0] + x * c - y * s, o[1] + x * s + y * c]
+    }
+
+    /// Dragging a selection by one of its lines, the right hand turning about the sketch's normal
+    /// turns it with the move, about where the sphere took hold of the line: nothing within the
+    /// 8° dead zone, then the twist past it (no jump), 12° for a 20° twist. The left trigger snaps
+    /// the turn to whole degrees, a tick in the right hand at each; let go, all of it is one undo
+    /// step.
+    #[test]
+    fn twisting_the_right_hand_turns_what_it_drags_past_a_dead_zone() {
+        let mut h = sketched();
+        h.app.run("sketch.line", json!({"points":[[30,40],[50,45],[45,60]]})).unwrap();
+        h.settle();
+        let sk = h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap();
+        let lines: Vec<On> = sk
+            .curves
+            .iter()
+            .skip(1)
+            .filter_map(|c| {
+                let (a, b) = c.kind.ends()?;
+                let (a, b) = (sk.point(a)?, sk.point(b)?);
+                Some(On::Curve { id: c.id.clone(), straight: true, at: [(a.x + b.x) * 0.5, (a.y + b.y) * 0.5, 0.0] })
+            })
+            .collect();
+        assert_eq!(lines.len(), 2);
+        edit::select_together(&mut h.app, &lines, false);
+        let before = line_ends(&h, 1);
+        let mut edit = SketchEdit::default();
+        let depth = h.app.session.undo.len();
+        let pressed = room([40.0, 43.0, 0.0]);
+        frame(&mut edit, &mut h, pressed, &twisted(0.0, false), 0.0);
+        assert_eq!(edit.json()["on"]["kind"], "curve");
+        let on = edit.json()["on"]["at"].clone();
+        let took = [on[0].as_f64().unwrap(), on[1].as_f64().unwrap()];
+        grip(&mut edit, &mut h, PRESSED, pressed, false);
+        frame(&mut edit, &mut h, room([40.0, 55.0, 0.0]), &twisted(0.0, false), 0.01);
+        assert!(edit.live(), "{}", edit.json());
+        // Moved by (5, 5), the hand turned 5°: within the dead zone, nothing turns.
+        let there = room([45.0, 60.0, 0.0]);
+        frame(&mut edit, &mut h, there, &twisted(5.0, false), 0.02);
+        assert_eq!((edit.json()["press"]["turning"].as_bool(), edit.json()["press"]["turned"].as_f64()), (Some(false), Some(0.0)), "{}", edit.json());
+        let moved: Vec<[f64; 2]> = before.iter().map(|p| [p[0] + 5.0, p[1] + 5.0]).collect();
+        for (p, want) in line_ends(&h, 1).iter().zip(&moved) {
+            assert!((p[0] - want[0]).abs() < 1e-6 && (p[1] - want[1]).abs() < 1e-6, "moved only: {p:?} {want:?}");
+        }
+        // Turned 20°: 12° past the dead zone, about where the sphere took hold (moved with it).
+        frame(&mut edit, &mut h, there, &twisted(20.0, false), 0.03);
+        let pivot = [took[0] + 5.0, took[1] + 5.0];
+        assert!((edit.json()["press"]["turned"].as_f64().unwrap() - 12.0).abs() < 1e-6, "{}", edit.json());
+        for (p, want) in line_ends(&h, 1).iter().zip(&moved) {
+            let want = turned_about(*want, pivot, 12.0);
+            assert!((p[0] - want[0]).abs() < 1e-6 && (p[1] - want[1]).abs() < 1e-6, "turned: {p:?} {want:?}");
+        }
+        assert!(edit.readout_board().is_some_and(|(_, words)| words.contains("12°")), "{:?}", edit.readout_board());
+        // The left trigger: the turn on whole degrees, a tick at each.
+        frame(&mut edit, &mut h, there, &twisted(25.4, true), 0.04);
+        assert!((edit.json()["press"]["turned"].as_f64().unwrap() - 17.0).abs() < 1e-6, "{}", edit.json());
+        edit.felt();
+        frame(&mut edit, &mut h, there, &twisted(26.6, true), 0.05);
+        assert_eq!(edit.felt().0, Some(STEPPED), "a tick at the next degree");
+        assert!((edit.json()["press"]["turned"].as_f64().unwrap() - 19.0).abs() < 1e-6, "{}", edit.json());
+        frame(&mut edit, &mut h, there, &twisted(26.7, true), 0.06);
+        assert_eq!(edit.felt().0, None, "none within the degree");
+        grip(&mut edit, &mut h, UP, there, false);
+        assert_eq!(edit.json()["last"], "dragged");
+        for (p, want) in line_ends(&h, 1).iter().zip(&moved) {
+            let want = turned_about(*want, pivot, 19.0);
+            assert!((p[0] - want[0]).abs() < 1e-6 && (p[1] - want[1]).abs() < 1e-6, "kept: {p:?} {want:?}");
+        }
+        assert_eq!(h.app.session.undo.len(), depth + 1, "one undo step");
+    }
+
+    /// In a sketch on a block's bottom plane, with nothing of the sketch in the sphere it is on the
+    /// block's edge: lit where it is, nothing of it on the sketch's plane; a grip press and release
+    /// with the left grip held adds it to a sketch point selected before, and moved meanwhile it
+    /// drags nothing. Selected, where it lands on the sketch's plane is drawn (dotted), and the
+    /// relations the pair takes are on offer; tapped again, it is taken out, and that goes.
+    #[test]
+    fn the_sphere_selects_a_bodys_edge_and_never_drags_it() {
+        use solidcraft_engine::Sel;
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length": 40, "width": 20, "height": 10})).unwrap();
+        h.settle();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.settle();
+        h.app.run("sketch.point", json!({"point": [3, 30], "id": "p"})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let point = room([3.0, 30.5, 0.0]);
+        frame(&mut edit, &mut h, point, &still, 0.0);
+        assert_eq!(edit.json()["on"]["kind"], "point");
+        grip(&mut edit, &mut h, PRESSED, point, false);
+        frame(&mut edit, &mut h, point, &still, 0.01);
+        grip(&mut edit, &mut h, UP, point, false);
+        // The block's top front edge, 10 above the sketch's plane.
+        let edge = room([20.0, -0.5, 10.5]);
+        frame(&mut edit, &mut h, edge, &still, 0.02);
+        assert_eq!(edit.json()["on"]["kind"], "model_edge", "{}", edit.json());
+        assert!(edit.json()["projection"].as_array().is_some_and(Vec::is_empty), "touched only, nothing projected: {}", edit.json());
+        assert!(!edit.lit.is_empty(), "lit");
+        assert_eq!(grip(&mut edit, &mut h, PRESSED, edge, true), UP, "the press is this module's");
+        frame(&mut edit, &mut h, room([20.0, -0.5, 25.0]), &still, 0.03);
+        assert!(!edit.live(), "never dragged: {}", edit.json());
+        grip(&mut edit, &mut h, UP, room([20.0, -0.5, 25.0]), true);
+        assert_eq!(edit.json()["last"], "added");
+        assert!(matches!(h.app.session.selection.as_slice(), [Sel::SketchPoint { .. }, Sel::Edge { .. }]), "{:?}", h.app.session.selection);
+        for id in ["sketch.constraint.coincident", "sketch.constraint.midpoint"] {
+            assert!(solidcraft_engine::find_command(id).and_then(|c| c.for_selection(&h.app.session)).is_some(), "{id} on offer");
+        }
+        // Selected: where it lands on the plane, along the block's bottom front edge.
+        frame(&mut edit, &mut h, room([20.0, 40.0, 0.0]), &still, 0.04);
+        let lands = edit.json()["projection"].clone();
+        assert_eq!(lands.as_array().map(Vec::len), Some(1), "{}", edit.json());
+        assert!(
+            lands[0].as_array().is_some_and(|run| run.len() >= 2 && run.iter().all(|p| p[1].as_f64().is_some_and(|y| y.abs() < 1e-6))),
+            "{lands}"
+        );
+        assert!(edit.vertices(Some(room([10.0, 0.0, 400.0])), [1.0; 3]).len() <= MARK_VERTICES);
+        // Tapped again, the edge is taken out of the selection: where it lands goes with it.
+        frame(&mut edit, &mut h, edge, &still, 0.05);
+        grip(&mut edit, &mut h, PRESSED, edge, false);
+        frame(&mut edit, &mut h, edge, &still, 0.06);
+        grip(&mut edit, &mut h, UP, edge, false);
+        frame(&mut edit, &mut h, point, &still, 0.07);
+        assert_eq!(edit.json()["last"], "deselected");
+        assert!(matches!(h.app.session.selection.as_slice(), [Sel::SketchPoint { .. }]), "{:?}", h.app.session.selection);
+        assert!(edit.json()["projection"].as_array().is_some_and(Vec::is_empty), "{}", edit.json());
+    }
+
+    /// A line held horizontal, dragged with the hand turned well past the dead zone, moves and
+    /// does not turn; tilting the hand about another axis turns nothing either.
+    #[test]
+    fn a_line_held_level_moves_and_does_not_turn_and_a_tilt_is_no_twist() {
+        let mut h = sketched();
+        h.app.run("sketch.line", json!({"points":[[30,80],[50,80]], "connect": false})).unwrap();
+        h.settle();
+        let level = h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap().curves.last().unwrap().id.clone();
+        h.app.run("sketch.constraint.horizontal_vertical", json!({"line": level})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let pressed = room([40.0, 80.3, 0.0]);
+        frame(&mut edit, &mut h, pressed, &twisted(0.0, false), 0.0);
+        grip(&mut edit, &mut h, PRESSED, pressed, false);
+        frame(&mut edit, &mut h, room([40.0, 92.0, 0.0]), &twisted(0.0, false), 0.01);
+        assert!(edit.live(), "{}", edit.json());
+        frame(&mut edit, &mut h, room([45.0, 97.0, 0.0]), &twisted(30.0, false), 0.02);
+        assert_eq!(edit.json()["press"]["turning"], true);
+        assert_eq!(edit.json()["press"]["turned"], 0.0, "{}", edit.json());
+        let ends = line_ends(&h, 1);
+        assert!(ends.iter().all(|p| (p[1] - 85.0).abs() < 1e-6), "moved by 5, still level: {ends:?}");
+        grip(&mut edit, &mut h, UP, room([45.0, 97.0, 0.0]), false);
+        // A hand tilted 40° about the room's X is no twist about the sketch's normal.
+        let mut tilt = Twist::new(Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]), &PLACED).unwrap();
+        let (s, c) = 40f64.to_radians().sin_cos();
+        tilt.update(Some([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]]), &PLACED, [0.0, 0.0, 1.0]);
+        assert!(tilt.total.abs() < 1e-9 && !tilt.started(), "{tilt:?}");
+        // Turned about the normal past half a turn, the twist is counted on.
+        for degrees in [90.0, 170.0, 250.0] {
+            let (s, c) = f64::to_radians(degrees).sin_cos();
+            tilt.update(Some([[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]]), &PLACED, [0.0, 0.0, 1.0]);
+        }
+        assert!((tilt.total - 250.0).abs() < 1e-6 && (tilt.turn() - 242.0).abs() < 1e-6, "{tilt:?}");
+    }
+
+    /// The left trigger pressed with the right hand idle is the Dimension tool, held (pressed with
+    /// the right trigger down it is not): held, a grip press on the line's end picks it and waits
+    /// for a second pick, the readout saying "Dimension"; let go, the pick goes and the grip on the
+    /// line selects it as ever. Held again, a grip press on the line places its length; let go, it
+    /// stands drawn with its value, and its value held and moved along its dimension line grows;
+    /// A keeps it; with nothing standing, B is Back's at once. The left X arms nothing.
+    #[test]
+    fn the_left_trigger_held_from_idle_picks_and_let_go_the_grip_does_its_own_work() {
+        let mut h = sketched();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let x = hands(true, 0.0);
+        let away = room([10.0, 30.0, 0.0]);
+        frame(&mut edit, &mut h, away, &still, 0.0);
+        let mut busy = hands(true, 0.0);
+        busy[HAND].trigger = 1.0;
+        frame(&mut edit, &mut h, away, &busy, 0.01);
+        assert_eq!(edit.json()["picking"], false, "the right trigger down gives the left trigger other work");
+        assert_eq!(edit.json()["left_trigger"], "other");
+        busy[HAND].trigger = 0.0;
+        frame(&mut edit, &mut h, away, &busy, 0.015);
+        assert_eq!(edit.json()["picking"], false, "nor once the right hand is idle again while it is still held");
+        frame(&mut edit, &mut h, away, &still, 0.02);
+        let button_x = [HandInput { primary: true, ..HandInput::NONE }, HandInput::NONE];
+        frame(&mut edit, &mut h, away, &button_x, 0.025);
+        assert_eq!(edit.json()["picking"], false, "the left X arms nothing");
+        frame(&mut edit, &mut h, away, &still, 0.027);
+        frame(&mut edit, &mut h, away, &x, 0.03);
+        assert_eq!((edit.json()["held"].as_bool(), edit.json()["armed"].as_bool()), (Some(true), Some(false)));
+        assert_eq!(edit.json()["left_trigger"], "dimension");
+        assert_eq!(edit.readout_board(), Some((HAND, tr("vr.sketch_dimension"))));
+        // Held: the line's end picked alone waits for a second pick; let go, it goes.
+        let end = room([20.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, end, &x, 0.04);
+        grip(&mut edit, &mut h, PRESSED, end, false);
+        frame(&mut edit, &mut h, end, &x, 0.05);
+        grip(&mut edit, &mut h, UP, end, false);
+        assert_eq!(edit.json()["picks"].as_array().map(Vec::len), Some(1));
+        let next = solidcraft_ui_text::format("vr.sketch_dimension_next", &[("tool", &tr("vr.sketch_dimension"))]);
+        assert_eq!(edit.readout_board(), Some((HAND, next)));
+        frame(&mut edit, &mut h, end, &still, 0.06);
+        assert_eq!(edit.json()["held"], false);
+        assert!(edit.json()["picks"].as_array().is_some_and(Vec::is_empty) && edit.json()["draft"].is_null(), "dropped");
+        assert_eq!(edit.readout_board(), None);
+        // Let go, the grip on the line selects it: no pick, no dimension.
+        let on_line = room([10.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, on_line, &still, 0.07);
+        grip(&mut edit, &mut h, PRESSED, on_line, false);
+        frame(&mut edit, &mut h, on_line, &still, 0.08);
+        grip(&mut edit, &mut h, UP, on_line, false);
+        assert_eq!(edit.json()["last"], "selected");
+        assert!(edit.json()["draft"].is_null());
+        // Held again: the line picked, its length stands on it, and stays once the trigger is let
+        // go.
+        frame(&mut edit, &mut h, on_line, &x, 0.09);
+        assert_eq!(edit.json()["on"]["kind"], "curve");
+        grip(&mut edit, &mut h, PRESSED, on_line, false);
+        frame(&mut edit, &mut h, on_line, &x, 0.1);
+        grip(&mut edit, &mut h, UP, on_line, false);
+        frame(&mut edit, &mut h, on_line, &still, 0.11);
+        assert_eq!(edit.json()["held"], false);
+        let state = edit.json();
+        assert!(state["draft"]["param"].is_string(), "{state}");
+        let dims = state["dimensions"].as_array().unwrap().clone();
+        assert_eq!(dims.len(), 1, "drawn: {state}");
+        let at: Vec<f64> = dims[0]["at"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let mut boards: Vec<Option<crate::Board>> = (0..MAX_DIMS).map(|_| None).collect();
+        edit.boards(&mut boards, 0);
+        assert!(boards[0].as_ref().is_some_and(|b| b.text.contains("20")), "its value stands in the room");
+        assert!(!edit.vertices(Some(room([10.0, 0.0, 400.0])), [1.0; 3]).is_empty(), "its lines");
+        // The value held and moved, the trigger let go: past the start (across the line, which
+        // changes nothing), along the dimension line the end it moves follows the hand.
+        let text = [at[0], at[1], at[2]];
+        frame(&mut edit, &mut h, text, &still, 0.2);
+        assert_eq!(edit.json()["on"]["kind"], "dimension", "{}", edit.json());
+        grip(&mut edit, &mut h, PRESSED, text, false);
+        let moved = |dx: f64, dy: f64| [text[0] + dx, text[1] + dy, text[2]];
+        frame(&mut edit, &mut h, moved(0.0, 0.02), &still, 0.3);
+        assert_eq!(edit.json()["press"]["kind"], "scrubbing", "{}", edit.json());
+        assert_eq!(edit.json()["press"]["placing"], true, "the one standing");
+        grip(&mut edit, &mut h, DOWN, moved(0.0, 0.02), false);
+        frame(&mut edit, &mut h, moved(0.005, 0.02), &still, 0.4);
+        grip(&mut edit, &mut h, DOWN, moved(0.005, 0.02), false);
+        assert!((edit.json()["press"]["value"].as_f64().unwrap() - 25.0).abs() < 1e-6, "five millimetres along: {}", edit.json());
+        assert!((line_length(&h) - 25.0).abs() < 1e-6, "the sketch solves at it");
+        grip(&mut edit, &mut h, UP, moved(0.005, 0.02), false);
+        // A keeps it.
+        assert_eq!(edit.confirm(&mut h.app), Some(tr("vr.sketch_dimension_added")));
+        assert!(edit.json()["draft"].is_null());
+        // Nothing armed, nothing standing: B is Back's.
+        assert_eq!(edit.back(&mut h.app), None);
+        assert!((line_length(&h) - 25.0).abs() < 1e-6, "kept");
+    }
+
+    /// With a dimension standing and the left trigger let go, B takes it back; a drag started on
+    /// the sketch keeps the one standing first.
+    #[test]
+    fn a_dimension_standing_is_taken_back_by_b_or_kept_by_a_drag() {
+        let mut h = sketched();
+        let mut edit = SketchEdit::default();
+        let (still, x) = (hands(false, 0.0), hands(true, 0.0));
+        let on_line = room([10.0, 0.5, 0.0]);
+        let place = |edit: &mut SketchEdit, h: &mut Harness, now: f64| {
+            frame(edit, h, on_line, &x, now);
+            grip(edit, h, PRESSED, on_line, false);
+            frame(edit, h, on_line, &x, now + 0.01);
+            grip(edit, h, UP, on_line, false);
+            frame(edit, h, on_line, &still, now + 0.02);
+        };
+        frame(&mut edit, &mut h, on_line, &still, 0.0);
+        let depth = h.app.session.undo.len();
+        place(&mut edit, &mut h, 0.1);
+        assert!(edit.json()["draft"].is_object() && edit.json()["held"] == false);
+        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_dimension_cancelled")));
+        assert_eq!(h.app.session.undo.len(), depth, "as it was");
+        place(&mut edit, &mut h, 0.2);
+        let end = room([20.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, end, &still, 0.3);
+        grip(&mut edit, &mut h, PRESSED, end, false);
+        frame(&mut edit, &mut h, room([20.0, 12.5, 0.0]), &still, 0.31);
+        assert!(edit.live() && edit.json()["draft"].is_null(), "kept as it stood: {}", edit.json());
+        grip(&mut edit, &mut h, DOWN, room([20.0, 12.5, 0.0]), false);
+        frame(&mut edit, &mut h, room([16.0, 16.5, 0.0]), &still, 0.32);
+        grip(&mut edit, &mut h, UP, room([16.0, 16.5, 0.0]), false);
+        assert_eq!(h.app.session.undo.len(), depth + 2, "the dimension, then the drag");
+    }
+
+    /// The sketch's origin is drawn with its X and Y arrows in the theme's axis colours, and a
+    /// circle's centre as the window draws a point, ringed in the selection's colour once its
+    /// circle is selected.
+    #[test]
+    fn the_origin_and_a_circles_centre_are_drawn() {
+        let mut h = sketched();
+        h.app.run("sketch.circle.center", json!({"center":[40,0],"radius":5})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        frame(&mut edit, &mut h, room([10.0, 30.0, 0.0]), &hands(false, 0.0), 0.0);
+        let t = solidcraft_theme::Tokens::get();
+        let has = |edit: &SketchEdit, c: egui::Color32| {
+            let want = linear(c);
+            edit.vertices(Some(room([10.0, 0.0, 400.0])), [1.0; 3]).iter().any(|v| v.colour[..3] == want)
+        };
+        assert!(has(&edit, t.axis_x) && has(&edit, t.axis_y), "the origin's arrows");
+        assert!(has(&edit, t.sketch_point_free), "the centre");
+        assert!(!has(&edit, t.sel_edge), "no ring yet");
+        let circle = h
+            .app
+            .session
+            .doc
+            .sketch(h.app.session.active_sketch.unwrap())
+            .unwrap()
+            .curves
+            .iter()
+            .find(|c| matches!(c.kind, solidcraft_engine::sketch::CurveKind::Circle { .. }))
+            .unwrap()
+            .id
+            .clone();
+        edit::select(&mut h.app, &On::Curve { id: circle, straight: false, at: [45.0, 0.0, 0.0] }, false);
+        frame(&mut edit, &mut h, room([10.0, 30.0, 0.0]), &hands(false, 0.0), 0.01);
+        assert!(has(&edit, t.sel_edge), "ringed while its circle is selected");
+        assert!(edit.vertices(Some(room([10.0, 0.0, 400.0])), [1.0; 3]).len() <= MARK_VERTICES);
+    }
+
+    /// While a dimension's value changes, its own sign has the value as the hand has it (ahead of
+    /// the sketch between two writes), and the controller says nothing at the middle level: the
+    /// value is not said twice. Placing it, the controller says the tool, not the value.
+    #[test]
+    fn the_value_changing_stands_on_its_sign_not_at_the_controller() {
+        let mut h = sketched();
+        let mut edit = SketchEdit::default();
+        let (still, x) = (hands(false, 0.0), hands(true, 0.0));
+        let on_line = room([10.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, on_line, &still, 0.0);
+        frame(&mut edit, &mut h, on_line, &x, 0.1);
+        grip(&mut edit, &mut h, PRESSED, on_line, false);
+        frame(&mut edit, &mut h, on_line, &x, 0.11);
+        grip(&mut edit, &mut h, UP, on_line, false);
+        frame(&mut edit, &mut h, on_line, &still, 0.12);
+        assert_eq!(edit.controller(), Some((HAND, tr("vr.sketch_dimension"))), "the tool, not its value");
+        let state = edit.json();
+        let id = state["draft"]["dimension"].as_str().expect("one standing").to_string();
+        let at: Vec<f64> = state["dimensions"][0]["at"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let text = [at[0], at[1], at[2]];
+        frame(&mut edit, &mut h, text, &still, 0.2);
+        grip(&mut edit, &mut h, PRESSED, text, false);
+        let moved = |dx: f64| [text[0] + dx, text[1] + 0.02, text[2]];
+        frame(&mut edit, &mut h, moved(0.0), &still, 0.3);
+        grip(&mut edit, &mut h, DOWN, moved(0.0), false);
+        frame(&mut edit, &mut h, moved(0.004), &still, 0.31);
+        let (scrubbed, words) = edit.scrubbed().expect("its value changes");
+        assert_eq!(scrubbed, id);
+        assert!(words.contains("24"), "four millimetres along its line: {words}");
+        assert_eq!(edit.slot_of(&id), Some(0), "its sign is the first");
+        assert_eq!(edit.controller(), None, "nothing but the value, which is on its sign");
+        grip(&mut edit, &mut h, UP, moved(0.004), false);
+        assert!(edit.scrubbed().is_none());
+    }
+
+    /// Dragging a circle by its rim, B ends the drag where it is (its own undo step) and deletes
+    /// the circle as the window's Delete does. The right grip held on the line, not moved, B
+    /// deletes it (one undo step); the grip then holds nothing, and B again undoes nothing under
+    /// it; let go, B is Back's.
+    #[test]
+    fn b_with_the_grip_held_deletes_what_it_holds() {
+        let mut h = sketched();
+        h.app.run("sketch.circle.center", json!({"center":[40,0],"radius":5})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let curves = |h: &Harness| h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap().curves.len();
+        let rim = room([45.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, rim, &still, 0.0);
+        assert_eq!(edit.json()["on"]["kind"], "curve", "{}", edit.json());
+        let (depth, before) = (h.app.session.undo.len(), curves(&h));
+        grip(&mut edit, &mut h, PRESSED, rim, false);
+        frame(&mut edit, &mut h, room([57.0, 0.5, 0.0]), &still, 0.01);
+        grip(&mut edit, &mut h, DOWN, room([57.0, 0.5, 0.0]), false);
+        frame(&mut edit, &mut h, room([60.0, 0.5, 0.0]), &still, 0.02);
+        assert!(edit.live(), "{}", edit.json());
+        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_deleted")));
+        assert!(!edit.live(), "the drag ended first");
+        assert_eq!((h.app.session.undo.len(), curves(&h)), (depth + 2, before - 1), "the drag, then the delete");
+        grip(&mut edit, &mut h, UP, room([60.0, 0.5, 0.0]), false);
+        // The line held still, then B.
+        let on_line = room([10.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, on_line, &still, 0.1);
+        assert_eq!(edit.json()["on"]["kind"], "curve", "{}", edit.json());
+        let (depth, before) = (h.app.session.undo.len(), curves(&h));
+        grip(&mut edit, &mut h, PRESSED, on_line, false);
+        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_deleted")));
+        assert_eq!((h.app.session.undo.len(), curves(&h)), (depth + 1, before - 1), "one undo step");
+        assert_eq!(edit.back(&mut h.app), Some(String::new()), "held on nothing now: B undoes nothing under it");
+        grip(&mut edit, &mut h, DOWN, on_line, false);
+        grip(&mut edit, &mut h, UP, on_line, false);
+        assert_eq!(edit.back(&mut h.app), None, "let go: B is Back's");
+    }
+
+    /// A relation stands as the window's glyph, on a sign of its own after the values; the sphere
+    /// on it lights it and the point it fixes in the sphere's red; held on it, B deletes the
+    /// relation.
+    #[test]
+    fn a_relations_glyph_stands_and_b_deletes_it() {
+        let mut h = sketched();
+        let sid = h.app.session.active_sketch.unwrap();
+        let end =
+            h.app.session.doc.sketch(sid).unwrap().points.iter().find(|p| (p.pos.x - 20.0).abs() < 1e-9 && p.pos.y.abs() < 1e-9).unwrap().id.clone();
+        h.app.run("sketch.constraint.fix", json!({"entity": end})).unwrap();
+        let fix = h
+            .app
+            .session
+            .doc
+            .sketch(sid)
+            .unwrap()
+            .constraints
+            .iter()
+            .find(|c| matches!(c.kind, solidcraft_engine::sketch::ConstraintKind::Fix { .. }))
+            .unwrap()
+            .id
+            .clone();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        frame(&mut edit, &mut h, room([10.0, 30.0, 0.0]), &still, 0.0);
+        let state = edit.json();
+        let glyph = state["glyphs"].as_array().unwrap().iter().find(|g| g["id"] == fix.as_str()).expect("the Fix stands").clone();
+        let at: Vec<f64> = glyph["at"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let mut boards: Vec<Option<crate::Board>> = (0..SLOTS).map(|_| None).collect();
+        edit.boards(&mut boards, 0);
+        assert!(boards[MAX_DIMS..].iter().flatten().any(|b| matches!(b.look, crate::sign::Look::Glyph { .. })), "on a sign of its own");
+        let at = [at[0], at[1], at[2]];
+        frame(&mut edit, &mut h, at, &still, 0.1);
+        assert_eq!((edit.json()["on"]["kind"].as_str(), edit.json()["on"]["id"].as_str()), (Some("glyph"), Some(fix.as_str())), "{}", edit.json());
+        let red = linear(solidcraft_theme::Tokens::get().error);
+        assert!(edit.vertices(Some(room([10.0, 0.0, 400.0])), [1.0; 3]).iter().any(|v| v.colour[..3] == red), "what it ties, lit");
+        grip(&mut edit, &mut h, PRESSED, at, false);
+        frame(&mut edit, &mut h, at, &still, 0.11);
+        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_deleted")));
+        assert!(!h.app.session.doc.sketch(sid).unwrap().constraints.iter().any(|c| c.id == fix), "the relation is gone");
+        assert!(edit.vertices(Some(room([10.0, 0.0, 400.0])), [1.0; 3]).len() <= MARK_VERTICES);
+    }
+
+    /// From the tool arc the Dimension tool is a latch, said in the readout: picks go on until B,
+    /// which takes back the one standing and then disarms; the left trigger held for the tool and
+    /// let go leaves it disarmed.
+    #[test]
+    fn armed_from_the_tool_arc_it_stays_until_b_or_a_trigger_hold() {
+        let mut h = sketched();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let on_line = room([10.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, on_line, &still, 0.0);
+        assert!(edit.arm_dimension(&h.app));
+        frame(&mut edit, &mut h, on_line, &still, 0.01);
+        assert_eq!(edit.readout_board(), Some((HAND, tr("vr.sketch_dimension_armed"))));
+        let depth = h.app.session.undo.len();
+        grip(&mut edit, &mut h, PRESSED, on_line, false);
+        assert!(edit.json()["draft"].is_object());
+        grip(&mut edit, &mut h, UP, on_line, false);
+        frame(&mut edit, &mut h, on_line, &still, 0.02);
+        assert!(edit.json()["draft"].is_object() && edit.json()["armed"] == true, "no trigger to let go");
+        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_dimension_cancelled")));
+        assert_eq!(h.app.session.undo.len(), depth, "as it was");
+        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_dimension_off")));
+        assert_eq!(edit.json()["armed"], false);
+        // Armed again, the left trigger pressed and let go: disarmed.
+        assert!(edit.arm_dimension(&h.app));
+        frame(&mut edit, &mut h, on_line, &hands(true, 0.0), 0.1);
+        assert_eq!((edit.json()["armed"].as_bool(), edit.json()["held"].as_bool()), (Some(false), Some(true)));
+        frame(&mut edit, &mut h, on_line, &still, 0.11);
+        assert_eq!(edit.json()["picking"], false, "the trigger let go leaves it disarmed");
+    }
+
+    /// The open sketch as the design holds it.
+    fn held_sketch(h: &Harness) -> solidcraft_engine::sketch::Sketch {
+        h.app.session.doc.sketch(h.app.session.active_sketch.unwrap()).unwrap().clone()
+    }
+
+    /// The id of the open sketch's point at `at` (millimetres), not its origin's.
+    fn point_id(h: &Harness, at: [f64; 2]) -> String {
+        let sk = held_sketch(h);
+        sk.points.iter().find(|p| p.id != "origin" && (p.pos.x - at[0]).abs() < 1e-6 && (p.pos.y - at[1]).abs() < 1e-6).unwrap().id.clone()
+    }
+
+    /// Where the open sketch's point `id` is now (millimetres).
+    fn point_pos(h: &Harness, id: &str) -> [f64; 2] {
+        let sk = held_sketch(h);
+        let p = sk.resolve_point(id).and_then(|i| sk.point(i)).unwrap();
+        [p.x, p.y]
+    }
+
+    /// The id of the open sketch's line with an end at `at` (millimetres).
+    fn line_at(h: &Harness, at: [f64; 2]) -> String {
+        let sk = held_sketch(h);
+        let there = |i: usize| sk.point(i).is_some_and(|p| (p.x - at[0]).abs() < 1e-6 && (p.y - at[1]).abs() < 1e-6);
+        sk.curves.iter().find(|c| matches!(c.kind, solidcraft_engine::sketch::CurveKind::Line { a, b } if there(a) || there(b))).unwrap().id.clone()
+    }
+
+    /// How many of the open sketch's constraints are of the kind `kind` says.
+    fn relations(h: &Harness, kind: fn(&solidcraft_engine::sketch::ConstraintKind) -> bool) -> usize {
+        held_sketch(h).constraints.iter().filter(|c| kind(&c.kind)).count()
+    }
+
+    /// The right grip pressed on the point at `from` (millimetres) and moved past its start (the
+    /// drag takes hold there, the point keeping its way from the hand), then with the right trigger
+    /// held on until the point would be at `to`, and let go there: what the drag was snapped onto
+    /// as it was let go, and what the right hand felt and was told as it let go.
+    fn drag_snapping(edit: &mut SketchEdit, h: &mut Harness, from: [f64; 2], to: [f64; 2], now: f64) -> (Value, (Option<Pulse>, Option<String>)) {
+        let still = hands(false, 0.0);
+        let mut snapping = hands(false, 0.0);
+        snapping[HAND].trigger = 1.0;
+        let at = |p: [f64; 2]| room([p[0], p[1], 0.0]);
+        frame(edit, h, at(from), &still, now);
+        assert_eq!(edit.json()["on"]["kind"], "point", "{}", edit.json());
+        grip(edit, h, PRESSED, at(from), false);
+        let past = [from[0], from[1] + 12.0];
+        frame(edit, h, at(past), &still, now + 0.01);
+        assert!(edit.live(), "{}", edit.json());
+        grip(edit, h, DOWN, at(past), false);
+        let hand = [to[0], to[1] + 12.0];
+        frame(edit, h, at(hand), &snapping, now + 0.02);
+        grip(edit, h, DOWN, at(hand), false);
+        frame(edit, h, at(hand), &snapping, now + 0.03);
+        let snapped = edit.json()["press"]["snapped"].clone();
+        edit.felt();
+        grip(edit, h, UP, at(hand), false);
+        (snapped, edit.felt())
+    }
+
+    /// With the right trigger held a dragged point snaps onto other geometry of the sketch, and
+    /// let go there it is tied to it in the drag's one undo step: onto a line's end, Coincident;
+    /// onto a line's middle, Midpoint; onto a line away from its ends and middle, on it.
+    #[test]
+    fn the_right_trigger_snaps_a_drag_onto_geometry_and_letting_go_ties_it() {
+        use solidcraft_engine::sketch::ConstraintKind;
+        let mut h = sketched();
+        for points in [[[60, 0], [60, 80]], [[100, -30], [140, -30]], [[120, -60], [150, -80]], [[20, 40], [30, 60]]] {
+            h.app.run("sketch.line", json!({ "points": points })).unwrap();
+            h.settle();
+        }
+        let mut edit = SketchEdit::default();
+        // The first line's end onto the vertical line's top end.
+        let end = point_id(&h, [20.0, 0.0]);
+        let coincident = relations(&h, |k| matches!(k, ConstraintKind::Coincident { .. }));
+        let depth = h.app.session.undo.len();
+        let (snapped, _) = drag_snapping(&mut edit, &mut h, [20.0, 0.0], [60.6, 79.5], 0.0);
+        assert_eq!(snapped["kind"], "end", "{snapped}");
+        assert_eq!(edit.json()["last"], "dragged_snapped");
+        assert_eq!(relations(&h, |k| matches!(k, ConstraintKind::Coincident { .. })), coincident + 1, "tied");
+        let [x, y] = point_pos(&h, &end);
+        assert!((x - 60.0).abs() < 1e-6 && (y - 80.0).abs() < 1e-6, "on it: {x}, {y}");
+        assert_eq!(h.app.session.undo.len(), depth + 1, "the drag and its tie: one undo step");
+        // The fourth line's start onto the second line's middle.
+        let start = point_id(&h, [120.0, -60.0]);
+        let midpoints = relations(&h, |k| matches!(k, ConstraintKind::Midpoint { .. }));
+        let (snapped, _) = drag_snapping(&mut edit, &mut h, [120.0, -60.0], [120.4, -30.5], 1.0);
+        assert_eq!(snapped["kind"], "midpoint", "{snapped}");
+        assert_eq!(relations(&h, |k| matches!(k, ConstraintKind::Midpoint { .. })), midpoints + 1, "tied");
+        let [x, y] = point_pos(&h, &start);
+        assert!((x - 120.0).abs() < 1e-6 && (y + 30.0).abs() < 1e-6, "on its middle: {x}, {y}");
+        // The last line's start onto the vertical line, between its end and its middle.
+        let start = point_id(&h, [20.0, 40.0]);
+        let on = relations(&h, |k| matches!(k, ConstraintKind::PointOnCurve { .. }));
+        let (snapped, _) = drag_snapping(&mut edit, &mut h, [20.0, 40.0], [60.5, 20.0], 2.0);
+        assert_eq!(snapped["kind"], "curve", "{snapped}");
+        assert_eq!(relations(&h, |k| matches!(k, ConstraintKind::PointOnCurve { .. })), on + 1, "tied");
+        let [x, _] = point_pos(&h, &start);
+        assert!((x - 60.0).abs() < 1e-6, "on the line: {x}");
+    }
+
+    /// A tie the sketch cannot take (it would over-constrain it) is refused, felt and said, and the
+    /// move stays where the drag left it, in its undo step.
+    #[test]
+    fn a_tie_the_sketch_refuses_keeps_the_move() {
+        use solidcraft_engine::sketch::ConstraintKind;
+        let mut h = sketched();
+        h.app.run("sketch.line", json!({"points": [[40, 10], [80, 10]]})).unwrap();
+        h.settle();
+        // The first line level from a start that stays put; the other line fixed.
+        let (first, second) = (line_at(&h, [0.0, 0.0]), line_at(&h, [40.0, 10.0]));
+        h.app.run("sketch.constraint.horizontal_vertical", json!({"line": first})).unwrap();
+        // Already held where it is when it sits on the sketch's origin.
+        let _ = h.app.run("sketch.constraint.fix", json!({"entity": point_id(&h, [0.0, 0.0])}));
+        h.app.run("sketch.constraint.fix", json!({"entities": [second]})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let end = point_id(&h, [20.0, 0.0]);
+        let (coincident, depth) = (relations(&h, |k| matches!(k, ConstraintKind::Coincident { .. })), h.app.session.undo.len());
+        let (snapped, (pulse, said)) = drag_snapping(&mut edit, &mut h, [20.0, 0.0], [40.5, 9.5], 0.0);
+        assert_eq!(snapped["kind"], "end", "snapped onto the fixed line's end: {snapped}");
+        assert_eq!(pulse, Some(REFUSED), "refused, felt");
+        assert!(said.is_some(), "and said");
+        let [x, y] = point_pos(&h, &end);
+        assert!((x - 40.0).abs() < 1e-6 && y.abs() < 1e-6, "the move stays, level: {x}, {y}");
+        assert_eq!(relations(&h, |k| matches!(k, ConstraintKind::Coincident { .. })), coincident, "nothing tied");
+        assert_eq!(h.app.session.undo.len(), depth + 1, "the move, one undo step");
+    }
+
+    /// A distance followed past zero goes on to the other side: what it measures crosses over (its
+    /// size written, flipped as a negative value typed in flips it) and keeps going with the hand,
+    /// which way the end it moves goes measured again there; the value shown is its size.
+    #[test]
+    fn the_value_follows_the_hand_through_zero_to_the_other_side() {
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.settle();
+        h.app.run("sketch.line", json!({"points":[[0,0],[40,0]]})).unwrap();
+        h.app.run("sketch.point", json!({"point": [20, 10], "id": "p"})).unwrap();
+        h.settle();
+        let line = line_at(&h, [40.0, 0.0]);
+        h.app.run("sketch.constraint.fix", json!({"entities": [line.clone()]})).unwrap();
+        h.app.run("sketch.dimension", json!({"entities": ["p", line]})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        frame(&mut edit, &mut h, room([70.0, 40.0, 0.0]), &still, 0.0);
+        let at: Vec<f64> = edit.json()["dimensions"][0]["at"].as_array().expect("standing").iter().map(|v| v.as_f64().unwrap()).collect();
+        let text = [at[0], at[1], at[2]];
+        frame(&mut edit, &mut h, text, &still, 0.1);
+        assert_eq!(edit.json()["on"]["kind"], "dimension", "{}", edit.json());
+        grip(&mut edit, &mut h, PRESSED, text, false);
+        // Past the start across the dimension line (which changes nothing), then down.
+        let hand = |dy_mm: f64| [text[0] + 0.02, text[1] + dy_mm / 1000.0, text[2]];
+        let mut now = 0.2;
+        let mut go = |edit: &mut SketchEdit, h: &mut Harness, dy_mm: f64| {
+            for _ in 0..2 {
+                frame(edit, h, hand(dy_mm), &still, now);
+                grip(edit, h, DOWN, hand(dy_mm), false);
+                now += 0.1;
+            }
+        };
+        go(&mut edit, &mut h, 0.0);
+        assert_eq!(edit.json()["press"]["kind"], "scrubbing", "{}", edit.json());
+        assert!((point_pos(&h, "p")[1] - 10.0).abs() < 1e-6, "across the line: nothing");
+        go(&mut edit, &mut h, -4.0);
+        assert!((point_pos(&h, "p")[1] - 6.0).abs() < 1e-6, "down with the hand: {:?}", point_pos(&h, "p"));
+        go(&mut edit, &mut h, -15.0);
+        assert!((point_pos(&h, "p")[1] + 5.0).abs() < 1e-6, "through zero, over to the other side: {:?}", point_pos(&h, "p"));
+        assert!(edit.scrubbed().is_some_and(|(_, words)| words.contains('5') && !words.contains('-')), "its size shown");
+        go(&mut edit, &mut h, -20.0);
+        assert!((point_pos(&h, "p")[1] + 10.0).abs() < 1e-6, "on with the hand: {:?}", point_pos(&h, "p"));
+        go(&mut edit, &mut h, -8.0);
+        assert!((point_pos(&h, "p")[1] - 2.0).abs() < 1e-6, "and back over: {:?}", point_pos(&h, "p"));
+        grip(&mut edit, &mut h, UP, hand(-8.0), false);
+    }
+
+    /// Held on a dimension's lines (away from its value) and moved, the dimension moves where it is
+    /// drawn; its value, and what it measures, stay.
+    #[test]
+    fn a_dimension_moved_by_its_lines_keeps_its_value() {
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.settle();
+        h.app.run("sketch.line", json!({"points":[[0,0],[80,0]]})).unwrap();
+        h.settle();
+        let line = line_at(&h, [80.0, 0.0]);
+        h.app.run("sketch.dimension", json!({"entities": [line]})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        frame(&mut edit, &mut h, room([40.0, 60.0, 0.0]), &still, 0.0);
+        let shown = edit.dims.first().expect("standing").clone();
+        let value = |h: &Harness| held_sketch(h).constraints.iter().find(|c| c.id == shown.id).and_then(|c| c.kind.value());
+        let before = value(&h);
+        // A place on its lines the sphere is on them, not on its value or the line.
+        let mut now = 0.0;
+        let mut on_lines = None;
+        'found: for run in &shown.lines {
+            for w in run.windows(2) {
+                for k in 1..10 {
+                    let t = f64::from(k) / 10.0;
+                    let p = [0, 1, 2].map(|i| w[0][i] + (w[1][i] - w[0][i]) * t);
+                    now += 0.01;
+                    frame(&mut edit, &mut h, room(p), &still, now);
+                    if edit.json()["on"]["kind"] == "dimension_line" {
+                        on_lines = Some(p);
+                        break 'found;
+                    }
+                }
+            }
+        }
+        let p = on_lines.expect("somewhere on its lines");
+        grip(&mut edit, &mut h, PRESSED, room(p), false);
+        // Past the start it takes hold where the hand is then, and goes on with the hand from there.
+        let taken = [p[0] + 3.0, p[1] + 12.0, p[2]];
+        now += 0.1;
+        frame(&mut edit, &mut h, room(taken), &still, now);
+        grip(&mut edit, &mut h, DOWN, room(taken), false);
+        assert_eq!(edit.json()["press"]["kind"], "placing", "{}", edit.json());
+        let moved = [taken[0], taken[1] + 8.0, taken[2]];
+        now += 0.1;
+        frame(&mut edit, &mut h, room(moved), &still, now);
+        grip(&mut edit, &mut h, UP, room(moved), false);
+        assert_eq!(edit.json()["last"], "placed");
+        frame(&mut edit, &mut h, room([40.0, 60.0, 0.0]), &still, now + 0.1);
+        let after = edit.dims.iter().find(|d| d.id == shown.id).expect("still standing");
+        assert!((after.at[1] - shown.at[1] - 8.0).abs() < 1e-6, "moved with the hand: {:?} from {:?}", after.at, shown.at);
+        assert_eq!(value(&h), before, "its value stays");
+        assert!((line_length(&h) - 80.0).abs() < 1e-9, "what it measures stays");
+    }
+
+    /// The left trigger pressed while the right grip drags is the drag's snap, not the Dimension
+    /// tool; still held when the drag ends, it arms nothing; let go and pressed again with the right
+    /// hand idle, it is the Dimension tool.
+    #[test]
+    fn the_left_trigger_is_the_snap_not_dimension_while_the_right_hand_drags() {
+        let mut h = sketched();
+        let mut edit = SketchEdit::default();
+        let (still, left) = (hands(false, 0.0), hands(true, 0.0));
+        let end = room([20.0, 0.5, 0.0]);
+        frame(&mut edit, &mut h, end, &still, 0.0);
+        grip(&mut edit, &mut h, PRESSED, end, false);
+        frame(&mut edit, &mut h, room([20.0, 12.5, 0.0]), &still, 0.01);
+        assert!(edit.live(), "{}", edit.json());
+        grip(&mut edit, &mut h, DOWN, room([20.0, 12.5, 0.0]), false);
+        frame(&mut edit, &mut h, room([23.3, 14.2, 0.0]), &left, 0.02);
+        let state = edit.json();
+        assert_eq!(
+            (state["press"]["snap"].as_bool(), state["held"].as_bool(), state["left_trigger"].as_str()),
+            (Some(true), Some(false), Some("other")),
+            "{state}"
+        );
+        grip(&mut edit, &mut h, UP, room([23.3, 14.2, 0.0]), false);
+        frame(&mut edit, &mut h, room([23.3, 14.2, 0.0]), &left, 0.03);
+        assert_eq!(edit.json()["picking"], false, "the drag over, still held: no Dimension");
+        frame(&mut edit, &mut h, room([23.3, 14.2, 0.0]), &still, 0.04);
+        frame(&mut edit, &mut h, room([23.3, 14.2, 0.0]), &left, 0.05);
+        assert_eq!((edit.json()["picking"].as_bool(), edit.json()["left_trigger"].as_str()), (Some(true), Some("dimension")));
+    }
+
+    /// In an open sketch the left trigger clicks nothing in the design (the left hand has no ray
+    /// there): its Select reads let go, but for a press that goes down with its ray on the belt, a
+    /// window or Options, which stays theirs until let go. With no sketch open it is left as read.
+    #[test]
+    fn in_a_sketch_the_left_select_is_left_only_to_a_panel() {
+        let mut edit = SketchEdit::default();
+        let mut select = PRESSED;
+        edit.take_left_select(&mut select, true, false);
+        assert_eq!(select, UP, "off the panels: nothing clicked");
+        let mut select = DOWN;
+        edit.take_left_select(&mut select, true, true);
+        assert_eq!(select, UP, "a press begun off them stays taken onto one");
+        let mut select = UP;
+        edit.take_left_select(&mut select, true, true);
+        let mut select = PRESSED;
+        edit.take_left_select(&mut select, true, true);
+        assert_eq!(select, PRESSED, "on a panel: its click");
+        let mut select = DOWN;
+        edit.take_left_select(&mut select, true, false);
+        assert_eq!(select, DOWN, "theirs until let go");
+        let mut fresh = SketchEdit::default();
+        let mut select = PRESSED;
+        fresh.take_left_select(&mut select, false, false);
+        assert_eq!(select, PRESSED, "no sketch open: as read");
+    }
+
+    /// The grab sphere against the sketch's plane: it cuts a circle √(r² − d²) across, either
+    /// side, largest with its middle on the plane, gone once clear of it, where a shadow comes up
+    /// to meet it from the reach; drawn in the sphere's own colour while it is near, nothing past
+    /// the reach.
+    #[test]
+    fn the_contact_ring_is_where_the_sphere_cuts_the_plane() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        let (r, reach) = (0.01, 0.03);
+        assert!(matches!(meets(0.006, r, reach), Some((Some(c), n)) if close(c, 0.008) && close(n, 1.0)));
+        assert!(matches!(meets(-0.006, r, reach), Some((Some(c), _)) if close(c, 0.008)), "either side");
+        assert!(matches!(meets(0.0, r, reach), Some((Some(c), _)) if close(c, r)), "largest with its middle on it");
+        assert!(matches!(meets(0.025, r, reach), Some((None, n)) if close(n, 0.5)), "clear: a shadow halfway up");
+        assert_eq!(meets(0.045, r, reach), None, "past the reach");
+        let mut h = sketched();
+        let mut edit = SketchEdit::default();
+        let colour = linear(solidcraft_theme::Tokens::get().figure_shadow);
+        let drawn = |edit: &SketchEdit| edit.vertices(Some(room([10.0, 0.0, 400.0])), [1.0; 3]).iter().filter(|v| v.colour[..3] == colour).count();
+        frame(&mut edit, &mut h, room([50.0, 50.0, 1.0]), &hands(false, 0.0), 0.0);
+        assert!(drawn(&edit) >= CONTACT_SEGMENTS * 12, "the ring and the shadow: {}", drawn(&edit));
+        frame(&mut edit, &mut h, room([50.0, 50.0, 200.0]), &hands(false, 0.0), 0.1);
+        assert_eq!(drawn(&edit), 0, "far off the plane");
+    }
+
+    /// A 40 × 20 × 10 block from the origin, and a sketch open on XY (its bottom face's plane) with
+    /// a rectangle from (−10, −30) to (50, 30) across the block's bottom front edge: its sides and
+    /// their relations' glyphs (about 9 inside each side) are 20 or more from the edge's middle.
+    fn block_sketched() -> Harness {
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length": 40, "width": 20, "height": 10})).unwrap();
+        h.settle();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.settle();
+        h.app.run("sketch.rectangle.two_point", json!({"p0":[-10,-30],"p1":[50,30]})).unwrap();
+        h.settle();
+        h
+    }
+
+    /// The frame never measures the bodies: with no answer from the grab sphere's worker the ball
+    /// on the block's top edge is on nothing, and the question goes to the worker (what it is on
+    /// given, held a little past its reach); the worker's answer for this design and this size of
+    /// ball puts it on the edge. An answer for another revision of the design, or for another size
+    /// of ball, is stale: not taken.
+    #[test]
+    fn the_body_under_the_ball_comes_from_the_worker_never_from_the_frame() {
+        let mut h = block_sketched();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let edge = room([20.0, -0.5, 10.5]);
+        frame_answered(&mut edit, &mut h, edge, &still, 0.0, edit::Choice::One, 0, None);
+        assert!(edit.json()["on"].is_null(), "measured nothing of the block: {}", edit.json());
+        assert_eq!(edit.model_question(&h.app), Some(crate::grab_sphere::SketchAsk { held: None }), "asked beside the frame");
+        let answer = answered(&edit, &h, edge, 1);
+        frame_answered(&mut edit, &mut h, edge, &still, 0.01, edit::Choice::One, 0, Some(answer.clone()));
+        assert_eq!(edit.json()["on"]["kind"], "model_edge", "{}", edit.json());
+        assert!(edit.model_question(&h.app).is_some_and(|q| q.held.is_some()), "what it is on, held");
+        let stale = crate::grab_sphere::SketchAnswer { design: (answer.design.0, answer.design.1 + 1), serial: 2, ..answer.clone() };
+        frame_answered(&mut edit, &mut h, edge, &still, 0.02, edit::Choice::One, 0, Some(stale));
+        assert!(edit.json()["on"].is_null(), "for another revision: dropped");
+        let other_size = crate::grab_sphere::SketchAnswer { radius: answer.radius * 2.0, serial: 3, ..answer };
+        frame_answered(&mut edit, &mut h, edge, &still, 0.03, edit::Choice::One, 0, Some(other_size));
+        assert!(edit.json()["on"].is_null(), "for another size of ball: dropped");
+    }
+
+    /// A press takes a body's edge only from the worker's answer for where the ball is. Before any
+    /// answer the ball over the rectangle by the block's edge is on the closed shape, and a press
+    /// selects it; with an answer from where the ball was a moment ago it shows the edge, but a
+    /// press takes the closed shape (here a tap on it selected: out again); with the answer for
+    /// where it is, a press takes the edge.
+    #[test]
+    fn a_press_before_the_answer_for_where_the_ball_is_takes_the_sketch_item() {
+        use solidcraft_engine::Sel;
+        let mut h = block_sketched();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let (was, here) = (room([20.0, 0.5, 0.0]), room([20.0, 1.0, 0.0]));
+        let press = |edit: &mut SketchEdit, h: &mut Harness, at: [f64; 3], model: Option<crate::grab_sphere::SketchAnswer>, now: f64| {
+            frame_answered(edit, h, at, &still, now, edit::Choice::One, 0, model.clone());
+            let kind = edit.json()["on"]["kind"].clone();
+            grip(edit, h, PRESSED, at, false);
+            frame_answered(edit, h, at, &still, now + 0.005, edit::Choice::One, 0, model);
+            grip(edit, h, UP, at, false);
+            kind
+        };
+        assert_eq!(press(&mut edit, &mut h, was, None, 0.0), "profile");
+        assert!(matches!(h.app.session.selection.as_slice(), [Sel::Profile { .. }]), "{:?}", h.app.session.selection);
+        let earlier = answered(&edit, &h, was, 1);
+        assert!(matches!(earlier.on, Some(On::Model { corner: false, .. })), "the edge, where the ball was: {earlier:?}");
+        assert_eq!(press(&mut edit, &mut h, here, Some(earlier), 0.1), "model_edge", "shown");
+        assert_eq!(edit.json()["last"], "deselected", "the press took the closed shape");
+        assert!(h.app.session.selection.is_empty(), "{:?}", h.app.session.selection);
+        let now = answered(&edit, &h, here, 2);
+        assert_eq!(press(&mut edit, &mut h, here, Some(now), 0.2), "model_edge");
+        assert!(matches!(h.app.session.selection.as_slice(), [Sel::Edge { .. }]), "{:?}", h.app.session.selection);
+    }
+}

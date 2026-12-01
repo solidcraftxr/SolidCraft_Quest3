@@ -1,10 +1,12 @@
 //! The calls that have no safe API: opening the OpenXR loader, having the runtime create the
 //! Vulkan instance and device, handing those to wgpu, opening the session on them, and wrapping
 //! the runtime's pictures as wgpu textures. Each is one function with its `SAFETY` note, and the
-//! device's destruction is one closure, run once through `DoOnce`. Its child module
+//! device's destruction is one closure, run once through `DoOnce`. Asking for the headset's
+//! clocks (`XR_EXT_performance_settings`) is one more such function. Its child module
 //! `render_models` holds the controller models' calls (`XR_EXT_render_model`,
-//! `XR_EXT_interaction_render_model`), each with its `SAFETY` note too. Nothing else in the crate
-//! is `unsafe`.
+//! `XR_EXT_interaction_render_model`), and `fb_models` Meta's (`XR_FB_render_model`), and
+//! `passthrough` the frame's layer of Meta's passthrough (`XR_FB_passthrough`), each with its
+//! `SAFETY` note too. Nothing else in the crate is `unsafe`.
 #![allow(unsafe_code)]
 
 use std::ffi::{CStr, c_char};
@@ -16,6 +18,8 @@ use wgpu::hal;
 
 use super::{Error, Gpu};
 
+pub(super) mod fb_models;
+pub(super) mod passthrough;
 mod render_models;
 pub(super) use render_models::{RawModel, controller_models};
 
@@ -53,11 +57,42 @@ pub(super) struct RawGraphics {
 const LOADER: &str = "openxr_loader.dll";
 #[cfg(target_os = "macos")]
 const LOADER: &str = "libopenxr_loader.dylib";
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+// In the app's package, beside the app's own library.
+#[cfg(target_os = "android")]
+const LOADER: &str = "libopenxr_loader.so";
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android")))]
 const LOADER: &str = "libopenxr_loader.so.1";
 
+/// What the loader and the runtime are told of the platform: nothing on a computer.
+#[cfg(not(target_os = "android"))]
+pub(super) type Platform = ();
+
+/// What the loader and the runtime are told of the platform: on Android the app's Java VM and
+/// activity (`XR_KHR_loader_init_android`, `XR_KHR_android_create_instance`).
+#[cfg(target_os = "android")]
+pub(super) type Platform = xr::AndroidPlatformInfo;
+
+/// See [`Platform`].
+#[cfg(not(target_os = "android"))]
+pub(super) fn platform() -> Result<Platform, Error> {
+    Ok(())
+}
+
+/// See [`Platform`]: the VM and activity the NativeActivity glue recorded before the app's main.
+#[cfg(target_os = "android")]
+pub(super) fn platform() -> Result<Platform, Error> {
+    // `ndk_context` panics when nothing recorded them (no glue started the app): said as no loader.
+    let context = std::panic::catch_unwind(ndk_context::android_context)
+        .map_err(|_| Error::NoLoader(format!("{LOADER}: the app was not started by an Android activity")))?;
+    // SAFETY: the glue records the process's Java VM and a global reference to the activity once,
+    // before the app's main, and keeps both for the life of the process; they are what the
+    // loader's and the runtime's Android extensions take.
+    Ok(unsafe { xr::AndroidPlatformInfo::new(context.vm(), context.context()) })
+}
+
 /// Open the OpenXR loader: the one beside the program first (on Windows the loader is a library
-/// an app brings along, not part of the system), then the one on the system's search path.
+/// an app brings along, not part of the system), then the one on the system's search path (on
+/// Android, the app's own libraries).
 pub(super) fn load_entry() -> Result<xr::Entry, Error> {
     let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(LOADER))).filter(|path| path.is_file());
     // SAFETY: both calls load a library named for the OpenXR loader and look up its documented
@@ -65,8 +100,8 @@ pub(super) fn load_entry() -> Result<xr::Entry, Error> {
     // the Khronos loader is a broken install, as it is for every OpenXR app.
     let loaded = unsafe {
         match &beside {
-            Some(path) => xr::Entry::load_from(path, &()),
-            None => xr::Entry::load(&()),
+            Some(path) => xr::Entry::load_from(path, &platform()?),
+            None => xr::Entry::load(&platform()?),
         }
     };
     loaded.map_err(|e| match e {
@@ -267,6 +302,21 @@ pub(super) fn create_session(
     // kept beside (`Session` drops its runtime handles before its device). Frames are begun,
     // drawn and ended on one thread, the window's.
     unsafe { instance.create_session::<xr::Vulkan>(system, &info) }.map_err(|e| Error::xr("opening the session", e))
+}
+
+/// Ask the runtime to keep `domain`'s clocks (the CPU's or the GPU's) at `level`
+/// (`XR_EXT_performance_settings`). `false` where the runtime does not have the extension.
+pub(super) fn set_performance_level(
+    instance: &xr::Instance,
+    session: &xr::Session<xr::Vulkan>,
+    domain: xr::sys::PerfSettingsDomainEXT,
+    level: xr::sys::PerfSettingsLevelEXT,
+) -> Result<bool, Error> {
+    let Some(fns) = instance.exts().ext_performance_settings else { return Ok(false) };
+    // SAFETY: the function was loaded for this instance (the extension is enabled on it), and
+    // the session is that instance's and open: `Session` holds it.
+    let result = unsafe { (fns.perf_settings_set_performance_level)(session.as_raw(), domain, level) };
+    if result.into_raw() < 0 { Err(Error::xr("setting the headset's clocks", result)) } else { Ok(true) }
 }
 
 /// One of the runtime's pictures as a wgpu texture to draw into. The runtime keeps the picture:

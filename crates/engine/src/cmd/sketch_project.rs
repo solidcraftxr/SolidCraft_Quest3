@@ -459,6 +459,27 @@ pub(super) fn origin_axis_line(s: &Session, p: &Value, line: &Value, cmd: &str) 
     Ok((r.source, r.geom))
 }
 
+/// What the model reference `v` (an `{edge: [x,y,z], body?}` or `{vertex: [x,y,z], body?}`)
+/// projects to in the sketch being edited, resolved as [`add_link`] resolves it for a constraint's
+/// operand ([`project_operands`]), without changing anything: for a selection to say which
+/// relations it takes, and for a picture of where it lands. `None` when there is no sketch being
+/// edited, the reference names nothing, or it projects to nothing.
+pub(crate) fn projected(s: &Session, v: &Value) -> Option<Vec<solidcraft_sketch::LinkGeom>> {
+    if s.sheet_sketching() || !(v.get("edge").is_some() || v.get("vertex").is_some()) {
+        return None;
+    }
+    let id = sketch_store::active(s)?;
+    let src = source(s, v, "sketch.project").ok()?;
+    let doc = placed_candidate(s, &s.doc);
+    let (vals, _) = doc.param_values();
+    let st = s.model.state_before(id);
+    let st = state_for_sketch(s, &doc, id, &st, &src.bodies()).ok()?;
+    let plane = sketch_plane(&doc, id, &st).ok()?;
+    let frame = sketch_frame(s, &doc, id);
+    let r = resolve_at(&doc, &vals, &st, &plane, LinkKind::Project, &src, frame.as_ref()).ok()?;
+    (!r.geom.is_empty()).then_some(r.geom)
+}
+
 /// Add a link for `src` to sketch `id` in `doc` (not stored in the session). Returns the link id.
 pub(super) fn add_link(s: &Session, doc: &Document, id: u64, sk: &mut Sketch, kind: LinkKind, src: LinkSource) -> Result<String> {
     add_link_unless_present(s, doc, id, sk, kind, src, false).map(|l| l.unwrap_or_default())

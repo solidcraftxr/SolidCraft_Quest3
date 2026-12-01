@@ -1,0 +1,960 @@
+//! Drawing a sketch with the headset's right hand (docs/vr.md, "Drawing a sketch"): what the
+//! frame's gestures (the VR interface's `sketch_draw`) ask of the app.
+//!
+//! The drawing is the sketch tools' own (`tools`): the ray clicks as the mouse does
+//! (`vr_point::click`, through the ray's camera), the tool follows it as it follows the mouse
+//! (`vr_point::hover`, `tools::on_hover`), and a point is put down as a click puts it
+//! (`sketch_dims::placed`, `tools::place`), so the inference (horizontal and vertical, on a
+//! point, lined up with one), the snaps and the constraints made with the shape are the
+//! desktop's, and every shape is its tool's own command, one undo step. A new sketch on a face is
+//! New Sketch's (`dialogs::start_sketch`, `sketch.create`). What is added here: which tools draw
+//! by these gestures ([`draws`], [`CYCLE`]), the point being placed moved by the hand's fine
+//! control and snapping ([`set_hover`]), the tool changed under a shape keeping its first point
+//! ([`switch`]), and what the readout is made of ([`points`], [`shown`], [`name`]).
+
+use solidcore_record::Vec2;
+use solidcraft_engine::Sel;
+use solidcraft_engine::geom::prelude::*;
+
+use crate::SolveApp;
+use crate::tools::{Kind, Tool};
+use crate::viewport::Hit;
+
+/// The Line tool.
+pub const LINE: &str = "sketch.line";
+
+/// The construction line, as the right stick picks it below the Line ([`FAMILIES`]): no command of
+/// its own but the Line tool with the sketch's construction mode on (the palette's Construction
+/// mode, [`set_construction`]), which makes every curve a drawing command makes construction
+/// geometry (`sketch_palette::apply_mode`). A name for the carousel only.
+pub const CONSTRUCTION_LINE: &str = "vr.construction_line";
+
+/// The tool a carousel entry draws with: the Line for the [`CONSTRUCTION_LINE`].
+pub fn tool_of(cmd: &'static str) -> &'static str {
+    if cmd == CONSTRUCTION_LINE { LINE } else { cmd }
+}
+
+/// Whether the sketch's construction mode is on: new curves are construction geometry.
+pub fn construction(app: &SolveApp) -> bool {
+    crate::sketch_palette::mode(app) == 1
+}
+
+/// Turn the sketch's construction mode on (the palette's Construction) or off (back to Normal; a
+/// centerline or infinite mode chosen in the palette is left as it is). Off also forgets a mode
+/// left on for a sketch no longer open.
+pub fn set_construction(app: &mut SolveApp, on: bool) {
+    let mode = crate::sketch_palette::mode(app);
+    if on && mode != 1 {
+        crate::sketch_palette::set_mode(app, 1);
+    } else if !on && !matches!(mode, 2 | 3) {
+        crate::sketch_palette::set_mode(app, 0);
+    }
+}
+
+/// The drawing tools left X steps forward through and left Y back, while the right trigger holds
+/// a shape: each draws by a press and a drag (its two defining points) as well as by presses.
+pub const CYCLE: [&str; 7] = [
+    LINE,
+    "sketch.rectangle.two_point",
+    "sketch.rectangle.center",
+    "sketch.circle.center",
+    "sketch.arc.three_point",
+    "sketch.polygon.inscribed",
+    "sketch.slot.center_to_center",
+];
+
+/// The drawing tools the right stick picks among (the tool carousel over it): left and right go
+/// from one kind of shape to the next (a line, a rectangle, a circle, an arc, a slot, a polygon:
+/// the window's tool families, `sketch_families`, in its order), up and down through that kind's
+/// other ways of drawing it, the usual one first (a rectangle by two corners, then from its
+/// centre, by three points, from an edge's middle, rounded; a circle from its centre, through
+/// three points, across two; ...). The tools that draw by the trigger's gestures ([`draws`]):
+/// every one of a family's that does; and with the Line, the [`CONSTRUCTION_LINE`].
+pub const FAMILIES: [&[&str]; 6] = [
+    &[LINE, CONSTRUCTION_LINE],
+    &[
+        "sketch.rectangle.two_point",
+        "sketch.rectangle.center",
+        "sketch.rectangle.three_point",
+        "sketch.rectangle.edge_center",
+        "sketch.rectangle.rounded",
+    ],
+    &["sketch.circle.center", "sketch.circle.three_point", "sketch.circle.two_point"],
+    &["sketch.arc.three_point", "sketch.arc.center_point"],
+    &["sketch.slot.center_to_center", "sketch.slot.overall"],
+    &["sketch.polygon.inscribed", "sketch.polygon.circumscribed", "sketch.polygon.edge"],
+];
+
+/// Where the tool `cmd` is among [`FAMILIES`]: its kind of shape, and which way of drawing it.
+pub fn family_of(cmd: &str) -> Option<(usize, usize)> {
+    FAMILIES.iter().enumerate().find_map(|(f, variants)| variants.iter().position(|v| *v == cmd).map(|v| (f, v)))
+}
+
+/// The tool `cmd`'s icon, as its ribbon button shows it (the [`CONSTRUCTION_LINE`]'s, the palette's
+/// Construction line type); `None` for a command with none.
+pub fn icon(cmd: &str) -> Option<&'static str> {
+    if cmd == CONSTRUCTION_LINE {
+        return Some("construction");
+    }
+    solidcraft_engine::find_command(cmd).map(|c| c.icon).filter(|icon| !icon.is_empty())
+}
+
+/// The relations the right stick's carousel offers while a selection of the open sketch fits
+/// one, in the order the A-menu's Sketch selection context stocks them (`vr_arc_contexts`). Not
+/// Dimension: it waits for its value to be placed by a press (a latched tool), so it is not done
+/// at once on the selection.
+pub const RELATIONS: [&str; 11] = [
+    "sketch.constraint.horizontal_vertical",
+    "sketch.constraint.coincident",
+    "sketch.constraint.tangent",
+    "sketch.constraint.equal",
+    "sketch.constraint.parallel",
+    "sketch.constraint.perpendicular",
+    "sketch.constraint.fix",
+    "sketch.constraint.midpoint",
+    "sketch.constraint.concentric",
+    "sketch.constraint.collinear",
+    "sketch.constraint.symmetry",
+];
+
+/// The relations that take `if_redundant` (all but Fix and Symmetry): applied from the headset,
+/// one the sketch already determines is refused rather than kept as redundant.
+const REFUSES_REDUNDANT: [&str; 9] = [
+    "sketch.constraint.horizontal_vertical",
+    "sketch.constraint.coincident",
+    "sketch.constraint.tangent",
+    "sketch.constraint.equal",
+    "sketch.constraint.parallel",
+    "sketch.constraint.perpendicular",
+    "sketch.constraint.midpoint",
+    "sketch.constraint.concentric",
+    "sketch.constraint.collinear",
+];
+
+/// The [`RELATIONS`] the session's selection takes whole and at once, as the A-menu's Sketch
+/// selection context offers them (`vr_arc_contexts::fits`: the command's own selection rule,
+/// `CommandSpec::for_selection`), so whatever the commands take (the sketch's curves and points,
+/// model geometry they accept) comes in as they take it. Nothing outside a sketch that the trigger
+/// draws in ([`can_draw`]), nor for a selection holding nothing of the sketch, nor a body's edge
+/// or corner (only bodies, faces, features, planes or axes).
+pub fn relations(app: &SolveApp) -> Vec<&'static str> {
+    let related =
+        app.session.selection.iter().any(|s| {
+            matches!(s, Sel::SketchCurve { .. } | Sel::SketchPoint { .. } | Sel::SketchMidpoint { .. } | Sel::Edge { .. } | Sel::Vertex { .. })
+        });
+    if !can_draw(app) || !related {
+        return Vec::new();
+    }
+    RELATIONS.into_iter().filter(|id| crate::vr_arc_contexts::fits(app, id)).collect()
+}
+
+/// The selection cleared, as the window's Esc clears it (`select.clear`).
+pub fn clear_selection(app: &mut SolveApp) {
+    let _ = app.session.execute("select.clear", &serde_json::json!({}));
+}
+
+/// Apply the relation `id` to the selection as it is, as its button does at once (its command
+/// with the parameters the selection gives, one undo step), keeping the selection so another can
+/// follow; one the sketch already determines is refused ([`REFUSES_REDUNDANT`]). Why not, where it
+/// was not applied: the selection does not fit it, or the command (the solver) refused it.
+pub fn relate(app: &mut SolveApp, id: &str) -> Result<(), String> {
+    let Some(mut params) = solidcraft_engine::find_command(id).and_then(|c| c.for_selection(&app.session)) else {
+        return Err(solidcraft_ui_text::format("vr.relation_unfit", &[("relation", &name(app, id))]));
+    };
+    if REFUSES_REDUNDANT.contains(&id)
+        && params.get("curves").is_none()
+        && let Some(fields) = params.as_object_mut()
+    {
+        fields.insert("if_redundant".into(), serde_json::json!("refuse"));
+    }
+    app.run(id, params).map(|_| ())
+}
+
+/// Whether the tool `cmd` draws by the trigger's gestures: the Line tool, and every sketch tool
+/// that places two or three points on the sketch's plane (its first two by a drag). Not the 3D
+/// sketch's tools, nor the tools that take their own clicks (splines, text) or pick entities.
+pub fn draws(cmd: &str) -> bool {
+    if cmd.ends_with("3d") {
+        return false;
+    }
+    cmd == LINE || Tool::for_command(cmd).is_some_and(|t| matches!(t.kind, Kind::Draw(n) if n >= 2))
+}
+
+/// Whether the right trigger draws now: a sketch on a plane is open in the view (not a 3D one),
+/// no dialog is, no dimension's value is being typed, and no tool runs or a drawing tool does
+/// ([`draws`]). A tool that picks (a constraint, Trim, Dimension) keeps the trigger's click.
+pub fn can_draw(app: &SolveApp) -> bool {
+    crate::sketch_view::active_sketch(app).is_some()
+        && !crate::sketch3d::active(app)
+        && app.dialog.is_none()
+        && !crate::dim_view::editing()
+        && app.tool.as_ref().is_none_or(|t| draws(t.cmd))
+}
+
+/// The drawing tool running ([`draws`]), if one is.
+pub fn running(app: &SolveApp) -> Option<&'static str> {
+    app.tool.as_ref().map(|t| t.cmd).filter(|cmd| draws(cmd))
+}
+
+/// The points the running tool has placed (the sketch's plane, millimetres).
+pub fn points(app: &SolveApp) -> Vec<[f64; 2]> {
+    app.tool.as_ref().map(|t| t.pts.iter().map(|p| [p.0.x, p.0.y]).collect()).unwrap_or_default()
+}
+
+/// Where the running tool would put its next point (the sketch's plane), and whether that is
+/// snapped to something of the sketch (a point, a curve, a midpoint).
+pub fn hover(app: &SolveApp) -> Option<([f64; 2], bool)> {
+    let (p, snap) = app.tool.as_ref()?.hover.as_ref()?;
+    Some(([p.x, p.y], snap.is_some()))
+}
+
+/// The running tool's next point at `at` (the sketch's plane), moved there by the hand's fine
+/// control or its snapping: no longer on what it snapped to.
+pub fn set_hover(app: &mut SolveApp, at: [f64; 2]) {
+    if let Some(t) = app.tool.as_mut().filter(|_| at.iter().all(|v| v.is_finite())) {
+        t.hover = Some((Vec2::new(at[0], at[1]), None));
+    }
+}
+
+/// Where the ray from `origin` along `direction` (the design's units) meets the open sketch's
+/// plane, in the design, ahead of it.
+pub fn on_plane(app: &SolveApp, origin: [f64; 3], direction: [f64; 3]) -> Option<[f64; 3]> {
+    let o = solidcore_record::Vec3::new(origin[0], origin[1], origin[2]);
+    let d = solidcore_record::Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
+    let state = crate::open_meshing::session_world(&app.session);
+    let plane = state.sketch(crate::sketch_view::active_sketch(app)?)?.plane;
+    let p = plane.intersect_ray(o, d).filter(|p| p.is_finite() && (*p - o).dot(d) > 0.0)?;
+    Some([p.x, p.y, p.z])
+}
+
+/// The same point in the sketch's own plane (millimetres, its x and y).
+pub fn on_sketch(app: &SolveApp, origin: [f64; 3], direction: [f64; 3]) -> Option<[f64; 2]> {
+    let p = on_plane(app, origin, direction)?;
+    let state = crate::open_meshing::session_world(&app.session);
+    let plane = state.sketch(crate::sketch_view::active_sketch(app)?)?.plane;
+    let local = plane.to_local(solidcore_record::Vec3::new(p[0], p[1], p[2]));
+    Some([local.x, local.y])
+}
+
+/// With nothing open, the flat face or the plane (an origin or a construction one, where shown)
+/// the design's pointer is on (`vr_point::over`), as New Sketch takes it, and where the ray is on
+/// it (the design's units). Flat by the face's exact surface (`dialogs::planar_face`).
+pub fn face_at(app: &SolveApp) -> Option<(Sel, [f64; 3])> {
+    if crate::vr_point::wanted(app) {
+        return None;
+    }
+    let (sel, point) = match crate::vr_point::over(app)? {
+        Hit::Face { body, index, point } if crate::dialogs::planar_face(&app.session, body, *index).is_some() => {
+            (Sel::Face { body: body.clone(), index: *index, point: *point }, *point)
+        }
+        Hit::Plane { name, point } => (Sel::Plane { name: name.clone() }, *point),
+        _ => return None,
+    };
+    point.is_finite().then_some((sel, [point.x, point.y, point.z]))
+}
+
+/// With nothing open, the closed shape of a shown sketch the design's pointer is on
+/// (`vr_point::over`), as a pick takes it: what the trigger held there and the hand moved across
+/// the sketch's plane pulls out into an Extrude.
+pub fn profile_over(app: &SolveApp) -> Option<Sel> {
+    if crate::vr_point::wanted(app) {
+        return None;
+    }
+    match crate::vr_point::over(app)? {
+        Hit::Profile { sketch, index } => Some(Sel::Profile { sketch: *sketch, index: *index }),
+        _ => None,
+    }
+}
+
+/// Where the ray from `origin` along `direction` (the design's units) meets the plane of sketch
+/// `sketch`, ahead of it, and that plane's normal (length 1). `None` for a sketch that is not
+/// there or a ray that misses its plane.
+pub fn on_sketch_plane(app: &SolveApp, sketch: u64, origin: [f64; 3], direction: [f64; 3]) -> Option<([f64; 3], [f64; 3])> {
+    let o = solidcore_record::Vec3::new(origin[0], origin[1], origin[2]);
+    let d = solidcore_record::Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
+    let state = crate::open_meshing::session_world(&app.session);
+    let plane = state.sketch(sketch)?.plane;
+    let p = plane.intersect_ray(o, d).filter(|p| p.is_finite() && (*p - o).dot(d) > 0.0)?;
+    let n = plane.normal().normalized()?;
+    Some(([p.x, p.y, p.z], [n.x, n.y, n.z]))
+}
+
+/// The open sketch's plane's normal (the design's units, length 1).
+pub fn normal(app: &SolveApp) -> Option<[f64; 3]> {
+    let state = crate::open_meshing::session_world(&app.session);
+    let n = state.sketch(crate::sketch_view::active_sketch(app)?)?.plane.normal().normalized()?;
+    Some([n.x, n.y, n.z])
+}
+
+/// What a pull on the profile `under` takes into Extrude: every profile of its sketch that is
+/// selected, when it is among them; else it alone.
+pub fn with_selected(app: &SolveApp, under: &Sel) -> Vec<Sel> {
+    let Sel::Profile { sketch: sid, .. } = under else { return vec![under.clone()] };
+    let selected: Vec<Sel> = app.session.selection.iter().filter(|s| matches!(s, Sel::Profile { sketch, .. } if sketch == sid)).cloned().collect();
+    if selected.contains(under) { selected } else { vec![under.clone()] }
+}
+
+/// A new sketch on `on` (a flat face or a plane), as New Sketch makes it on what it is given
+/// (`dialogs::start_sketch`: `sketch.create`, one undo step). Why not, where it cannot be.
+pub fn sketch_on(app: &mut SolveApp, on: &Sel) -> Result<(), String> {
+    crate::dialogs::start_sketch(app, on)
+}
+
+/// Start the drawing tool `cmd` as its button does (`SolveApp::start`). Whether it runs now.
+pub fn begin(app: &mut SolveApp, cmd: &str) -> bool {
+    app.start(cmd);
+    app.tool.as_ref().is_some_and(|t| t.cmd == cmd)
+}
+
+/// The running tool's first point where the ray from `origin` along `direction` (the design's
+/// units) is, as a click of the window's there puts it (`vr_point::click`). Whether the tool has
+/// a point now.
+pub fn press(app: &mut SolveApp, picker: &mut crate::vr_point::RayPicker, origin: [f64; 3], direction: [f64; 3]) -> bool {
+    crate::vr_point::click(app, picker, origin, direction);
+    app.tool.as_ref().is_some_and(|t| !t.pts.is_empty())
+}
+
+/// What putting a point down did ([`place`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    /// Where it went (the sketch's plane).
+    pub at: [f64; 2],
+    /// It went onto something of the sketch it snapped to (a point, a curve).
+    pub snapped: bool,
+    /// The tool's points before it and after (a shape made leaves none; a line's chain one, its
+    /// new end).
+    pub before: usize,
+    pub after: usize,
+}
+
+impl Placed {
+    /// Whether the shape it was a point of is made: its tool has no points left (a line's
+    /// segment is made with each point after the first, its chain going on from its end).
+    pub fn made(&self) -> bool {
+        self.after == 0 && self.before > 0
+    }
+}
+
+/// Put the running tool's next point down where it is ([`hover`], as moved by [`set_hover`]), as
+/// a click there puts it: typed values and a line's horizontal or vertical snap as the window's
+/// (`sketch_dims::placed`), then `tools::place`, which runs the shape's command once it has its
+/// points. `None` with no drawing tool or no next point, and for a point on the last one, which
+/// gives no extent (a click there places nothing either).
+pub fn place(app: &mut SolveApp) -> Option<Placed> {
+    let tool = app.tool.as_ref().filter(|t| draws(t.cmd))?;
+    let hover = tool.hover.clone()?;
+    let p = crate::sketch_dims::placed(app, tool, &hover);
+    if tool.pts.last().is_some_and(|last| last.0 == p.0) {
+        return None;
+    }
+    let before = tool.pts.len();
+    let (at, snapped) = ([p.0.x, p.0.y], p.1.is_some());
+    crate::tools::place(app, p);
+    let after = app.tool.as_ref().map_or(0, |t| t.pts.len());
+    Some(Placed { at, snapped, before, after })
+}
+
+/// A line dragged out is that one line: no chain goes on from its end (as the window's press and
+/// drag, #7247).
+pub fn single(app: &mut SolveApp) {
+    if let Some(t) = app.tool.as_mut().filter(|t| t.cmd == LINE) {
+        t.pts.clear();
+        crate::sketch_dims::reset(t);
+    }
+}
+
+/// The running drawing tool changed to `cmd` (started as its button starts it), the shape under
+/// way keeping its first point and where the next one is. Whether it changed; refused, the tool
+/// that ran goes on as it was.
+pub fn switch(app: &mut SolveApp, cmd: &str) -> bool {
+    if !draws(cmd) || app.tool.as_ref().is_some_and(|t| t.cmd == cmd) {
+        return false;
+    }
+    let Some(old) = app.tool.take() else { return false };
+    let first = old.pts.first().cloned();
+    let lined = old.lined.first().cloned();
+    let hover = old.hover.clone();
+    app.start(cmd);
+    match app.tool.as_mut() {
+        Some(t) if t.cmd == cmd => {
+            t.pts = first.into_iter().collect();
+            t.lined = lined.into_iter().collect();
+            t.hover = hover;
+            true
+        }
+        _ => {
+            if app.tool.is_none() {
+                app.tool = Some(old);
+            }
+            false
+        }
+    }
+}
+
+/// The shape under way ended as Esc ends it (`tools::finish`): a line's chain ends where it is,
+/// the points of another shape are dropped; with `close`, the tool stops too.
+pub fn end(app: &mut SolveApp, close: bool) {
+    if app.tool.as_ref().is_some_and(|t| !t.pts.is_empty()) {
+        crate::tools::finish(app);
+    }
+    if close {
+        stop(app);
+    }
+}
+
+/// The drawing tool, its shape made, stops (`tools::finish` with no points left), the sketch
+/// staying open.
+pub fn stop(app: &mut SolveApp) {
+    if app.tool.as_ref().is_some_and(|t| draws(t.cmd) && t.pts.is_empty()) {
+        crate::tools::finish(app);
+    }
+}
+
+/// How many millimetres the design's length unit is (1 for millimetres, 25.4 for inches).
+pub fn unit_mm(app: &SolveApp) -> f64 {
+    solidcraft_engine::doc::expr::unit_info(crate::length_input::unit(&app.session.doc)).map_or(1.0, |(_, mm)| mm)
+}
+
+/// A snapping step of `step` of the design's length unit, as the number over the stick writes it
+/// ("0.01 mm", "10 mm"): as many decimals as the step has, then the unit.
+pub fn step_text(app: &SolveApp, step: f64) -> String {
+    let decimals = if step.is_finite() && step > 0.0 { (-step.log10()).ceil().clamp(0.0, 9.0) as usize } else { 0 };
+    format!("{step:.decimals$} {}", crate::length_input::unit(&app.session.doc))
+}
+
+/// The tool `cmd`'s name, as its ribbon button says it (the [`CONSTRUCTION_LINE`]'s, the
+/// Construction Line's).
+pub fn name(app: &SolveApp, cmd: &str) -> String {
+    if cmd == CONSTRUCTION_LINE {
+        return solidcraft_ui_text::tr("cmd.sketch.construction_line").to_string();
+    }
+    solidcraft_engine::find_command(cmd).map(|c| app.tr_label(crate::workspace::ribbon_button_label(c)).to_string()).unwrap_or_default()
+}
+
+/// Where the running drawing tool's next point goes as the preview shows it
+/// (`sketch_dims::shown`: a line's end held horizontal or vertical as a click would put it), for
+/// the readout's sizes (the sketch's plane).
+pub fn shown(app: &SolveApp) -> Option<[f64; 2]> {
+    let tool = app.tool.as_ref().filter(|t| draws(t.cmd))?;
+    let at = crate::sketch_dims::shown(app, tool, tool.hover.as_ref()?);
+    at.is_finite().then_some([at.x, at.y])
+}
+
+/// Where the point `p` of the open sketch's plane (millimetres) is in the design, as the running
+/// tool's preview draws it (`vr_point::preview`): for the shape's sizes standing at the shape in
+/// the headset (`labels`). `None` with no sketch open, or a point that is not one.
+pub fn plane_point(app: &SolveApp, p: [f64; 2]) -> Option<[f64; 3]> {
+    let sketch = crate::sketch_view::active_sketch(app)?;
+    let state = crate::open_meshing::session_world(&app.session);
+    let at = state.sketch(sketch)?.plane.to_world(Vec2::new(p[0], p[1]));
+    at.is_finite().then_some([at.x, at.y, at.z])
+}
+
+/// What the drawn point snaps onto with the headset's reach ([`snap`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnapKind {
+    /// An end of a line or an arc of the sketch (its outline projected from a face too).
+    End,
+    /// A point of the sketch that is no curve's end or centre.
+    Point,
+    /// The centre of a circle or an arc of the sketch.
+    Centre,
+    /// The sketch's origin.
+    Origin,
+    /// The middle of a line of the sketch.
+    Midpoint,
+    /// A point on a curve of the sketch.
+    Curve,
+    /// A corner of a model face lying in the sketch's plane.
+    Corner,
+    /// The middle of a straight edge of such a face.
+    EdgeMiddle,
+    /// The centre of a round edge of such a face.
+    EdgeCentre,
+    /// A point on an edge of such a face.
+    Edge,
+}
+
+impl SnapKind {
+    /// Its name, as `vr.state` reports it.
+    pub fn name(self) -> &'static str {
+        match self {
+            SnapKind::End => "end",
+            SnapKind::Point => "point",
+            SnapKind::Centre => "centre",
+            SnapKind::Origin => "origin",
+            SnapKind::Midpoint => "midpoint",
+            SnapKind::Curve => "curve",
+            SnapKind::Corner => "corner",
+            SnapKind::EdgeMiddle => "edge_middle",
+            SnapKind::EdgeCentre => "edge_centre",
+            SnapKind::Edge => "edge",
+        }
+    }
+
+    /// What the readout calls it (a catalogue entry).
+    pub fn words(self) -> &'static str {
+        match self {
+            SnapKind::End => "vr.snap_end",
+            SnapKind::Point => "vr.snap_point",
+            SnapKind::Centre => "vr.snap_centre",
+            SnapKind::Origin => "vr.snap_origin",
+            SnapKind::Midpoint => "vr.snap_midpoint",
+            SnapKind::Curve => "vr.snap_curve",
+            SnapKind::Corner => "vr.snap_corner",
+            SnapKind::EdgeMiddle => "vr.snap_edge_middle",
+            SnapKind::EdgeCentre => "vr.snap_edge_centre",
+            SnapKind::Edge => "vr.snap_edge",
+        }
+    }
+
+    /// Whether it is a point (else a place on a curve or an edge): points come first.
+    pub fn is_point(self) -> bool {
+        !matches!(self, SnapKind::Curve | SnapKind::Edge)
+    }
+}
+
+/// Where the drawn point snaps: what onto, where in the sketch's plane and in the design, and
+/// the point argument the drawing command takes for it (a sketch point's id, `mid:<line>`,
+/// `on:<curve>:x,y`, `vertex:x,y,z` for a model corner, which the command projects), or none for
+/// a free point there (a model edge's middle, a round edge's centre, a point on a model edge).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snap {
+    pub kind: SnapKind,
+    pub at: [f64; 2],
+    pub world: [f64; 3],
+    pub id: Option<String>,
+}
+
+/// How far off the ray (degrees, seen from where it starts) the drawn point snaps onto a point,
+/// and onto a curve or an edge ([`snap`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reach {
+    pub points: f64,
+    pub curves: f64,
+    /// How many times its reach what the point was snapped to holds it.
+    pub hold: f64,
+}
+
+/// The model's points and edges the drawn point snaps to in the open sketch: of each shown body's
+/// flat faces lying in the sketch's plane (by their exact planes, `dialogs::planar_face`), the
+/// corners, the middles of straight edges and the centres of round edges, read from the faces'
+/// exact records (`snap::snap_points`; not a face's area centre, which comes from its mesh),
+/// and those faces' edges, measured on their exact curves when snapped to. Worked out once for a
+/// state of the design and the sketch ([`ModelSnaps::refresh`]).
+#[derive(Clone, Debug, Default)]
+pub struct ModelSnaps {
+    key: Option<(u64, u64, u64)>,
+    points: Vec<Snap>,
+    /// Each body's edges of those faces (by its name).
+    edges: Vec<(String, Vec<usize>)>,
+    /// The snapping does not measure onto those edges ([`ModelSnaps::measure_edges`]).
+    edges_off: bool,
+    /// What [`snap_except`] keeps between calls, so a ray that has not moved in a sketch that has
+    /// not changed costs nothing ([`SnapCache`]).
+    cache: std::cell::RefCell<SnapCache>,
+}
+
+/// What [`snap_except`] keeps between calls: the open sketch's own snap points (its points, its
+/// origin, its lines' middles) for the design and the sketch they were made for; the last
+/// question and its answer; and, for the model faces' edges, where the ray last met the plane and
+/// how far the nearest of those edges was then, which rules out measuring them again until the ray
+/// could have come within reach of one.
+#[derive(Clone, Debug, Default)]
+struct SnapCache {
+    points_for: Option<(u64, u64, u64)>,
+    points: Vec<Snap>,
+    last: Option<(SnapQuestion, Option<Snap>)>,
+    edges_clear: Option<((u64, u64, u64), [f64; 3], f64)>,
+    /// How many questions were measured, and how many measured the faces' edges.
+    measured: usize,
+    edges_measured: usize,
+}
+
+/// A question [`snap_except`] was asked: in which design (uid and revision) and sketch, from where
+/// along which way, with which reach, what was held, and what the caller passes over (named).
+#[derive(Clone, Debug, PartialEq)]
+struct SnapQuestion {
+    design: (u64, u64, u64),
+    origin: [f64; 3],
+    direction: [f64; 3],
+    reach: Reach,
+    held: Option<Snap>,
+    except: String,
+    edges_off: bool,
+}
+
+/// The most faces and edges a sketch's model snaps take, and the most points.
+const MAX_MODEL_FACES: usize = 512;
+const MAX_MODEL_EDGES: usize = 1024;
+const MAX_SNAP_POINTS: usize = 20_000;
+
+impl ModelSnaps {
+    /// Up to date for the open sketch as the design is now: worked out again only when the
+    /// design, its state or the sketch changed.
+    pub fn refresh(&mut self, app: &SolveApp) {
+        let Some(sid) = crate::sketch_view::active_sketch(app) else {
+            *self = ModelSnaps::default();
+            return;
+        };
+        let key = (app.session.uid, app.session.revision, sid);
+        if self.key == Some(key) {
+            return;
+        }
+        *self = ModelSnaps { key: Some(key), edges_off: self.edges_off, ..ModelSnaps::default() };
+        // The model points and edges may be others now: what the snapping kept goes.
+        self.cache.get_mut().last = None;
+        self.cache.get_mut().edges_clear = None;
+        let state = crate::open_meshing::session_world(&app.session);
+        let Some(plane) = state.sketch(sid).map(|ss| ss.plane) else { return };
+        let normal = plane.normal();
+        let (world, shown) = crate::vr_grab::touchable(app);
+        let mut faces = 0;
+        for body in shown.iter().filter_map(|i| world.bodies.get(*i)) {
+            if body.body.is_mesh() {
+                continue;
+            }
+            let record = body.body.record();
+            let tol = (body.body.size() * 1e-7).max(1e-9) * 100.0;
+            let mut edges = Vec::new();
+            for (index, face) in record.faces.iter().enumerate() {
+                if faces >= MAX_MODEL_FACES {
+                    break;
+                }
+                let Some((origin, n)) = crate::dialogs::planar_face(&app.session, &body.name, index) else { continue };
+                let Some(n) = n.normalized() else { continue };
+                let coplanar = n.dot(normal).abs() >= 1.0 - 1e-9 && (origin - plane.origin).dot(normal).abs() <= tol;
+                if !coplanar {
+                    continue;
+                }
+                faces += 1;
+                let sel = Sel::Face { body: body.name.clone(), index, point: origin };
+                for (p, _) in solidcraft_engine::snap::snap_points_from(&app.session, &sel) {
+                    use solidcraft_engine::snap::SnapKind as Model;
+                    let (kind, id) = match p.kind {
+                        Model::End | Model::Vertex => (SnapKind::Corner, Some(format!("vertex:{},{},{}", p.at.x, p.at.y, p.at.z))),
+                        Model::Middle => (SnapKind::EdgeMiddle, None),
+                        Model::Centre => (SnapKind::EdgeCentre, None),
+                        // A face's area centre is worked out on its mesh: no snap.
+                        Model::FaceCentre => continue,
+                    };
+                    let local = plane.to_local(p.at);
+                    if self.points.len() < MAX_SNAP_POINTS && local.is_finite() {
+                        self.points.push(Snap { kind, at: [local.x, local.y], world: [p.at.x, p.at.y, p.at.z], id });
+                    }
+                }
+                for l in &face.loops {
+                    if let solidcore_record::brep::Loop::Edges { edges: loop_edges } = l {
+                        edges.extend(loop_edges.iter().map(|oe| oe.edge as usize).take(MAX_MODEL_EDGES.saturating_sub(edges.len())));
+                    }
+                }
+            }
+            edges.sort_unstable();
+            edges.dedup();
+            if !edges.is_empty() {
+                self.edges.push((body.name.clone(), edges));
+            }
+        }
+    }
+
+    /// Whether the snapping measures onto the faces' edges, its last and exact stage ([`snap`]):
+    /// on by default; off, only the points worked out with [`ModelSnaps::refresh`] are offered (a
+    /// switch for measuring what that stage costs).
+    pub fn measure_edges(&mut self, on: bool) {
+        self.edges_off = !on;
+    }
+
+    /// How many questions the snapping measured with it, and how many of those measured the
+    /// faces' edges (the rest were answered from what it kept).
+    pub fn measured(&self) -> (usize, usize) {
+        self.cache.try_borrow().map_or((0, 0), |c| (c.measured, c.edges_measured))
+    }
+
+    /// How many points and edges it offers, for `vr.state`.
+    pub fn counts(&self) -> (usize, usize) {
+        (self.points.len(), self.edges.iter().map(|(_, e)| e.len()).sum())
+    }
+}
+
+/// How far off the ray from `o` along the unit `d` the design point `p` is (degrees); `None`
+/// behind its start.
+fn off_ray(o: solidcore_record::Vec3, d: solidcore_record::Vec3, p: solidcore_record::Vec3) -> Option<f64> {
+    let v = p - o;
+    let along = v.dot(d);
+    let across = (v - d * along).len();
+    let angle = across.atan2(along).to_degrees();
+    (along > 0.0 && angle.is_finite()).then_some(angle)
+}
+
+/// What the drawn point snaps onto with the ray from `origin` along `direction` (the design's
+/// units) in the open sketch: the nearest point by its angle off the ray within `reach.points`
+/// (the sketch's points, its curves' ends and its circles' and arcs' centres, its origin, its
+/// lines' middles, then `model`'s points), else the nearest place on a curve within
+/// `reach.curves` (the sketch's curves, then `model`'s edges, on their exact curves); what it was
+/// on (`held`) holds it to `reach.hold` times its reach, unless something else is within plain
+/// reach. All on the exact sketch and model, never a mesh. `None`: nothing near, the tool's own
+/// point (its inference) stands.
+pub fn snap(app: &SolveApp, model: &ModelSnaps, origin: [f64; 3], direction: [f64; 3], reach: Reach, held: Option<&Snap>) -> Option<Snap> {
+    snap_except(app, model, origin, direction, reach, held, &|_| false, "")
+}
+
+/// [`snap`], passing over every target `except` says (a dragged sketch point's own geometry and
+/// what moves with it, `vr_sketch_edit`'s drag snapping), which `except_key` names: asked again
+/// with the same ray, reach, hold and `except_key` in the same design and sketch, the last answer
+/// is given without measuring anything ([`ModelSnaps`] keeps it). The sketch's own snap points are
+/// made once for each state of the design, the model's taken where they are; the model faces'
+/// edges are measured only once the ray could have come within reach of one since they were last
+/// measured (how far the nearest was then rules them out until it moves that far).
+#[allow(clippy::too_many_arguments)]
+pub fn snap_except(
+    app: &SolveApp,
+    model: &ModelSnaps,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    reach: Reach,
+    held: Option<&Snap>,
+    except: &dyn Fn(&Snap) -> bool,
+    except_key: &str,
+) -> Option<Snap> {
+    let o = solidcore_record::Vec3::new(origin[0], origin[1], origin[2]);
+    let d = solidcore_record::Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
+    if !o.is_finite() {
+        return None;
+    }
+    let state = crate::open_meshing::session_world(&app.session);
+    let sid = crate::sketch_view::active_sketch(app)?;
+    let ss = state.sketch(sid)?;
+    let (sk, plane) = (&ss.sketch, ss.plane);
+    let design = (app.session.uid, app.session.revision, sid);
+    let Ok(mut cache) = model.cache.try_borrow_mut() else { return None };
+    let question = SnapQuestion { design, origin, direction, reach, held: held.cloned(), except: except_key.to_string(), edges_off: model.edges_off };
+    if let Some((asked, found)) = &cache.last
+        && *asked == question
+    {
+        return found.clone();
+    }
+    if cache.points_for != Some(design) {
+        cache.points = sketch_snap_points(sk, &plane);
+        cache.points_for = Some(design);
+        cache.edges_clear = None;
+    }
+    cache.measured += 1;
+    let found = snap_measured(&state, sk, &plane, model, &mut cache, (o, d), reach, held, except, design);
+    cache.last = Some((question, found.clone()));
+    found
+}
+
+/// The open sketch's own snap points: its points by what they are (a curve's end, a circle's or an
+/// arc's centre, its origin, any other point), its origin where it has no point there, and its
+/// lines' middles, in that order.
+fn sketch_snap_points(sk: &solidcraft_engine::sketch::Sketch, plane: &solidcore_record::Plane) -> Vec<Snap> {
+    use solidcraft_engine::sketch::CurveKind;
+    let make = |kind: SnapKind, p: Vec2, id: Option<String>| {
+        let w = plane.to_world(p);
+        Snap { kind, at: [p.x, p.y], world: [w.x, w.y, w.z], id }
+    };
+    let mut kinds: Vec<Option<SnapKind>> = vec![None; sk.points.len()];
+    for curve in &sk.curves {
+        if let Some((a, b)) = curve.kind.ends() {
+            for i in [a, b] {
+                if let Some(k) = kinds.get_mut(i) {
+                    k.get_or_insert(SnapKind::End);
+                }
+            }
+        }
+        if let CurveKind::Circle { c, .. } | CurveKind::Arc { c, .. } = curve.kind
+            && let Some(k) = kinds.get_mut(c)
+        {
+            *k = Some(SnapKind::Centre);
+        }
+    }
+    let visible = solidcraft_engine::view::SketchPointVisibility::new(sk);
+    let mut points: Vec<Snap> = Vec::new();
+    let mut origin_point = false;
+    for (i, p) in sk.points.iter().enumerate().take(MAX_SNAP_POINTS) {
+        if !visible.takes(p) || !p.pos.is_finite() {
+            continue;
+        }
+        let kind = if p.id == "origin" { SnapKind::Origin } else { kinds.get(i).copied().flatten().unwrap_or(SnapKind::Point) };
+        origin_point |= kind == SnapKind::Origin || p.pos.len() <= 1e-12;
+        points.push(make(kind, p.pos, Some(p.id.clone())));
+    }
+    if !origin_point {
+        points.push(make(SnapKind::Origin, Vec2::ZERO, None));
+    }
+    for i in 0..sk.curves.len().min(MAX_SNAP_POINTS) {
+        if solidcraft_engine::view::sketch_curve_visible(sk, i)
+            && let (Some(curve), Some(mid)) = (sk.curves.get(i), crate::selection::line_midpoint(sk, i))
+        {
+            points.push(make(SnapKind::Midpoint, mid, Some(format!("mid:{}", curve.id))));
+        }
+    }
+    points
+}
+
+/// The same target: a point where it was; a place on the same curve (it slides along it), or on a
+/// model edge.
+fn same_target(a: &Snap, b: &Snap) -> bool {
+    fn curve_of(s: &Snap) -> Option<&str> {
+        s.id.as_deref().and_then(|id| id.rsplit_once(':')).map(|(curve, _)| curve)
+    }
+    a.kind == b.kind
+        && match a.kind {
+            SnapKind::Curve => curve_of(a) == curve_of(b),
+            SnapKind::Edge => true,
+            _ => (0..3).all(|k| (a.world[k] - b.world[k]).abs() <= 1e-9 * (1.0 + a.world[k].abs())),
+        }
+}
+
+/// Of `candidates` (less those `except` passes over), the nearest by its `angle` off the ray
+/// within `limit`, or else the one `held` is, kept to `hold` times `limit`.
+fn nearest_snap<'a>(
+    candidates: impl Iterator<Item = &'a Snap>,
+    limit: f64,
+    hold: f64,
+    held: Option<&Snap>,
+    except: &dyn Fn(&Snap) -> bool,
+    angle: &dyn Fn(&Snap) -> Option<f64>,
+) -> Option<&'a Snap> {
+    let mut best: Option<(f64, &Snap)> = None;
+    let mut kept: Option<&Snap> = None;
+    for c in candidates.filter(|c| !except(c)) {
+        let Some(a) = angle(c) else { continue };
+        if held.is_some_and(|h| same_target(h, c)) && a <= limit * hold {
+            kept = Some(c);
+        }
+        if a <= limit && best.is_none_or(|(b, _)| a < b) {
+            best = Some((a, c));
+        }
+    }
+    best.map(|(_, c)| c).or(kept)
+}
+
+/// [`snap_except`]'s measuring, for the ray from `o` along the unit `d`, with the sketch's own
+/// snap points in `cache`, and where the faces' edges were last measured.
+#[allow(clippy::too_many_arguments)]
+fn snap_measured(
+    state: &solidcraft_engine::doc::ModelState,
+    sk: &solidcraft_engine::sketch::Sketch,
+    plane: &solidcore_record::Plane,
+    model: &ModelSnaps,
+    cache: &mut SnapCache,
+    (o, d): (solidcore_record::Vec3, solidcore_record::Vec3),
+    reach: Reach,
+    held: Option<&Snap>,
+    except: &dyn Fn(&Snap) -> bool,
+    design: (u64, u64, u64),
+) -> Option<Snap> {
+    let angle = |s: &Snap| off_ray(o, d, solidcore_record::Vec3::new(s.world[0], s.world[1], s.world[2]));
+    // The sketch's points, its origin and its lines' middles, then the model's points.
+    if let Some(found) = nearest_snap(cache.points.iter().chain(model.points.iter()), reach.points, reach.hold, held, except, &angle) {
+        return Some(found.clone());
+    }
+    // On a curve: where the ray meets the plane, onto the nearest place of each curve there; only
+    // the one taken is named with where it is on its curve.
+    let at = plane.intersect_ray(o, d).filter(|p| p.is_finite() && (*p - o).dot(d) > 0.0)?;
+    let lp = plane.to_local(at);
+    let mut curves: Vec<(usize, Snap)> = Vec::new();
+    for (i, curve) in sk.curves.iter().enumerate().take(MAX_SNAP_POINTS) {
+        if !solidcraft_engine::view::sketch_curve_visible(sk, i) {
+            continue;
+        }
+        let Some(shape) = sk.shape(i) else { continue };
+        let q = shape.project(lp);
+        if q.is_finite() {
+            let w = plane.to_world(q);
+            // Named by its curve alone while it is weighed (`on:<curve>:`): what `except` and
+            // the hold read of it.
+            curves.push((i, Snap { kind: SnapKind::Curve, at: [q.x, q.y], world: [w.x, w.y, w.z], id: Some(format!("on:{}:", curve.id)) }));
+        }
+    }
+    let on_curve = nearest_snap(curves.iter().map(|(_, s)| s), reach.curves, reach.hold, held, except, &angle);
+    if let Some(found) = on_curve {
+        let mut found = found.clone();
+        if let Some(id) = found.id.as_mut() {
+            id.push_str(&format!("{},{}", found.at[0], found.at[1]));
+        }
+        return Some(found);
+    }
+    if model.edges_off {
+        return None;
+    }
+    // The faces' edges: not measured while the nearest was, when last measured, farther from
+    // where the ray meets the plane than the ray has moved since by more than any edge point at
+    // that distance can be off the ray within the reach (on the exact edges, a bound only).
+    let at = plane.to_world(lp);
+    let p = [at.x, at.y, at.z];
+    let widest = reach.curves * reach.hold.max(1.0);
+    if let Some((for_design, then, nearest)) = cache.edges_clear
+        && for_design == design
+    {
+        let moved = (0..3).map(|k| (p[k] - then[k]).powi(2)).sum::<f64>().sqrt();
+        if least_off_ray(o, d, at, plane.normal(), nearest - moved).is_some_and(|least| least > widest) {
+            return None;
+        }
+    }
+    cache.edges_measured += 1;
+    let mut edges = Vec::new();
+    let mut nearest: Option<f64> = None;
+    for (name, list) in &model.edges {
+        let Some(body) = state.body(name) else { continue };
+        let Ok(Some(c)) = solidcraft_engine::kernel::point_closest(at, &body.body, solidcraft_engine::kernel::Members::Edges(list)) else { continue };
+        let local = plane.to_local(c.to);
+        if c.exact && local.is_finite() && c.distance.is_finite() {
+            nearest = Some(nearest.map_or(c.distance, |n: f64| n.min(c.distance)));
+            let w = plane.to_world(local);
+            edges.push(Snap { kind: SnapKind::Edge, at: [local.x, local.y], world: [w.x, w.y, w.z], id: None });
+        }
+    }
+    cache.edges_clear = nearest.map(|n| (design, p, n));
+    nearest_snap(edges.iter(), reach.curves, reach.hold, held, except, &angle).cloned()
+}
+
+/// The least angle (degrees) off the ray from `o` along the unit `d`, which meets a plane with the
+/// unit normal `n` at `at`, of any point of that plane `s` or more from `at`: none of them is
+/// nearer the ray than `s` times the sine of the ray's slope to the plane, nor farther along it
+/// than `s` times its cosine past `at`. `None` for an `s` that rules nothing out.
+fn least_off_ray(o: solidcore_record::Vec3, d: solidcore_record::Vec3, at: solidcore_record::Vec3, n: solidcore_record::Vec3, s: f64) -> Option<f64> {
+    let length = (at - o).len();
+    let sine = d.dot(n).abs().min(1.0);
+    let cosine = (1.0 - sine * sine).max(0.0).sqrt();
+    let angle = (s * sine).atan2(length + s * cosine).to_degrees();
+    (s > 0.0 && length.is_finite() && angle.is_finite()).then_some(angle)
+}
+
+/// The closed regions of the open sketch a press of the ray from `origin` along `direction`
+/// (the design's units) would pull out into an Extrude: the one the ray is in (the innermost, by
+/// the solved profile's own region, as a pick takes it), and with it every other profile of the
+/// sketch selected when it is selected itself; and where the ray meets the plane there. `None`
+/// outside every closed region.
+pub fn profiles_at(app: &SolveApp, origin: [f64; 3], direction: [f64; 3]) -> Option<(Vec<Sel>, [f64; 3])> {
+    let sid = crate::sketch_view::active_sketch(app)?;
+    let at = on_plane(app, origin, direction)?;
+    let state = crate::open_meshing::session_world(&app.session);
+    let ss = state.sketch(sid)?;
+    let local = ss.plane.to_local(solidcore_record::Vec3::new(at[0], at[1], at[2]));
+    let (index, _) = ss.profiles.iter().enumerate().filter(|(_, p)| p.contains(local)).min_by(|a, b| a.1.area.total_cmp(&b.1.area))?;
+    Some((with_selected(app, &Sel::Profile { sketch: sid, index }), at))
+}
+
+/// Extrude started on `profiles` of the open sketch, as its button starts it on what is selected
+/// (`SolveApp::start`): the sketch is finished first, as Extrude finishes it on the desktop (its
+/// drawing kept, not cancelled), and the dialog takes the profiles. Whether Extrude's dialog is
+/// open now, or opens once the history the sketch was edited in is back (`start_after_roll`);
+/// refused, its reason is on the status line.
+pub fn extrude(app: &mut SolveApp, profiles: &[Sel]) -> bool {
+    if profiles.is_empty() || app.run("select.set", serde_json::json!({ "items": profiles })).is_err() {
+        return false;
+    }
+    app.start("solid.extrude");
+    let open = matches!(app.dialog.as_ref().map(|d| &d.kind), Some(crate::dialogs::Kind::Extrude { .. }));
+    open || app.start_after_roll.as_ref().is_some_and(|(id, _)| id == "solid.extrude")
+}
+
+/// The running drawing tool's next point onto `snap`, with its point argument, as the tool's own
+/// snap would put it.
+pub fn set_snap(app: &mut SolveApp, snap: &Snap) {
+    if let Some(t) = app.tool.as_mut().filter(|t| draws(t.cmd) && snap.at.iter().all(|v| v.is_finite())) {
+        t.hover = Some((Vec2::new(snap.at[0], snap.at[1]), snap.id.clone()));
+    }
+}

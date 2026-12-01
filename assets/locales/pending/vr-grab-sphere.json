@@ -1,0 +1,34 @@
+{
+  "en": {
+    "vr.sphere_bigger": "Bigger",
+    "vr.sphere_smaller": "Smaller"
+  },
+  "ar": {
+    "vr.sphere_bigger": "أكبر",
+    "vr.sphere_smaller": "أصغر"
+  },
+  "de": {
+    "vr.sphere_bigger": "Größer",
+    "vr.sphere_smaller": "Kleiner"
+  },
+  "he": {
+    "vr.sphere_bigger": "גדול יותר",
+    "vr.sphere_smaller": "קטן יותר"
+  },
+  "ja": {
+    "vr.sphere_bigger": "大きく",
+    "vr.sphere_smaller": "小さく"
+  },
+  "ko": {
+    "vr.sphere_bigger": "크게",
+    "vr.sphere_smaller": "작게"
+  },
+  "vi": {
+    "vr.sphere_bigger": "Lớn hơn",
+    "vr.sphere_smaller": "Nhỏ hơn"
+  },
+  "zh": {
+    "vr.sphere_bigger": "放大",
+    "vr.sphere_smaller": "缩小"
+  }
+}

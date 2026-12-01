@@ -404,7 +404,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&DRAG_CONTRACT)
         .output(output_schema_for::<DragResult>)
         .params(
-        "entity: point or curve, from: [x,y] where it was grabbed, to: [x,y], live?: bool: points and the material point grabbed on a line move toward `to` within the design constraints. When exact placement is impossible, bounded feasible steps minimize cursor distance. Splines slide by to - from; a circle or arc grabbed on its edge takes the radius to `to`. `with?`: [point or curve ids] moves the rest of a selection with the entity as one translation (circles keep their radii). Long moves retain the solution branch; arcs cannot sweep through their starts. Returns `reached`: progress projected onto the requested move (0..1), `at`: the grabbed position for the next frame, and `retry`: budget-limited progress can continue in another frame. `live: true` shares a work budget across held-solve decomposition and cursor correction; ordinary recovery and the final model evaluation retain their existing limits, not a wall-clock deadline. Later features stay stale until `sketch.drag_end`; `dof` stays from before the drag",
+        "entity: point or curve, from: [x,y] where it was grabbed, to: [x,y], live?: bool: points and the material point grabbed on a line move toward `to` within the design constraints. When exact placement is impossible, bounded feasible steps minimize cursor distance. Splines slide by to - from; a circle or arc grabbed on its edge takes the radius to `to`. `with?`: [point or curve ids] moves the rest of a selection with the entity as one translation (circles keep their radii). `turn?`: degrees: after the move, the geometry also turns counter-clockwise about the grabbed position, as far as the constraints let it (a selection dragged with `with`, or a line or spline alone; not a point alone, nor a circle or arc grabbed alone on its edge); returns `turned`: the degrees it turned. Long moves retain the solution branch; arcs cannot sweep through their starts. Returns `reached`: progress projected onto the requested move (0..1), `at`: the grabbed position for the next frame, and `retry`: budget-limited progress can continue in another frame. `live: true` shares a work budget across held-solve decomposition and cursor correction; ordinary recovery and the final model evaluation retain their existing limits, not a wall-clock deadline. Later features stay stale until `sketch.drag_end`; `dof` stays from before the drag",
     ),
     CommandSpec::new("sketch.drag_end", "End Sketch Drag", crate::checked!("sketch.drag_end", drag_end))
         .icon("sketch_move")
@@ -5120,6 +5120,14 @@ fn drag_live(s: &mut Session, p: &Value) -> Result<(Value, Option<crate::LiveEdi
     drag_frame(s, p, true)
 }
 
+/// What a drag's `turn` did: the degrees the geometry turned, and about where (none where it
+/// did not turn).
+#[derive(Clone, Copy, Debug, Default)]
+struct Turn {
+    degrees: f64,
+    about: Option<Vec2>,
+}
+
 /// `sketch.drag`; `live`: one frame of an interactive drag, returned with the sketch to show.
 fn drag_frame(s: &mut Session, p: &Value, live: bool) -> Result<(Value, Option<crate::LiveEdit>)> {
     let cmd = "sketch.drag";
@@ -5133,6 +5141,9 @@ fn drag_frame(s: &mut Session, p: &Value, live: bool) -> Result<(Value, Option<c
         // model-only until the common UI gesture host owns a sheet transaction.
         if live || p.get("live").is_some_and(|v| !v.is_null() && v != &Value::Bool(false)) {
             return Err(bad(cmd, "live sheet drag needs the Drawing pointer gesture host; use a completed non-live sketch.drag edit"));
+        }
+        if p.get("turn").is_some_and(|v| !v.is_null()) {
+            return Err(bad(cmd, "`turn` is not taken on a drawing sheet's sketch"));
         }
         let entry = sketch_store::sheet_target(s, p, cmd)?;
         let (moved, report) = edit(s, p, cmd, false, |sk, _| {
@@ -5158,12 +5169,17 @@ fn drag_frame(s: &mut Session, p: &Value, live: bool) -> Result<(Value, Option<c
         let result = json!({"sketch": report, "reached": moved.reached, "at": [at.x, at.y], "retry": moved.retry});
         return Ok((result, None));
     }
+    // Degrees to turn about the grabbed position after the move.
+    let turn = match p.get("turn") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(num(p, "turn").ok_or_else(|| bad(cmd, "`turn` must be a number of degrees"))?),
+    };
     let id = sketch_store::target(s, p, cmd)?;
     // The sketch's report as last evaluated: a live frame keeps its degrees of freedom.
     let state = s.model.result(id).map(|r| r.state.clone());
     let last = state.as_ref().and_then(|state| state.sketch(id));
     let analysis = if live { Analysis::Full } else { Analysis::Freedom };
-    let (d, rep) = edit_solved(s, id, false, analysis, |sk, doc| {
+    let ((d, turned), rep) = edit_solved(s, id, false, analysis, |sk, doc| {
         let r = p.get("entity").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`entity` must be a sketch point or curve"))?;
         let e = ent(sk, r).ok_or_else(|| bad(cmd, format!("unknown sketch entity `{r}`")))?;
         let with = match p.get("with") {
@@ -5184,23 +5200,47 @@ fn drag_frame(s: &mut Session, p: &Value, live: bool) -> Result<(Value, Option<c
         if let Some(link) = super::sketch_create::text_link(sk, r).map(str::to_owned) {
             let moving = sk.link_points(&link).into_iter().filter_map(|i| sk.point(i).map(|p| (i, p))).collect();
             super::sketch_create::move_text(sk, &link, to - from, 0.0, Vec2::ZERO, false)?;
-            return Ok((drag::Dragged { reached: 1.0, moving, ..Default::default() }, Left::Unsolved));
+            let turned = turn.map(|_| Turn::default());
+            return Ok(((drag::Dragged { reached: 1.0, moving, ..Default::default() }, turned), Left::Unsolved));
         }
         // The held solves work on the dimensions' current values (a solved step applies them).
         doc.apply_dimension_values(&doc.param_values().0, sk)?;
-        let (d, left) = drag_entity(sk, e, &with, from, to, live, last);
+        let (mut d, mut left) = drag_entity(sk, e, &with, from, to, live, last);
+        // Then the turn, about where the grab went, from a solved state (not from a step the
+        // move left placed for the edit's solve).
+        let turned = turn.map(|degrees| {
+            if matches!(left, Left::MovedFrom(_)) {
+                return Turn::default();
+            }
+            let about = d.at(sk, from, to);
+            let t = drag::turn_entity(sk, e, &with, about, degrees.to_radians(), live);
+            d.retry |= t.retry;
+            if t.part > 0.0 {
+                left = Left::Solved;
+                return Turn { degrees: degrees * t.part, about: Some(about) };
+            }
+            Turn::default()
+        });
         // A live frame's held solve is its only one; otherwise the sketch's own solve reports
         // its degrees of freedom.
-        Ok((d, if live && last.is_some() { left } else { left.solve_again() }))
+        Ok(((d, turned), if live && last.is_some() { left } else { left.solve_again() }))
     })?;
     // Lines retain the grabbed material point through rotation. Other entities report how the
-    // moving point that got furthest toward `to` moved (`Dragged::at`).
+    // moving point that got furthest toward `to` moved (`Dragged::at`); a turn is about the
+    // grabbed position, which stays where it is.
     let sk = sketch_store::read(&s.doc, id)?;
-    let at = d.at(sk, from, to);
+    let at = turned.as_ref().and_then(|t| t.about).unwrap_or_else(|| d.at(sk, from, to));
     let rep = rep.or_else(|| last.map(|ss| SolveReport { status: solidcraft_sketch::SolveStatus::Solved, failing: Vec::new(), ..ss.report.clone() }));
     let out = reply(
         cmd,
-        DragResult { sketch: rep.as_ref().map(solve_info), reached: d.reached, at: [at.x, at.y], retry: d.retry, param_warnings: Vec::new() },
+        DragResult {
+            sketch: rep.as_ref().map(solve_info),
+            reached: d.reached,
+            at: [at.x, at.y],
+            retry: d.retry,
+            turned: turned.map(|t| t.degrees),
+            param_warnings: Vec::new(),
+        },
     )?;
     Ok((out, rep.filter(|_| live).map(|report| crate::LiveEdit { sketch: id, report })))
 }

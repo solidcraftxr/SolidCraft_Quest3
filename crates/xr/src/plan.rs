@@ -56,6 +56,63 @@ pub fn eye_size(recommended: [u32; 2], largest: [u32; 2], max_side: u32) -> Opti
     Some([w, h])
 }
 
+/// The smallest and the largest share of the recommended size an eye is drawn at
+/// ([`scaled_eye_size`]).
+pub const SCALES: std::ops::RangeInclusive<f32> = 0.25..=2.0;
+
+/// The size to draw one eye at `scale` times the runtime's `recommended` size (each side), within
+/// the same limits as [`eye_size`]: the runtime's `largest` size for the view, the device's largest
+/// texture side `max_side` and [`EYE_PIXELS`]. A scale that is not a number is 1; it is kept within
+/// [`SCALES`]. `None` when the runtime recommends no size at all.
+pub fn scaled_eye_size(recommended: [u32; 2], largest: [u32; 2], max_side: u32, scale: f32) -> Option<[u32; 2]> {
+    let scale = if scale.is_finite() { scale.clamp(*SCALES.start(), *SCALES.end()) } else { 1.0 };
+    let side = |x: u32| ((f64::from(x) * f64::from(scale)).round().clamp(0.0, f64::from(u32::MAX)) as u32).max(u32::from(x > 0));
+    eye_size([side(recommended[0]), side(recommended[1])], largest, max_side)
+}
+
+/// The rate to ask the headset's display for (`XR_FB_display_refresh_rate`), when `wanted` Hz (0
+/// or less, or not a number: the headset's own) among the rates it `offered`: the offered one
+/// within half a hertz of it, else 0, which asks for the headset's own.
+pub fn refresh_request(offered: &[f32], wanted: f32) -> f32 {
+    if !(wanted.is_finite() && wanted > 0.0) {
+        return 0.0;
+    }
+    offered
+        .iter()
+        .copied()
+        .filter(|r| r.is_finite() && (r - wanted).abs() <= 0.5)
+        .fold(0.0, |best, r| if best == 0.0 || (r - wanted).abs() < (best - wanted).abs() { r } else { best })
+}
+
+/// A recentring of the room the runtime announced
+/// (`XrEventDataReferenceSpaceChangePending`): the room's space changes at a time of its own,
+/// which may be after the frame being drawn when the news comes. What is put in front of the
+/// user for it is put there once a frame is shown at or after that time, when the head is read
+/// in the room as it then is, and not before, in the room as it was.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Recentre {
+    /// When the announced change takes effect (the runtime's clock, nanoseconds).
+    at: Option<i64>,
+}
+
+impl Recentre {
+    /// The runtime says the room's space changes at `time` (its clock, nanoseconds). Of several
+    /// announced before any took effect, the last counts.
+    pub fn pending(&mut self, time: i64) {
+        self.at = Some(self.at.map_or(time, |at| at.max(time)));
+    }
+
+    /// A frame to be shown at `time` (the runtime's clock, nanoseconds): whether an announced
+    /// change has taken effect by then. Once for a change.
+    pub fn due(&mut self, time: i64) -> bool {
+        let due = self.at.is_some_and(|at| time >= at);
+        if due {
+            self.at = None;
+        }
+        due
+    }
+}
+
 /// The state a runtime reports for a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -116,6 +173,27 @@ impl Lifecycle {
 mod tests {
     use super::*;
 
+    /// A recentring announced for a later time counts on the first frame shown at or after that
+    /// time, once: frames before it still see the room as it was. Nothing announced, nothing
+    /// counts; of two announced, the later one.
+    #[test]
+    fn a_recentring_counts_from_the_frame_it_takes_effect_in() {
+        let mut r = Recentre::default();
+        assert!(!r.due(1_000), "nothing announced");
+        r.pending(5_000);
+        assert!(!r.due(4_000) && !r.due(4_999), "frames before the change: the room as it was");
+        assert!(r.due(5_000), "the frame it takes effect in");
+        assert!(!r.due(6_000), "once");
+        // Announced for a time already past: the next frame.
+        r.pending(100);
+        assert!(r.due(6_100));
+        // Two before either took effect: the later.
+        r.pending(9_000);
+        r.pending(8_000);
+        assert!(!r.due(8_500));
+        assert!(r.due(9_000) && !r.due(9_001));
+    }
+
     /// The Quest 3S on the Oculus runtime and the Steam Frame on SteamVR both offer the sRGB
     /// formats among others; BGRA is taken when both are there.
     #[test]
@@ -152,6 +230,40 @@ mod tests {
         assert_eq!(eye_size([0, 2000], [4000, 4000], 8192), None);
         assert_eq!(eye_size([2000, 0], [4000, 4000], 8192), None);
         assert_eq!(eye_size([100, 100], [4000, 4000], 0), Some([1, 1]));
+    }
+
+    /// A scaled eye is the recommended size times the scale, within the view's largest size, the
+    /// device's side and the pixel limit; a scale out of range or not a number is brought into it.
+    #[test]
+    fn a_scaled_eye_follows_the_recommended_size_within_the_limits() {
+        // Quest 3: 1680 × 1760 recommended.
+        assert_eq!(scaled_eye_size([1680, 1760], [4096, 4096], 8192, 1.0), Some([1680, 1760]));
+        assert_eq!(scaled_eye_size([1680, 1760], [4096, 4096], 8192, 0.7), Some([1176, 1232]));
+        assert_eq!(scaled_eye_size([1680, 1760], [4096, 4096], 8192, 1.3), Some([2184, 2288]));
+        assert_eq!(scaled_eye_size([1680, 1760], [2000, 2000], 8192, 1.3), Some([2000, 2000]), "the view's largest");
+        assert_eq!(scaled_eye_size([1680, 1760], [4096, 4096], 2048, 1.3), Some([2048, 2048]), "the device's side");
+        assert_eq!(scaled_eye_size([1680, 1760], [4096, 4096], 8192, f32::NAN), Some([1680, 1760]));
+        assert_eq!(scaled_eye_size([1000, 1000], [4096, 4096], 8192, 0.0), Some([250, 250]), "at least a quarter");
+        assert_eq!(scaled_eye_size([1000, 1000], [8192, 8192], 16384, 100.0), Some([2000, 2000]), "at most twice");
+        assert_eq!(scaled_eye_size([0, 1000], [4096, 4096], 8192, 1.0), None);
+        let [w, h] = scaled_eye_size([4000, 4000], [0, 0], u32::MAX, 2.0).unwrap();
+        assert!(u64::from(w) * u64::from(h) <= EYE_PIXELS, "{w} x {h}");
+    }
+
+    /// A rate is asked for only where the headset offers it (to half a hertz); anything else asks
+    /// for the headset's own.
+    #[test]
+    fn a_refresh_rate_is_asked_for_only_where_offered() {
+        let quest = [72.0, 80.0, 90.0, 120.0];
+        assert_eq!(refresh_request(&quest, 90.0), 90.0);
+        assert_eq!(refresh_request(&quest, 119.8), 120.0);
+        assert_eq!(refresh_request(&[59.94, 60.0], 60.0), 60.0, "the nearest");
+        assert_eq!(refresh_request(&quest, 100.0), 0.0, "not offered");
+        assert_eq!(refresh_request(&quest, 0.0), 0.0);
+        assert_eq!(refresh_request(&quest, -5.0), 0.0);
+        assert_eq!(refresh_request(&quest, f32::NAN), 0.0);
+        assert_eq!(refresh_request(&[], 90.0), 0.0);
+        assert_eq!(refresh_request(&[f32::NAN, 90.0], 90.0), 90.0);
     }
 
     /// Ready begins the frames, stopping ends them, and ready begins them again (the headset was

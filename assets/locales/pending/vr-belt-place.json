@@ -1,0 +1,50 @@
+{
+  "en": {
+    "prefs.vr.belt_place": "Belt position",
+    "prefs.vr.belt_place_top": "Top",
+    "prefs.vr.belt_place_bottom": "Bottom",
+    "prefs.vr.side_below": "Below the belt"
+  },
+  "ar": {
+    "prefs.vr.belt_place": "موضع الحزام",
+    "prefs.vr.belt_place_top": "أعلى",
+    "prefs.vr.belt_place_bottom": "أسفل",
+    "prefs.vr.side_below": "تحت الحزام"
+  },
+  "de": {
+    "prefs.vr.belt_place": "Position des Gürtels",
+    "prefs.vr.belt_place_top": "Oben",
+    "prefs.vr.belt_place_bottom": "Unten",
+    "prefs.vr.side_below": "Unter dem Gürtel"
+  },
+  "he": {
+    "prefs.vr.belt_place": "מיקום החגורה",
+    "prefs.vr.belt_place_top": "למעלה",
+    "prefs.vr.belt_place_bottom": "למטה",
+    "prefs.vr.side_below": "מתחת לחגורה"
+  },
+  "ja": {
+    "prefs.vr.belt_place": "ベルトの位置",
+    "prefs.vr.belt_place_top": "上",
+    "prefs.vr.belt_place_bottom": "下",
+    "prefs.vr.side_below": "ベルトの下"
+  },
+  "ko": {
+    "prefs.vr.belt_place": "벨트 위치",
+    "prefs.vr.belt_place_top": "위",
+    "prefs.vr.belt_place_bottom": "아래",
+    "prefs.vr.side_below": "벨트 아래"
+  },
+  "vi": {
+    "prefs.vr.belt_place": "Vị trí thanh đai",
+    "prefs.vr.belt_place_top": "Trên",
+    "prefs.vr.belt_place_bottom": "Dưới",
+    "prefs.vr.side_below": "Phía dưới thanh đai"
+  },
+  "zh": {
+    "prefs.vr.belt_place": "腰带位置",
+    "prefs.vr.belt_place_top": "上方",
+    "prefs.vr.belt_place_bottom": "下方",
+    "prefs.vr.side_below": "腰带下方"
+  }
+}

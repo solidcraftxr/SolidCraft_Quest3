@@ -386,6 +386,67 @@ fn a_drag_with_the_rest_of_a_selection_moves_it_as_one() {
     }
 }
 
+/// With `turn`, a selection dragged by one of its lines moves by the cursor's move and then turns
+/// as one about the grabbed position: its points, an arc in it (centre and ends together) and a
+/// circle's centre, the circle keeping its radius. A line held horizontal does not turn, alone
+/// or in a selection, and still moves; a point alone does not turn.
+#[test]
+fn a_drag_turns_what_it_moves_about_the_grab_as_far_as_the_constraints_let_it() {
+    let v = solidcore_record::Vec2::new;
+    // A slanted open polyline, an arc and a circle, free of any direction.
+    let start = || {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY"}));
+        run(&mut s, "sketch.line", json!({"points": [[10, 10], [40, 16], [25, 35]]}));
+        run(&mut s, "sketch.arc.center_point", json!({"center": [60, 20], "start": [66, 20], "sweep": 90, "id": "a1"}));
+        run(&mut s, "sketch.circle.center", json!({"center": [30, 60], "radius": 4, "id": "c1"}));
+        s
+    };
+    let turned = |p: solidcore_record::Vec2, o: solidcore_record::Vec2, degrees: f64| {
+        let (s, c) = degrees.to_radians().sin_cos();
+        let r = p - o;
+        o + v(r.x * c - r.y * s, r.x * s + r.y * c)
+    };
+    for live in [false, true] {
+        let mut s = start();
+        let before = ["l1.start", "l1.end", "l2.end", "a1.center", "a1.start", "a1.end", "c1.center"].map(|p| (p, pt(&s, p)));
+        let (from, to) = (v(25.0, 13.0), v(35.0, 23.0));
+        let r = run(
+            &mut s,
+            "sketch.drag",
+            json!({"entity": "l1", "with": ["l2", "a1", "c1"], "from": [from.x, from.y], "to": [to.x, to.y], "turn": 30, "live": live}),
+        );
+        assert!((r["turned"].as_f64().expect("turned") - 30.0).abs() < 1e-9, "live {live}: {r}");
+        assert_eq!(r["at"], json!([35.0, 23.0]), "the grab stays where the move took it: {r}");
+        for (p, was) in before {
+            let want = turned(was + (to - from), to, 30.0);
+            assert!(pt(&s, p).dist(want) < 1e-6, "live {live}: {p} at {:?}, not {want:?}", pt(&s, p));
+        }
+        let sk = sketch_of(&s);
+        assert!((sk.radius(sk.curve_index("c1").expect("the circle")).expect("its radius") - 4.0).abs() < 1e-9);
+        assert!((pt(&s, "a1.start").dist(pt(&s, "a1.center")) - 6.0).abs() < 1e-6, "the arc keeps its radius");
+    }
+    // A horizontal line does not turn, alone or with the rest, and still moves.
+    let mut s = start();
+    run(&mut s, "sketch.line", json!({"points": [[10, 80], [40, 80]], "connect": false}));
+    let line = sketch_of(&s).curves.last().expect("the line").id.clone();
+    run(&mut s, "sketch.constraint.horizontal_vertical", json!({"line": line}));
+    let r = run(&mut s, "sketch.drag", json!({"entity": line, "from": [25, 80], "to": [25, 90], "turn": 20, "live": true}));
+    assert_eq!(r["turned"], json!(0.0), "{r}");
+    let (a, b) = (pt(&s, &format!("{line}.start")), pt(&s, &format!("{line}.end")));
+    assert!((a.y - 90.0).abs() < 1e-6 && (b.y - 90.0).abs() < 1e-6, "moved, still level: {a:?} {b:?}");
+    let r = run(&mut s, "sketch.drag", json!({"entity": "l1", "with": ["l2", line], "from": [25, 13], "to": [25, 13], "turn": 20, "live": true}));
+    assert_eq!(r["turned"], json!(0.0), "a selection with it does not turn either: {r}");
+    assert!((pt(&s, &format!("{line}.start")).y - 90.0).abs() < 1e-6);
+    // A point alone has nothing to turn; a turn that is not a number is refused.
+    let r = run(&mut s, "sketch.drag", json!({"entity": "l2.end", "from": [25, 35], "to": [26, 35], "turn": 45, "live": true}));
+    assert_eq!(r["turned"], json!(0.0), "{r}");
+    assert!(s.execute("sketch.drag", &json!({"entity": "l1", "from": [25, 13], "to": [25, 13], "turn": "a lot"})).is_err());
+    // Without `turn` the reply says nothing of turning.
+    let r = run(&mut s, "sketch.drag", json!({"entity": "l1", "from": [25, 13], "to": [26, 13], "live": true}));
+    assert!(r.get("turned").is_none(), "{r}");
+}
+
 /// A selection dragged by an ellipse's axis takes the ellipse and its other axis along, as the
 /// axis dragged alone does: the whole ellipse slides by the cursor's move, keeping its size.
 #[test]

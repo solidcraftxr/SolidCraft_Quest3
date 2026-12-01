@@ -186,6 +186,7 @@ pub fn count_field(ui: &mut Ui, value: &mut String, limits: &Count<'_>) -> bool 
     };
     let t = Tokens::get();
     let reserve = (t.control_height * 0.75).round();
+    super::hand_scrub::mark_next(ui, Some((limits.min, limits.max)), false);
     let (enter, _, response) = editor_reserving(ui, value, "", true, reserve);
     ui.ctx().data_mut(|d| d.insert_temp(focus_id, response.id));
     let row = label(ui).to_owned();
@@ -964,6 +965,8 @@ fn editor_reserving(ui: &mut Ui, value: &mut String, hint: &str, completion: boo
         edit = edit.margin(egui::Margin { left: inset, right: inset.saturating_add(reserve.round() as i8), top: 0, bottom: 0 });
     }
     let mut response = ui.add_sized(vec2(width, row_height()), edit);
+    // The headset's hand changing the number, where its window offers that (`hand_scrub`).
+    let handed = completion && super::hand_scrub::expression(ui, &response, value);
     if response.has_focus() {
         ui.ctx().data_mut(|data| data.insert_temp(egui::Id::unique("sc_focused_editor"), response.id));
     }
@@ -993,7 +996,9 @@ fn editor_reserving(ui: &mut Ui, value: &mut String, hint: &str, completion: boo
     if completion {
         super::note_numeric_edit(ui, &response, Some(value), response.changed(), completed);
     }
-    (!completed && response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)), response.changed(), response)
+    // A hand's change let go commits as Enter does.
+    let enter = handed || (!completed && response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+    (enter, response.changed(), response)
 }
 
 /// The one dropdown arrow every kit dropdown draws (the kit chevron, dimmed), instead of egui's triangle.
@@ -1926,6 +1931,16 @@ fn bounded_number_field<T: egui::emath::Numeric>(
     clamp_existing: bool,
     compact: bool,
 ) -> Response {
+    // The headset's hand changing the number, where its window offers that (`hand_scrub`): the
+    // value is set before the field is drawn, as a typed one is, and reported as a change.
+    let limits = (range.start().to_f64(), range.end().to_f64());
+    let mut handed = false;
+    if let Some(v) = super::hand_scrub::number_value(ui, ui.next_auto_id(), limits.0, limits.1).map(T::from_f64)
+        && v != *value
+    {
+        *value = v;
+        handed = true;
+    }
     let mut widget =
         egui::DragValue::new(value).range(range).clamp_existing_to_range(clamp_existing).speed(speed).suffix(suffix).custom_parser(parse_number);
     if compact {
@@ -1941,7 +1956,11 @@ fn bounded_number_field<T: egui::emath::Numeric>(
             }
         });
     }
-    let response = ui.add(widget);
+    let mut response = ui.add(widget);
+    if handed {
+        response.mark_changed();
+    }
+    super::hand_scrub::number(ui, &response, value.to_f64(), limits, speed, T::INTEGRAL, suffix);
     if response.has_focus() {
         super::settings_search::note_key_sink(ui.ctx());
     }

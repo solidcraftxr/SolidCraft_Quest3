@@ -1,0 +1,74 @@
+{
+  "en": {
+    "vr.arc_arranging": "Arranging the tool arc: press the menu button again to keep it",
+    "vr.arc_saved": "Tool arc layout kept",
+    "vr.arc_reset": "Reset",
+    "prefs.vr.arc_layouts_hint": "In the headset, hold the tool arc and press the left menu button to arrange it: the trigger or A picks a tool up and drops it, B takes one out, a + adds one. Press the menu button again to keep the layout.",
+    "prefs.vr.arc_layouts_none": "Every tab shows its own tools.",
+    "prefs.vr.arc_layouts_some": "Arranged in the headset: {tabs}",
+    "prefs.vr.arc_layouts_reset": "Reset tool arc layouts"
+  },
+  "ar": {
+    "vr.arc_arranging": "ترتيب قوس الأدوات: اضغط زر القائمة مرة أخرى للاحتفاظ به",
+    "vr.arc_saved": "تم الاحتفاظ بترتيب قوس الأدوات",
+    "vr.arc_reset": "إعادة تعيين",
+    "prefs.vr.arc_layouts_hint": "في النظارة، أمسك قوس الأدوات واضغط زر القائمة الأيسر لترتيبه: الزناد أو A يلتقط أداة ويضعها، وB يزيل أداة، و+ يضيف أداة. اضغط زر القائمة مرة أخرى للاحتفاظ بالترتيب.",
+    "prefs.vr.arc_layouts_none": "كل علامة تبويب تعرض أدواتها الخاصة.",
+    "prefs.vr.arc_layouts_some": "مرتّب في النظارة: {tabs}",
+    "prefs.vr.arc_layouts_reset": "إعادة تعيين ترتيبات قوس الأدوات"
+  },
+  "de": {
+    "vr.arc_arranging": "Werkzeugbogen anordnen: Menütaste erneut drücken, um ihn zu behalten",
+    "vr.arc_saved": "Anordnung des Werkzeugbogens behalten",
+    "vr.arc_reset": "Zurücksetzen",
+    "prefs.vr.arc_layouts_hint": "Im Headset den Werkzeugbogen halten und die linke Menütaste drücken, um ihn anzuordnen: Trigger oder A nimmt ein Werkzeug auf und legt es ab, B nimmt eines heraus, ein + fügt eines hinzu. Die Menütaste erneut drücken, um die Anordnung zu behalten.",
+    "prefs.vr.arc_layouts_none": "Jeder Reiter zeigt seine eigenen Werkzeuge.",
+    "prefs.vr.arc_layouts_some": "Im Headset angeordnet: {tabs}",
+    "prefs.vr.arc_layouts_reset": "Anordnungen des Werkzeugbogens zurücksetzen"
+  },
+  "he": {
+    "vr.arc_arranging": "מסדרים את קשת הכלים: לחצו שוב על כפתור התפריט כדי לשמור",
+    "vr.arc_saved": "סידור קשת הכלים נשמר",
+    "vr.arc_reset": "איפוס",
+    "prefs.vr.arc_layouts_hint": "במשקפים, החזיקו את קשת הכלים ולחצו על כפתור התפריט השמאלי כדי לסדר אותה: ההדק או A מרים כלי ומניח אותו, B מסיר כלי, + מוסיף כלי. לחצו שוב על כפתור התפריט כדי לשמור את הסידור.",
+    "prefs.vr.arc_layouts_none": "כל לשונית מציגה את הכלים שלה.",
+    "prefs.vr.arc_layouts_some": "סודרו במשקפים: {tabs}",
+    "prefs.vr.arc_layouts_reset": "איפוס סידורי קשת הכלים"
+  },
+  "ja": {
+    "vr.arc_arranging": "ツールアークを並べ替え中：もう一度メニューボタンを押すと保持します",
+    "vr.arc_saved": "ツールアークの配置を保持しました",
+    "vr.arc_reset": "リセット",
+    "prefs.vr.arc_layouts_hint": "ヘッドセットでツールアークを押さえたまま左のメニューボタンを押すと並べ替えられます。トリガーまたは A でツールを持ち上げて置き、B で取り除き、+ で追加します。もう一度メニューボタンを押すと配置を保持します。",
+    "prefs.vr.arc_layouts_none": "各タブは自身のツールを表示します。",
+    "prefs.vr.arc_layouts_some": "ヘッドセットで並べ替え済み：{tabs}",
+    "prefs.vr.arc_layouts_reset": "ツールアークの配置をリセット"
+  },
+  "ko": {
+    "vr.arc_arranging": "도구 아크 정렬 중: 메뉴 버튼을 다시 누르면 유지됩니다",
+    "vr.arc_saved": "도구 아크 배치를 유지했습니다",
+    "vr.arc_reset": "재설정",
+    "prefs.vr.arc_layouts_hint": "헤드셋에서 도구 아크를 누른 채 왼쪽 메뉴 버튼을 누르면 정렬할 수 있습니다. 트리거나 A로 도구를 집어 옮기고, B로 빼고, +로 추가합니다. 메뉴 버튼을 다시 누르면 배치가 유지됩니다.",
+    "prefs.vr.arc_layouts_none": "각 탭은 자체 도구를 표시합니다.",
+    "prefs.vr.arc_layouts_some": "헤드셋에서 정렬됨: {tabs}",
+    "prefs.vr.arc_layouts_reset": "도구 아크 배치 재설정"
+  },
+  "vi": {
+    "vr.arc_arranging": "Đang sắp xếp vòng cung công cụ: nhấn nút menu lần nữa để giữ",
+    "vr.arc_saved": "Đã giữ bố cục vòng cung công cụ",
+    "vr.arc_reset": "Đặt lại",
+    "prefs.vr.arc_layouts_hint": "Trong kính, giữ vòng cung công cụ và nhấn nút menu bên trái để sắp xếp: cò hoặc A nhấc một công cụ lên và đặt xuống, B bỏ một công cụ, dấu + thêm một công cụ. Nhấn nút menu lần nữa để giữ bố cục.",
+    "prefs.vr.arc_layouts_none": "Mỗi thẻ hiển thị công cụ của riêng nó.",
+    "prefs.vr.arc_layouts_some": "Đã sắp xếp trong kính: {tabs}",
+    "prefs.vr.arc_layouts_reset": "Đặt lại bố cục vòng cung công cụ"
+  },
+  "zh": {
+    "vr.arc_arranging": "正在排列工具弧：再次按菜单键以保留",
+    "vr.arc_saved": "已保留工具弧布局",
+    "vr.arc_reset": "重置",
+    "prefs.vr.arc_layouts_hint": "在头显中按住工具弧并按左侧菜单键即可排列：扳机或 A 拿起并放下工具，B 移除工具，+ 添加工具。再次按菜单键以保留布局。",
+    "prefs.vr.arc_layouts_none": "每个选项卡显示其自己的工具。",
+    "prefs.vr.arc_layouts_some": "已在头显中排列：{tabs}",
+    "prefs.vr.arc_layouts_reset": "重置工具弧布局"
+  }
+}

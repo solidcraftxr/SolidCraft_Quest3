@@ -74,11 +74,31 @@ pub enum Control {
     Secondary,
     /// The menu button, where a controller has one for apps.
     Menu,
+    /// The lower face button (A, X) touched.
+    PrimaryTouch,
+    /// The upper face button (B, Y) touched.
+    SecondaryTouch,
+    /// The stick touched.
+    StickTouch,
+    /// The trigger touched.
+    TriggerTouch,
+    /// The thumb rest touched.
+    ThumbrestTouch,
+    /// A finger near the trigger (not touching it yet).
+    TriggerNear,
+    /// The thumb near the controller's top (its buttons, stick and thumb rest).
+    ThumbNear,
+    /// How hard the trigger is pressed past the end of its travel, 0 to 1.
+    TriggerForce,
+    /// How curled the finger on the trigger is, 0 (pointing) to 1 (flat on it).
+    TriggerCurl,
+    /// How far the finger has slid along the trigger, 0 (flat on it) to 1 (drawn back).
+    TriggerSlide,
 }
 
 impl Control {
     /// Every control, in the order the session makes its actions.
-    pub const ALL: [Control; 10] = [
+    pub const ALL: [Control; 20] = [
         Control::Grip,
         Control::Aim,
         Control::Trigger,
@@ -89,7 +109,43 @@ impl Control {
         Control::Primary,
         Control::Secondary,
         Control::Menu,
+        Control::PrimaryTouch,
+        Control::SecondaryTouch,
+        Control::StickTouch,
+        Control::TriggerTouch,
+        Control::ThumbrestTouch,
+        Control::TriggerNear,
+        Control::ThumbNear,
+        Control::TriggerForce,
+        Control::TriggerCurl,
+        Control::TriggerSlide,
     ];
+
+    /// The sensors that are on or off: what is touched, and what a finger or the thumb is near.
+    pub const TOUCHES: [Control; 7] = [
+        Control::PrimaryTouch,
+        Control::SecondaryTouch,
+        Control::StickTouch,
+        Control::TriggerTouch,
+        Control::ThumbrestTouch,
+        Control::TriggerNear,
+        Control::ThumbNear,
+    ];
+
+    /// The trigger's sensors that read an amount, 0 to 1: its force, curl and slide.
+    pub const AMOUNTS: [Control; 3] = [Control::TriggerForce, Control::TriggerCurl, Control::TriggerSlide];
+
+    /// Whether the control is one of the sensors ([`Control::TOUCHES`], [`Control::AMOUNTS`]):
+    /// read for the Controller inputs window and `vr.state`, never for what a button does. A
+    /// runtime that refuses a profile with them is asked again without them.
+    pub fn is_sensor(self) -> bool {
+        Control::TOUCHES.contains(&self) || Control::AMOUNTS.contains(&self)
+    }
+
+    /// Its bit in [`Sensors::offered`] and [`Sensors::on`]: its place in [`Control::ALL`].
+    pub fn bit(self) -> u32 {
+        Control::ALL.iter().position(|c| *c == self).map_or(0, |i| 1 << i)
+    }
 
     /// The action's name for the runtime: lower case, unique within the viewer's action set.
     pub fn name(self) -> &'static str {
@@ -104,6 +160,16 @@ impl Control {
             Control::Primary => "primary",
             Control::Secondary => "secondary",
             Control::Menu => "menu",
+            Control::PrimaryTouch => "primary_touch",
+            Control::SecondaryTouch => "secondary_touch",
+            Control::StickTouch => "stick_touch",
+            Control::TriggerTouch => "trigger_touch",
+            Control::ThumbrestTouch => "thumbrest_touch",
+            Control::TriggerNear => "trigger_near",
+            Control::ThumbNear => "thumb_near",
+            Control::TriggerForce => "trigger_force",
+            Control::TriggerCurl => "trigger_curl",
+            Control::TriggerSlide => "trigger_slide",
         }
     }
 
@@ -122,6 +188,16 @@ impl Control {
             Control::Primary => "A or X button",
             Control::Secondary => "B or Y button",
             Control::Menu => "Menu button",
+            Control::PrimaryTouch => "A or X touched",
+            Control::SecondaryTouch => "B or Y touched",
+            Control::StickTouch => "Stick touched",
+            Control::TriggerTouch => "Trigger touched",
+            Control::ThumbrestTouch => "Thumb rest touched",
+            Control::TriggerNear => "Finger near the trigger",
+            Control::ThumbNear => "Thumb near the buttons",
+            Control::TriggerForce => "Trigger force",
+            Control::TriggerCurl => "Finger curl on the trigger",
+            Control::TriggerSlide => "Finger slide on the trigger",
         }
     }
 
@@ -141,22 +217,73 @@ pub struct Profile {
     /// Inputs only one hand has, each a full path: the face buttons of a Touch controller,
     /// named differently on the two hands.
     pub extra: &'static [(Control, &'static str)],
+    /// Inputs both hands have that the profile has only where the runtime has
+    /// `XR_FB_touch_controller_proximity` ([`Offered::touch_proximity`]).
+    pub proximity: &'static [(Control, &'static str)],
+    /// What the runtime must offer for the profile to be suggested at all.
+    pub needs: Needs,
+}
+
+/// What a profile needs of the runtime ([`Profile::suggested`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Needs {
+    /// Nothing: every runtime knows it.
+    Nothing,
+    /// `XR_EXT_hand_interaction` ([`Offered::hands_tracked`]).
+    HandInteraction,
+    /// `XR_META_touch_controller_plus` ([`Offered::touch_plus`]).
+    TouchPlus,
+}
+
+/// The extensions the session has that change which inputs it can suggest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Offered {
+    /// `XR_EXT_hand_interaction`: tracked hands as controllers.
+    pub hands_tracked: bool,
+    /// `XR_META_touch_controller_plus`: the Touch Plus controller's own profile, with the
+    /// trigger's force, curl, slide and nearness and the thumb's nearness.
+    pub touch_plus: bool,
+    /// `XR_FB_touch_controller_proximity`: the finger near the trigger and the thumb near the
+    /// buttons on the Touch controller's profile.
+    pub touch_proximity: bool,
+}
+
+impl Offered {
+    /// None of them.
+    pub const NONE: Offered = Offered { hands_tracked: false, touch_plus: false, touch_proximity: false };
+
+    /// All of them.
+    pub const ALL: Offered = Offered { hands_tracked: true, touch_plus: true, touch_proximity: true };
 }
 
 impl Profile {
-    /// Every binding as the runtime takes it, a full path for each: `bindings` under each hand's
-    /// user path (left first), then `extra` as written.
-    pub fn paths(&self) -> impl Iterator<Item = (Control, String)> + use<> {
+    /// Every binding as the runtime takes it with the extensions `offered`, a full path for each:
+    /// `bindings` under each hand's user path (left first), then `proximity` likewise where the
+    /// runtime has its extension, then `extra` as written.
+    pub fn paths(&self, offered: Offered) -> impl Iterator<Item = (Control, String)> + use<> {
         let (bindings, extra) = (self.bindings, self.extra);
-        let both =
-            Hand::BOTH.into_iter().flat_map(move |hand| bindings.iter().map(move |(control, input)| (*control, format!("{}{input}", hand.path()))));
-        both.chain(extra.iter().map(|(control, path)| (*control, (*path).to_string())))
+        let proximity = if offered.touch_proximity { self.proximity } else { &[] };
+        let under = move |list: &'static [(Control, &'static str)]| {
+            Hand::BOTH.into_iter().flat_map(move |hand| list.iter().map(move |(control, input)| (*control, format!("{}{input}", hand.path()))))
+        };
+        under(bindings).chain(under(proximity)).chain(extra.iter().map(|(control, path)| (*control, (*path).to_string())))
     }
 
-    /// Whether the session suggests this profile: tracked hands' only where the runtime has
-    /// `XR_EXT_hand_interaction` (`hands_tracked`).
-    pub fn suggested(&self, hands_tracked: bool) -> bool {
-        hands_tracked || self.path != HAND_PROFILE
+    /// [`Profile::paths`] without the sensors ([`Control::is_sensor`]): what is suggested again
+    /// where the runtime refuses the whole set (a runtime that does not know a touch path).
+    pub fn basic_paths(&self, offered: Offered) -> impl Iterator<Item = (Control, String)> + use<> {
+        self.paths(offered).filter(|(control, _)| !control.is_sensor())
+    }
+
+    /// Whether the session suggests this profile with the extensions `offered`: tracked hands'
+    /// only with `XR_EXT_hand_interaction`, the Touch Plus controller's only with
+    /// `XR_META_touch_controller_plus`.
+    pub fn suggested(&self, offered: Offered) -> bool {
+        match self.needs {
+            Needs::Nothing => true,
+            Needs::HandInteraction => offered.hands_tracked,
+            Needs::TouchPlus => offered.touch_plus,
+        }
     }
 }
 
@@ -164,8 +291,26 @@ impl Profile {
 /// extension.
 pub const HAND_PROFILE: &str = "/interaction_profiles/ext/hand_interaction_ext";
 
+/// The Touch Plus controller's profile (`XR_META_touch_controller_plus`; a Quest 3's): suggested
+/// only where the runtime has the extension.
+pub const TOUCH_PLUS_PROFILE: &str = "/interaction_profiles/meta/touch_controller_plus";
+
 /// The poses and the vibration: every OpenXR controller has them, at the same paths.
 const POSES: [(Control, &str); 3] = [(Control::Grip, "/input/grip/pose"), (Control::Aim, "/input/aim/pose"), (Control::Haptic, "/output/haptic")];
+
+/// The face buttons of Meta's Touch controllers (Touch, Touch Plus), each clicked and touched: X
+/// and Y on the left hand, A and B on the right, and the menu button on the left.
+const TOUCH_FACE: [(Control, &str); 9] = [
+    (Control::Primary, "/user/hand/left/input/x/click"),
+    (Control::Secondary, "/user/hand/left/input/y/click"),
+    (Control::Primary, "/user/hand/right/input/a/click"),
+    (Control::Secondary, "/user/hand/right/input/b/click"),
+    (Control::Menu, "/user/hand/left/input/menu/click"),
+    (Control::PrimaryTouch, "/user/hand/left/input/x/touch"),
+    (Control::SecondaryTouch, "/user/hand/left/input/y/touch"),
+    (Control::PrimaryTouch, "/user/hand/right/input/a/touch"),
+    (Control::SecondaryTouch, "/user/hand/right/input/b/touch"),
+];
 
 /// The controllers the viewer suggests bindings for. The runtime binds any other from one of
 /// these. Only inputs both hands have are named in `bindings`, because a suggestion with one
@@ -184,10 +329,18 @@ pub const PROFILES: &[Profile] = &[
             (Control::StickClick, "/input/thumbstick/click"),
             (Control::Primary, "/input/a/click"),
             (Control::Secondary, "/input/b/click"),
+            (Control::TriggerTouch, "/input/trigger/touch"),
+            (Control::StickTouch, "/input/thumbstick/touch"),
+            (Control::PrimaryTouch, "/input/a/touch"),
+            (Control::SecondaryTouch, "/input/b/touch"),
         ],
         extra: &[],
+        proximity: &[],
+        needs: Needs::Nothing,
     },
-    // Meta Quest (Touch): X and Y on the left hand, A and B on the right, the menu button left.
+    // Meta Quest (Touch): X and Y on the left hand, A and B on the right, the menu button left;
+    // every button and the stick, the trigger and the thumb rest sense a touch, and with
+    // `XR_FB_touch_controller_proximity` a finger near the trigger and the thumb near the top.
     Profile {
         path: "/interaction_profiles/oculus/touch_controller",
         bindings: &[
@@ -198,14 +351,39 @@ pub const PROFILES: &[Profile] = &[
             (Control::Squeeze, "/input/squeeze/value"),
             (Control::Stick, "/input/thumbstick"),
             (Control::StickClick, "/input/thumbstick/click"),
+            (Control::TriggerTouch, "/input/trigger/touch"),
+            (Control::StickTouch, "/input/thumbstick/touch"),
+            (Control::ThumbrestTouch, "/input/thumbrest/touch"),
         ],
-        extra: &[
-            (Control::Primary, "/user/hand/left/input/x/click"),
-            (Control::Secondary, "/user/hand/left/input/y/click"),
-            (Control::Primary, "/user/hand/right/input/a/click"),
-            (Control::Secondary, "/user/hand/right/input/b/click"),
-            (Control::Menu, "/user/hand/left/input/menu/click"),
+        extra: &TOUCH_FACE,
+        proximity: &[(Control::TriggerNear, "/input/trigger/proximity_fb"), (Control::ThumbNear, "/input/thumb_fb/proximity_fb")],
+        needs: Needs::Nothing,
+    },
+    // Meta Quest 3 (Touch Plus, `XR_META_touch_controller_plus`): the Touch controller's inputs,
+    // and the trigger's force past its travel, the finger's curl and slide on it, a finger near
+    // it and the thumb near the top.
+    Profile {
+        path: TOUCH_PLUS_PROFILE,
+        bindings: &[
+            POSES[0],
+            POSES[1],
+            POSES[2],
+            (Control::Trigger, "/input/trigger/value"),
+            (Control::Squeeze, "/input/squeeze/value"),
+            (Control::Stick, "/input/thumbstick"),
+            (Control::StickClick, "/input/thumbstick/click"),
+            (Control::TriggerTouch, "/input/trigger/touch"),
+            (Control::StickTouch, "/input/thumbstick/touch"),
+            (Control::ThumbrestTouch, "/input/thumbrest/touch"),
+            (Control::TriggerForce, "/input/trigger/force"),
+            (Control::TriggerCurl, "/input/trigger/curl_meta"),
+            (Control::TriggerSlide, "/input/trigger/slide_meta"),
+            (Control::TriggerNear, "/input/trigger/proximity_meta"),
+            (Control::ThumbNear, "/input/thumb_meta/proximity_meta"),
         ],
+        extra: &TOUCH_FACE,
+        proximity: &[],
+        needs: Needs::TouchPlus,
     },
     // Windows Mixed Reality.
     Profile {
@@ -221,6 +399,8 @@ pub const PROFILES: &[Profile] = &[
             (Control::Menu, "/input/menu/click"),
         ],
         extra: &[],
+        proximity: &[],
+        needs: Needs::Nothing,
     },
     // HTC Vive wands: the touchpad stands in for the stick.
     Profile {
@@ -236,12 +416,16 @@ pub const PROFILES: &[Profile] = &[
             (Control::Menu, "/input/menu/click"),
         ],
         extra: &[],
+        proximity: &[],
+        needs: Needs::Nothing,
     },
     // Any controller: the select button and the menu button.
     Profile {
         path: "/interaction_profiles/khr/simple_controller",
         bindings: &[POSES[0], POSES[1], POSES[2], (Control::Trigger, "/input/select/click"), (Control::Menu, "/input/menu/click")],
         extra: &[],
+        proximity: &[],
+        needs: Needs::Nothing,
     },
     // Tracked hands (`XR_EXT_hand_interaction`, where the runtime has it): a pinch is the
     // trigger, a closed hand the grip. Hands do not vibrate.
@@ -249,6 +433,8 @@ pub const PROFILES: &[Profile] = &[
         path: HAND_PROFILE,
         bindings: &[POSES[0], POSES[1], (Control::Trigger, "/input/pinch_ext/value"), (Control::Squeeze, "/input/grasp_ext/value")],
         extra: &[],
+        proximity: &[],
+        needs: Needs::HandInteraction,
     },
 ];
 
@@ -281,6 +467,10 @@ pub struct HandInput {
     pub secondary: bool,
     /// The menu button pressed.
     pub menu: bool,
+    /// What the controller offers and senses beside: its touch and nearness sensors and the
+    /// trigger's force, curl and slide. Only shown (the Controller inputs window, `vr.state`):
+    /// nothing a button does reads them.
+    pub sensors: Sensors,
 }
 
 impl HandInput {
@@ -296,6 +486,7 @@ impl HandInput {
         primary: false,
         secondary: false,
         menu: false,
+        sensors: Sensors::NONE,
     };
 
     /// A hand from what the runtime reported, with every number kept to its range: a value that
@@ -305,6 +496,57 @@ impl HandInput {
         let axis = |v: f32| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
         let pose = |p: Option<Pose>| p.filter(|p| p.axes().is_some());
         HandInput { grip: pose(grip), aim: pose(aim), trigger: amount(trigger), squeeze: amount(squeeze), stick: stick.map(axis), ..HandInput::NONE }
+    }
+}
+
+/// What one hand's controller offers and senses beyond what its buttons do ([`HandInput::sensors`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sensors {
+    /// The controls the runtime binds an input to on this hand now ([`Control::bit`]): a control
+    /// without one is not offered (the controller has no such input, or the runtime did not take
+    /// the binding).
+    pub offered: u32,
+    /// The touch and nearness sensors ([`Control::TOUCHES`]) that are on ([`Control::bit`]).
+    pub on: u32,
+    /// How hard the trigger is pressed past its travel, 0 to 1.
+    pub trigger_force: f32,
+    /// How curled the finger on the trigger is, 0 (pointing) to 1 (flat on it).
+    pub trigger_curl: f32,
+    /// How far the finger has slid along the trigger, 0 (flat on it) to 1 (drawn back).
+    pub trigger_slide: f32,
+}
+
+impl Sensors {
+    /// Nothing offered, nothing sensed.
+    pub const NONE: Sensors = Sensors { offered: 0, on: 0, trigger_force: 0.0, trigger_curl: 0.0, trigger_slide: 0.0 };
+
+    /// The sensors from what the runtime reported: `offered` and `on` as [`Control::bit`] has
+    /// them (`on` kept to the touch sensors offered), and the trigger's force, curl and slide
+    /// ([`Control::AMOUNTS`]'s order) kept to 0 to 1 (a value that is not a number reads 0).
+    pub fn new(offered: u32, on: u32, amounts: [f32; 3]) -> Sensors {
+        let touches = Control::TOUCHES.iter().fold(0, |bits, c| bits | c.bit());
+        let [trigger_force, trigger_curl, trigger_slide] = amounts.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 });
+        Sensors { offered, on: on & offered & touches, trigger_force, trigger_curl, trigger_slide }
+    }
+
+    /// Whether the runtime binds `control` on this hand.
+    pub fn offers(&self, control: Control) -> bool {
+        self.offered & control.bit() != 0
+    }
+
+    /// Whether the touch or nearness sensor `control` is on.
+    pub fn is_on(&self, control: Control) -> bool {
+        self.on & control.bit() != 0
+    }
+
+    /// The amount `control` reads ([`Control::AMOUNTS`]); `None` for another control.
+    pub fn amount(&self, control: Control) -> Option<f32> {
+        match control {
+            Control::TriggerForce => Some(self.trigger_force),
+            Control::TriggerCurl => Some(self.trigger_curl),
+            Control::TriggerSlide => Some(self.trigger_slide),
+            _ => None,
+        }
     }
 }
 
@@ -379,9 +621,12 @@ mod tests {
                 assert!(!control.is_output(), "{path}");
                 assert!(path.starts_with("/user/hand/left/input/") || path.starts_with("/user/hand/right/input/"), "{path}");
             }
-            let unique: HashSet<Control> = controls.iter().copied().collect();
-            assert_eq!(unique.len(), controls.len(), "{} binds a control twice", profile.path);
-            for (control, path) in profile.bindings {
+            let unique: HashSet<Control> = controls.iter().chain(profile.proximity.iter().map(|(c, _)| c)).copied().collect();
+            assert_eq!(unique.len(), controls.len() + profile.proximity.len(), "{} binds a control twice", profile.path);
+            for (control, _) in profile.proximity {
+                assert!(control.is_sensor(), "{}: {control:?} needs an extension, so it is only shown", profile.path);
+            }
+            for (control, path) in profile.bindings.iter().chain(profile.proximity) {
                 let prefix = if control.is_output() { "/output/" } else { "/input/" };
                 assert!(path.starts_with(prefix), "{}: {control:?} at {path}", profile.path);
                 assert!(path.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '/' || c == '_'), "{path}");
@@ -476,8 +721,8 @@ mod tests {
     #[test]
     fn each_profile_binds_each_control_once_per_hand() {
         for p in PROFILES {
-            let paths: Vec<(Control, String)> = p.paths().collect();
-            assert_eq!(paths.len(), 2 * p.bindings.len() + p.extra.len(), "{}", p.path);
+            let paths: Vec<(Control, String)> = p.paths(Offered::ALL).collect();
+            assert_eq!(paths.len(), 2 * p.bindings.len() + 2 * p.proximity.len() + p.extra.len(), "{}", p.path);
             let mut seen = HashSet::new();
             for (control, path) in &paths {
                 let hand = Hand::BOTH.into_iter().find(|h| path.starts_with(&format!("{}/", h.path())));
@@ -493,18 +738,18 @@ mod tests {
     /// and Y on the left, A and B on the right, and the menu button only on the left.
     #[test]
     fn face_buttons_are_bound_by_their_names_on_each_hand() {
-        let index: Vec<(Control, String)> = profile("/interaction_profiles/valve/index_controller").paths().collect();
+        let index: Vec<(Control, String)> = profile("/interaction_profiles/valve/index_controller").paths(Offered::NONE).collect();
         for hand in ["left", "right"] {
             assert!(index.contains(&(Control::Primary, format!("/user/hand/{hand}/input/a/click"))));
             assert!(index.contains(&(Control::Secondary, format!("/user/hand/{hand}/input/b/click"))));
             assert!(index.contains(&(Control::Trigger, format!("/user/hand/{hand}/input/trigger/value"))));
         }
-        let touch: Vec<(Control, String)> = profile("/interaction_profiles/oculus/touch_controller").paths().collect();
+        let touch: Vec<(Control, String)> = profile("/interaction_profiles/oculus/touch_controller").paths(Offered::NONE).collect();
         let on = |control: Control| touch.iter().filter(|(c, _)| *c == control).map(|(_, p)| p.as_str()).collect::<Vec<_>>();
         assert_eq!(on(Control::Primary), ["/user/hand/left/input/x/click", "/user/hand/right/input/a/click"]);
         assert_eq!(on(Control::Secondary), ["/user/hand/left/input/y/click", "/user/hand/right/input/b/click"]);
         assert_eq!(on(Control::Menu), ["/user/hand/left/input/menu/click"]);
-        let simple: Vec<Control> = profile("/interaction_profiles/khr/simple_controller").paths().map(|(c, _)| c).collect();
+        let simple: Vec<Control> = profile("/interaction_profiles/khr/simple_controller").paths(Offered::ALL).map(|(c, _)| c).collect();
         assert!(!simple.contains(&Control::Squeeze) && !simple.contains(&Control::Stick), "one button: no grip, no stick");
     }
 
@@ -513,19 +758,117 @@ mod tests {
     #[test]
     fn every_control_is_bound_somewhere() {
         for control in Control::ALL {
-            assert!(PROFILES.iter().any(|p| p.paths().any(|(c, _)| c == control)), "{control:?} is bound nowhere");
+            assert!(PROFILES.iter().any(|p| p.paths(Offered::ALL).any(|(c, _)| c == control)), "{control:?} is bound nowhere");
             assert_eq!(control.is_output(), control == Control::Haptic);
         }
     }
 
-    /// Tracked hands are suggested only where the runtime has the extension; every controller
-    /// always.
+    /// Tracked hands are suggested only where the runtime has their extension, the Touch Plus
+    /// controller only where it has its own; every other controller always.
     #[test]
     fn tracked_hands_are_suggested_only_with_the_extension() {
-        assert!(!profile(HAND_PROFILE).suggested(false));
-        assert!(profile(HAND_PROFILE).suggested(true));
-        assert_eq!(PROFILES.iter().filter(|p| p.suggested(false)).count(), PROFILES.len() - 1);
-        assert!(PROFILES.iter().all(|p| p.suggested(true)));
+        let hands = Offered { hands_tracked: true, ..Offered::NONE };
+        let plus = Offered { touch_plus: true, ..Offered::NONE };
+        assert!(!profile(HAND_PROFILE).suggested(Offered::NONE) && !profile(HAND_PROFILE).suggested(plus));
+        assert!(profile(HAND_PROFILE).suggested(hands));
+        assert!(!profile(TOUCH_PLUS_PROFILE).suggested(Offered::NONE) && !profile(TOUCH_PLUS_PROFILE).suggested(hands));
+        assert!(profile(TOUCH_PLUS_PROFILE).suggested(plus));
+        assert_eq!(PROFILES.iter().filter(|p| p.suggested(Offered::NONE)).count(), PROFILES.len() - 2);
+        assert!(PROFILES.iter().all(|p| p.suggested(Offered::ALL)));
+    }
+
+    /// The paths of `p` with the extensions `offered`, as text.
+    fn texts(p: &Profile, offered: Offered) -> Vec<(Control, String)> {
+        p.paths(offered).collect()
+    }
+
+    /// On Meta's Touch controller every button, the stick, the trigger and the thumb rest sense a
+    /// touch: X and Y touched on the left hand, A and B on the right, the rest on both. A finger
+    /// near the trigger and the thumb near the top are bound only with
+    /// `XR_FB_touch_controller_proximity`, at its `_fb` paths.
+    #[test]
+    fn touch_sensors_are_bound_on_each_hand_of_a_touch_controller() {
+        let touch = profile("/interaction_profiles/oculus/touch_controller");
+        let paths = texts(touch, Offered::NONE);
+        let on =
+            |paths: &[(Control, String)], control: Control| paths.iter().filter(|(c, _)| *c == control).map(|(_, p)| p.clone()).collect::<Vec<_>>();
+        assert_eq!(on(&paths, Control::PrimaryTouch), ["/user/hand/left/input/x/touch", "/user/hand/right/input/a/touch"]);
+        assert_eq!(on(&paths, Control::SecondaryTouch), ["/user/hand/left/input/y/touch", "/user/hand/right/input/b/touch"]);
+        for (control, input) in
+            [(Control::StickTouch, "thumbstick/touch"), (Control::TriggerTouch, "trigger/touch"), (Control::ThumbrestTouch, "thumbrest/touch")]
+        {
+            assert_eq!(on(&paths, control), [format!("/user/hand/left/input/{input}"), format!("/user/hand/right/input/{input}")]);
+        }
+        assert!(on(&paths, Control::TriggerNear).is_empty() && on(&paths, Control::ThumbNear).is_empty(), "no extension: no nearness");
+        let near = texts(touch, Offered { touch_proximity: true, ..Offered::NONE });
+        assert_eq!(on(&near, Control::TriggerNear), ["/user/hand/left/input/trigger/proximity_fb", "/user/hand/right/input/trigger/proximity_fb"]);
+        assert_eq!(on(&near, Control::ThumbNear), ["/user/hand/left/input/thumb_fb/proximity_fb", "/user/hand/right/input/thumb_fb/proximity_fb"]);
+        assert!(on(&near, Control::TriggerForce).is_empty(), "the force is the Touch Plus controller's");
+    }
+
+    /// The Touch Plus controller's profile has the Touch controller's buttons and touches (the
+    /// same face buttons on each hand), and the trigger's force, curl, slide and nearness and the
+    /// thumb's nearness on both hands, at the extension's own paths.
+    #[test]
+    fn the_touch_plus_profile_binds_the_triggers_sensors_on_both_hands() {
+        let plus = profile(TOUCH_PLUS_PROFILE);
+        assert_eq!(plus.needs, Needs::TouchPlus);
+        let paths = texts(plus, Offered::ALL);
+        for (control, input) in [
+            (Control::TriggerForce, "trigger/force"),
+            (Control::TriggerCurl, "trigger/curl_meta"),
+            (Control::TriggerSlide, "trigger/slide_meta"),
+            (Control::TriggerNear, "trigger/proximity_meta"),
+            (Control::ThumbNear, "thumb_meta/proximity_meta"),
+            (Control::TriggerTouch, "trigger/touch"),
+            (Control::Trigger, "trigger/value"),
+        ] {
+            for hand in Hand::BOTH {
+                assert!(paths.contains(&(control, format!("{}/input/{input}", hand.path()))), "{control:?} on {hand:?}");
+            }
+        }
+        let touch: HashSet<(Control, String)> = texts(profile("/interaction_profiles/oculus/touch_controller"), Offered::NONE).into_iter().collect();
+        let mine: HashSet<(Control, String)> = paths.into_iter().collect();
+        assert!(touch.is_subset(&mine), "everything the Touch controller has: {:?}", touch.difference(&mine).collect::<Vec<_>>());
+        assert!(mine.iter().all(|(_, p)| !p.contains("proximity_fb")), "Meta's own nearness paths, not the FB extension's");
+    }
+
+    /// Asked again without the sensors, a profile suggests what it suggested before they were
+    /// added: the poses, the vibration, the buttons, the trigger, the grip and the stick.
+    #[test]
+    fn a_profile_without_its_sensors_is_what_it_was() {
+        for p in PROFILES {
+            let basic: Vec<(Control, String)> = p.basic_paths(Offered::ALL).collect();
+            assert!(basic.iter().all(|(c, _)| !c.is_sensor()), "{}", p.path);
+            let all = texts(p, Offered::ALL);
+            assert_eq!(basic.len() + all.iter().filter(|(c, _)| c.is_sensor()).count(), all.len(), "{}", p.path);
+        }
+        let touch: Vec<Control> = profile("/interaction_profiles/oculus/touch_controller").basic_paths(Offered::ALL).map(|(c, _)| c).collect();
+        assert_eq!(touch.len(), 2 * 7 + 5, "the poses, vibration, trigger, grip, stick, its click on each hand; four face buttons and menu");
+        let sensors: HashSet<Control> = Control::TOUCHES.into_iter().chain(Control::AMOUNTS).collect();
+        assert_eq!(sensors.len(), 10);
+        assert!(Control::ALL.iter().all(|c| c.is_sensor() == sensors.contains(c)));
+    }
+
+    /// Each control has a bit of its own; the sensors keep their numbers to 0 to 1, and a touch
+    /// sensor is on only where it is offered.
+    #[test]
+    fn sensors_keep_their_numbers_and_bits() {
+        let bits: HashSet<u32> = Control::ALL.iter().map(|c| c.bit()).collect();
+        assert_eq!(bits.len(), Control::ALL.len());
+        assert!(bits.iter().all(|b| b.count_ones() == 1));
+        let offered = Control::TriggerTouch.bit() | Control::StickTouch.bit() | Control::TriggerCurl.bit();
+        let on = Control::TriggerTouch.bit() | Control::ThumbNear.bit() | Control::Trigger.bit();
+        let s = Sensors::new(offered, on, [f32::NAN, 2.0, -1.0]);
+        assert!(s.offers(Control::TriggerTouch) && s.offers(Control::TriggerCurl) && !s.offers(Control::ThumbNear));
+        assert!(s.is_on(Control::TriggerTouch), "touched");
+        assert!(!s.is_on(Control::ThumbNear), "not offered: never on");
+        assert!(!s.is_on(Control::Trigger), "not a touch sensor");
+        assert!(!s.is_on(Control::StickTouch));
+        assert_eq!([Control::TriggerForce, Control::TriggerCurl, Control::TriggerSlide].map(|c| s.amount(c)), [Some(0.0), Some(1.0), Some(0.0)]);
+        assert_eq!(s.amount(Control::Trigger), None);
+        assert_eq!(HandInput::NONE.sensors, Sensors::NONE);
+        assert_eq!(Sensors::default(), Sensors::NONE);
     }
 
     /// A hand read from the runtime's numbers has no buttons pressed and no stick until the

@@ -79,6 +79,8 @@ winit = { version = "0.30", default-features = false }
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 solidcraft-xr = { workspace = true }
 solidcraft-vr = { workspace = true }
+# The VR view itself (its frames, belt, menus, windows and pointers), shared with the headset app.
+solidcraft-vr-ui = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }

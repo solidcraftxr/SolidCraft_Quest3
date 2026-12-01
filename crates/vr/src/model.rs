@@ -65,6 +65,21 @@ pub struct Mesh {
     pub colour: [f32; 4],
     /// The picture its base colour is multiplied by, an index into [`Model::images`].
     pub image: Option<usize>,
+    /// The asset gives it a picture this could not read (Meta's are KTX2, `KHR_texture_basisu`):
+    /// its colour alone does not show what it looks like (often plain white), and a host may
+    /// paint it a colour of its own.
+    pub picture_lost: bool,
+    /// For each vertex of a skinned mesh, the node of the joint that moves it most (`u16::MAX`:
+    /// none); empty for a mesh that is not skinned. A controller drawn as one mesh tells its parts
+    /// (buttons, stick, trigger) apart by these.
+    pub bones: Vec<u16>,
+    /// For a skinned mesh, each joint's frame at bind in the mesh's own space, by the joint's
+    /// node: the inverse of its inverse bind matrix. Its origin is where the joint turns (a
+    /// trigger's hinge, a stick's pivot) and its axes are the joint's own, as the vertices stand,
+    /// whatever the nodes above the joints do. Empty for a mesh that is not skinned, or whose skin
+    /// has no inverse bind matrices this can read (its parts then do not move); a joint whose
+    /// matrix cannot be inverted is left out.
+    pub bind: Vec<(u16, Mat4)>,
 }
 
 /// A picture: RGBA, 8 bits a channel, colours as the screen shows them (sRGB).
@@ -105,8 +120,93 @@ pub struct Model {
     middles: Vec<Option<[f64; 3]>>,
 }
 
-/// Read `glb`, `animatable` the names of the parts the runtime moves (its order kept).
+/// Read `glb`, `animatable` the names of the parts the runtime moves (its order kept). An asset
+/// whose pictures are in a form glTF's core does not have (one that needs `KHR_texture_basisu`)
+/// is read without its pictures: its meshes say their picture is lost ([`Mesh::picture_lost`]).
 pub fn parse(glb: &[u8], animatable: &[String]) -> Result<Model, String> {
+    match parse_as_it_is(glb, animatable) {
+        Ok(model) => Ok(model),
+        Err(first) => match without_pictures(glb) {
+            Some(plain) => parse_as_it_is(&plain, animatable).map(|mut model| {
+                for mesh in &mut model.meshes {
+                    mesh.picture_lost = true;
+                }
+                model
+            }),
+            None => Err(first),
+        },
+    }
+}
+
+/// The chunks of a GLB: its JSON, and its binary chunk where it has one. `None` for anything
+/// that is not a whole GLB of version 2 (its header's length the bytes there are, or fewer).
+fn glb_chunks(glb: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
+    let length = glb.get(8..12).and_then(|b| <[u8; 4]>::try_from(b).ok()).map(u32::from_le_bytes).and_then(|n| usize::try_from(n).ok())?;
+    if !glb.starts_with(b"glTF") || glb.get(4..8) != Some(&2u32.to_le_bytes()[..]) || length < 12 || length > glb.len() {
+        return None;
+    }
+    // Nothing past the header's length is read.
+    let glb = glb.get(..length)?;
+    let word = |at: usize| glb.get(at..at.checked_add(4)?).and_then(|b| <[u8; 4]>::try_from(b).ok());
+    let number = |at: usize| word(at).map(u32::from_le_bytes).and_then(|n| usize::try_from(n).ok());
+    let json_length = number(12)?;
+    if word(16)? != *b"JSON" {
+        return None;
+    }
+    let json = glb.get(20..20usize.checked_add(json_length)?)?;
+    let at = 20 + json_length;
+    let bin = match (number(at), word(at + 4)) {
+        (Some(length), Some(kind)) if kind == *b"BIN\0" => Some(glb.get(at + 8..(at + 8).checked_add(length)?)?),
+        _ => None,
+    };
+    Some((json, bin))
+}
+
+/// `glb` with its pictures taken out: its images, textures and samplers, the materials'
+/// references to them (and their extensions, which may name pictures too), and the extensions it
+/// says a reader needs. `None` for anything that is not a GLB with JSON.
+fn without_pictures(glb: &[u8]) -> Option<Vec<u8>> {
+    let (json, bin) = glb_chunks(glb)?;
+    let mut value: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let top = value.as_object_mut()?;
+    for key in ["images", "textures", "samplers", "extensionsRequired"] {
+        top.remove(key);
+    }
+    for material in top.get_mut("materials").and_then(serde_json::Value::as_array_mut).into_iter().flatten() {
+        let Some(material) = material.as_object_mut() else { continue };
+        for key in ["normalTexture", "occlusionTexture", "emissiveTexture", "extensions"] {
+            material.remove(key);
+        }
+        if let Some(pbr) = material.get_mut("pbrMetallicRoughness").and_then(serde_json::Value::as_object_mut) {
+            pbr.remove("baseColorTexture");
+            pbr.remove("metallicRoughnessTexture");
+        }
+    }
+    let mut json = serde_json::to_vec(&value).ok()?;
+    while !json.len().is_multiple_of(4) {
+        json.push(b' ');
+    }
+    let bin_part = bin.map_or(0, |b| 8 + b.len().next_multiple_of(4));
+    let total = u32::try_from(12 + 8 + json.len() + bin_part).ok()?;
+    let mut out = Vec::with_capacity(total as usize);
+    out.extend(b"glTF");
+    out.extend(2u32.to_le_bytes());
+    out.extend(total.to_le_bytes());
+    out.extend(u32::try_from(json.len()).ok()?.to_le_bytes());
+    out.extend(b"JSON");
+    out.extend(json);
+    if let Some(bin) = bin {
+        let padded = bin.len().next_multiple_of(4);
+        out.extend(u32::try_from(padded).ok()?.to_le_bytes());
+        out.extend(b"BIN\0");
+        out.extend(bin);
+        out.resize(out.len() + padded - bin.len(), 0);
+    }
+    Some(out)
+}
+
+/// [`parse`] of `glb` as it is.
+fn parse_as_it_is(glb: &[u8], animatable: &[String]) -> Result<Model, String> {
     // The glTF reader takes the header's length less the header's own 12 bytes without checking
     // that it is at least that: a shorter one is refused here first.
     let length = glb.get(8..12).and_then(|b| <[u8; 4]>::try_from(b).ok()).map(u32::from_le_bytes);
@@ -122,6 +222,10 @@ pub fn parse(glb: &[u8], animatable: &[String]) -> Result<Model, String> {
     let accessors = json.accessors.len();
     if json.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.attributes.get(&positions).is_some_and(|a| a.value() >= accessors)) {
         return Err("the controller model is not glTF: a mesh names a position accessor it does not have".into());
+    }
+    // The reader looks a skin's inverse bind matrices up the same way: checked here too.
+    if json.skins.iter().any(|s| s.inverse_bind_matrices.is_some_and(|a| a.value() >= accessors)) {
+        return Err("the controller model is not glTF: a skin names an accessor it does not have".into());
     }
     let document = gltf::Document::from_json(json).map_err(not_gltf)?;
     let blob = unchecked.blob.as_deref();
@@ -145,6 +249,9 @@ pub fn parse(glb: &[u8], animatable: &[String]) -> Result<Model, String> {
     let mut indices_seen = 0usize;
     for n in doc.nodes() {
         let Some(mesh) = n.mesh() else { continue };
+        if shows_a_state(n.name().unwrap_or_default()) {
+            continue;
+        }
         for primitive in mesh.primitives() {
             if primitive.mode() != gltf::mesh::Mode::Triangles {
                 continue;
@@ -161,6 +268,11 @@ pub fn parse(glb: &[u8], animatable: &[String]) -> Result<Model, String> {
             let normals_fit = primitive.get(&gltf::Semantic::Normals).is_none_or(|a| fits(&a, vec3));
             let uvs_fit = primitive.get(&gltf::Semantic::TexCoords(0)).is_none_or(|a| fits(&a, uv));
             let indices_fit = primitive.indices().is_none_or(|a| fits(&a, index));
+            // A skin is only for telling parts apart: one whose data does not fit is passed over.
+            let joints_fit = primitive.get(&gltf::Semantic::Joints(0)).is_some_and(|a| fits(&a, |t, d| matches!((t, d), (T::U8 | T::U16, D::Vec4))));
+            let weights_fit =
+                primitive.get(&gltf::Semantic::Weights(0)).is_some_and(|a| fits(&a, |t, d| matches!((t, d), (T::F32 | T::U8 | T::U16, D::Vec4))));
+            let skin = n.skin().filter(|_| joints_fit && weights_fit);
             if !(fits(&at, vec3) && normals_fit && uvs_fit && indices_fit) {
                 return Err("the controller model has a mesh its own data does not hold".into());
             }
@@ -183,6 +295,15 @@ pub fn parse(glb: &[u8], animatable: &[String]) -> Result<Model, String> {
             let positions: Vec<[f32; 3]> = positions.collect();
             let normals: Vec<[f32; 3]> = reader.read_normals().map(Iterator::collect).unwrap_or_default();
             let uvs: Vec<[f32; 2]> = reader.read_tex_coords(0).map(|t| t.into_f32().collect()).unwrap_or_default();
+            let (bones, bind) = match &skin {
+                Some(skin) => {
+                    let joints: Vec<[u16; 4]> = reader.read_joints(0).map(|j| j.into_u16().collect()).unwrap_or_default();
+                    let weights: Vec<[f32; 4]> = reader.read_weights(0).map(|w| w.into_f32().collect()).unwrap_or_default();
+                    let nodes: Vec<usize> = skin.joints().take(MAX_NODES).map(|j| j.index()).collect();
+                    (strongest_bones(positions.len(), &joints, &weights, &nodes), bind_frames(skin, &nodes, blob))
+                }
+                None => (Vec::new(), Vec::new()),
+            };
             let indices: Vec<u32> = match reader.read_indices() {
                 Some(i) => i.into_u32().collect(),
                 None => (0..positions.len() as u32).collect(),
@@ -200,6 +321,7 @@ pub fn parse(glb: &[u8], animatable: &[String]) -> Result<Model, String> {
                 })
                 .collect();
             let pbr = primitive.material().pbr_metallic_roughness();
+            let wants_picture = pbr.base_color_texture().is_some();
             let image = match pbr.base_color_texture().map(|t| t.texture().source()) {
                 Some(source) => match image_of.get(&source.index()) {
                     Some(at) => *at,
@@ -215,7 +337,16 @@ pub fn parse(glb: &[u8], animatable: &[String]) -> Result<Model, String> {
                 },
                 None => None,
             };
-            meshes.push(Mesh { node: n.index(), vertices, indices, colour: pbr.base_color_factor(), image });
+            meshes.push(Mesh {
+                node: n.index(),
+                vertices,
+                indices,
+                colour: pbr.base_color_factor(),
+                image,
+                picture_lost: wants_picture && image.is_none(),
+                bones,
+                bind,
+            });
         }
     }
     if meshes.is_empty() {
@@ -241,6 +372,112 @@ pub fn parse(glb: &[u8], animatable: &[String]) -> Result<Model, String> {
     let stick_node = find_stick(&nodes);
     let middles = middles(&nodes, &meshes);
     Ok(Model { nodes, meshes, images, animated, stick_node, middles })
+}
+
+/// For each of `count` vertices, the node of the joint that moves it most: `joints` and `weights`
+/// as the mesh gives them (the joints as places in the skin's list `nodes`). A vertex with no
+/// weight, or a joint the skin does not list, has none (`u16::MAX`). Empty unless both lists have
+/// a row for every vertex.
+fn strongest_bones(count: usize, joints: &[[u16; 4]], weights: &[[f32; 4]], nodes: &[usize]) -> Vec<u16> {
+    if joints.len() != count || weights.len() != count {
+        return Vec::new();
+    }
+    joints
+        .iter()
+        .zip(weights)
+        .map(|(j, w)| {
+            let strongest = (0..4).filter(|&k| w[k].is_finite() && w[k] > 0.0).max_by(|&a, &b| w[a].total_cmp(&w[b]));
+            strongest
+                .and_then(|k| nodes.get(usize::from(j[k])))
+                .and_then(|&node| u16::try_from(node).ok())
+                .filter(|&node| node != u16::MAX)
+                .unwrap_or(u16::MAX)
+        })
+        .collect()
+}
+
+/// Each joint of `skin` (the joints as nodes, `nodes`) with its frame at bind in the mesh's
+/// space: the inverse of its inverse bind matrix, from the asset's own buffer `blob`. Empty when
+/// the skin gives no matrices (glTF then means them all the identity: frames at the mesh's
+/// origin, which say nothing of where a part turns), or ones this cannot read, or fewer than it
+/// has joints; a joint whose matrix is not an invertible move-and-turn is left out.
+fn bind_frames(skin: &gltf::Skin, nodes: &[usize], blob: Option<&[u8]>) -> Vec<(u16, Mat4)> {
+    use gltf::accessor::{DataType as T, Dimensions as D};
+    let Some(accessor) = skin.inverse_bind_matrices() else { return Vec::new() };
+    if accessor.data_type() != T::F32 || accessor.dimensions() != D::Mat4 || !readable(&accessor, blob) || accessor.count() < nodes.len() {
+        return Vec::new();
+    }
+    let reader = skin.reader(|buffer| match buffer.source() {
+        gltf::buffer::Source::Bin => blob,
+        gltf::buffer::Source::Uri(_) => None,
+    });
+    let Some(matrices) = reader.read_inverse_bind_matrices() else { return Vec::new() };
+    nodes
+        .iter()
+        .zip(matrices)
+        .filter_map(|(&node, m)| {
+            let node = u16::try_from(node).ok().filter(|&n| n != u16::MAX)?;
+            Some((node, inverse(&to_f64(m))?))
+        })
+        .collect()
+}
+
+/// The parts of a controller its look tells apart: the body, and what a finger works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Part {
+    Body,
+    /// The lower face button (A, X).
+    LowerButton,
+    /// The upper face button (B, Y).
+    UpperButton,
+    /// The system or menu button.
+    System,
+    Trigger,
+    /// The grip button (squeeze).
+    Grip,
+    /// The stick, or the touchpad standing in for one.
+    Stick,
+}
+
+impl Part {
+    /// Every part, in the order of [`Part::index`].
+    pub const ALL: [Part; 7] = [Part::Body, Part::LowerButton, Part::UpperButton, Part::System, Part::Trigger, Part::Grip, Part::Stick];
+
+    /// Its place in [`Part::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The part a node of this name is, by the names runtimes give them (Meta's bones
+    /// `b_button_x`, `b_trigger_grip`, `b_thumbstick`; other runtimes' `trigger`, `squeeze`,
+    /// `trackpad`); `None` for a name that is none of them.
+    pub fn named(name: &str) -> Option<Part> {
+        let name = name.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+        if has(&["trigger_grip", "squeeze", "grip_button", "handgrip"]) {
+            Some(Part::Grip)
+        } else if has(&["trigger"]) {
+            Some(Part::Trigger)
+        } else if has(&["thumbstick", "joystick", "trackpad", "touchpad"]) {
+            Some(Part::Stick)
+        } else if has(&["button_oculus", "button_menu", "button_home", "button_system", "menu", "system"]) {
+            // Before the face buttons: Meta's bones all begin `b_`, so `b_button_oculus` is no B.
+            Some(Part::System)
+        } else if has(&["button_a", "button_x", "a_button", "x_button"]) {
+            Some(Part::LowerButton)
+        } else if has(&["button_b", "button_y", "b_button", "y_button"]) {
+            Some(Part::UpperButton)
+        } else {
+            None
+        }
+    }
+}
+
+/// Whether a node of this name shows a state of the controller only its picture tells (Meta's
+/// battery level, a quad whose picture the runtime changes): it is left out, as a plain quad
+/// would show nothing but a patch on the controller.
+fn shows_a_state(name: &str) -> bool {
+    name.to_ascii_lowercase().contains("batteryindicator")
 }
 
 /// The node of the stick (or the touchpad standing in for one), by the names runtimes give it.
@@ -380,6 +617,39 @@ pub fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     out
 }
 
+/// The inverse of `m`, a move-and-turn (its last row 0, 0, 0, 1; it may scale and shear): `None`
+/// for one that is not (a projection), that flattens space (its turn's determinant next to
+/// nothing) or that holds a number that is not one.
+pub fn inverse(m: &Mat4) -> Option<Mat4> {
+    if !m.iter().flatten().all(|v| v.is_finite()) || [m[0][3], m[1][3], m[2][3]].iter().any(|v| v.abs() > 1e-9) || (m[3][3] - 1.0).abs() > 1e-9 {
+        return None;
+    }
+    // The turn's rows are its columns' entries: a[r][c] = m[c][r].
+    let a = |r: usize, c: usize| m[c][r];
+    let cof = |r: usize, c: usize| {
+        let (r1, r2) = ((r + 1) % 3, (r + 2) % 3);
+        let (c1, c2) = ((c + 1) % 3, (c + 2) % 3);
+        a(r1, c1) * a(r2, c2) - a(r1, c2) * a(r2, c1)
+    };
+    let det = a(0, 0) * cof(0, 0) + a(0, 1) * cof(0, 1) + a(0, 2) * cof(0, 2);
+    let size = m.iter().take(3).flat_map(|c| c.iter().take(3)).fold(0.0f64, |s, v| s.max(v.abs()));
+    if !(det.is_finite() && det.abs() > 1e-12 * size.powi(3).max(f64::MIN_POSITIVE)) {
+        return None;
+    }
+    // The inverse turn: the cofactors transposed over the determinant (inv[r][c] = cof(c, r)).
+    let mut out = IDENTITY;
+    for (c, column) in out.iter_mut().take(3).enumerate() {
+        for (r, value) in column.iter_mut().take(3).enumerate() {
+            *value = cof(c, r) / det;
+        }
+    }
+    // The inverse move: the inverse turn applied to the move, negated.
+    let t = [m[3][0], m[3][1], m[3][2]];
+    let moved = [0, 1, 2].map(|r| -(0..3).map(|k| out[k][r] * t[k]).sum::<f64>());
+    out[3] = [moved[0], moved[1], moved[2], 1.0];
+    out.iter().flatten().all(|v| v.is_finite()).then_some(out)
+}
+
 /// A pose as a matrix (a turn, then a move).
 pub fn pose_matrix(pose: &Pose) -> Option<Mat4> {
     let [x, y, z] = pose.axes()?;
@@ -440,6 +710,72 @@ impl Model {
     /// it. Found when the model was read.
     pub fn stick(&self) -> Option<usize> {
         self.stick_node
+    }
+
+    /// The part node `node` is: the first of it and the nodes above it whose name is a part's
+    /// ([`Part::named`]).
+    fn part_at(&self, node: usize) -> Option<Part> {
+        let mut at = Some(node);
+        for _ in 0..=MAX_DEPTH {
+            let n = self.nodes.get(at?)?;
+            if let Some(part) = Part::named(&n.name) {
+                return Some(part);
+            }
+            at = n.parent;
+        }
+        None
+    }
+
+    /// The part each vertex of `mesh` is: where the mesh is skinned, the part of the joint that
+    /// moves it most (Meta's controllers are one mesh on a bone for each button); else the part
+    /// of the node it hangs on. The body where neither says.
+    pub fn vertex_parts(&self, mesh: &Mesh) -> Vec<Part> {
+        if mesh.bones.len() == mesh.vertices.len() {
+            let mut known = std::collections::HashMap::new();
+            mesh.bones.iter().map(|&bone| *known.entry(bone).or_insert_with(|| self.part_at(usize::from(bone)).unwrap_or(Part::Body))).collect()
+        } else {
+            vec![self.part_at(mesh.node).unwrap_or(Part::Body); mesh.vertices.len()]
+        }
+    }
+
+    /// What the model is made of, for the log: its meshes, triangles and pictures, the names of
+    /// the nodes with meshes on them, of the joints that move skinned vertices (with how many
+    /// each moves most), and of all the nodes (the first few of each).
+    pub fn summary(&self) -> String {
+        const NAMED: usize = 32;
+        let triangles: usize = self.meshes.iter().map(|m| m.indices.len() / 3).sum();
+        let lost = self.meshes.iter().filter(|m| m.picture_lost).count();
+        let name = |i: usize| self.nodes.get(i).map_or("?", |n| n.name.as_str());
+        let few = |mut names: Vec<String>| {
+            let more = names.len().saturating_sub(NAMED);
+            names.truncate(NAMED);
+            if more > 0 {
+                names.push(format!("{more} more"));
+            }
+            names.join(", ")
+        };
+        let mut meshes_on: Vec<String> = self.meshes.iter().map(|m| name(m.node).to_string()).collect();
+        meshes_on.dedup();
+        let mut moved: std::collections::BTreeMap<u16, usize> = std::collections::BTreeMap::new();
+        for bone in self.meshes.iter().flat_map(|m| &m.bones) {
+            *moved.entry(*bone).or_default() += 1;
+        }
+        let bones = moved.iter().map(|(b, n)| format!("{} {n}", if *b == u16::MAX { "none" } else { name(usize::from(*b)) })).collect();
+        // Where the joints turn at bind (the first skinned mesh's), where a skin says.
+        let bind: Vec<String> = self.meshes.iter().find(|m| !m.bind.is_empty()).map_or(Vec::new(), |m| {
+            // In millimetres (`+ 0.0`: no "-0.0").
+            let mm = |v: f64| v * 1e3 + 0.0;
+            m.bind.iter().map(|(b, f)| format!("{} ({:.1}, {:.1}, {:.1})", name(usize::from(*b)), mm(f[3][0]), mm(f[3][1]), mm(f[3][2]))).collect()
+        });
+        let bind = if bind.is_empty() { String::new() } else { format!("; joints at bind (mm) [{}]", few(bind)) };
+        format!(
+            "{} meshes ({lost} without their picture), {triangles} triangles, {} pictures; meshes on [{}]; skinned vertices by joint [{}]{bind}; nodes [{}]",
+            self.meshes.len(),
+            self.images.len(),
+            few(meshes_on),
+            few(bones),
+            few(self.nodes.iter().map(|n| n.name.clone()).collect())
+        )
     }
 }
 
@@ -537,6 +873,82 @@ mod tests {
     fn controller() -> Vec<u8> {
         let picture = png(2, 1);
         asset(&views(picture.len()), &accessors(POSITIONS, INDICES), NODES, &buffer([0, 1, 2], &picture))
+    }
+
+    /// [`controller`] as Meta's runtime hands models out: its picture KTX2, named only through
+    /// `KHR_texture_basisu` (no core `source`), which the asset says a reader needs.
+    fn basisu_controller() -> Vec<u8> {
+        // KTX2's own twelve-byte identifier: no picture format the image reader has.
+        let ktx2: &[u8] = &[0xAB, b'K', b'T', b'X', b' ', b'2', b'0', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+        let bin = buffer([0, 1, 2], ktx2);
+        let json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"extensionsUsed":["KHR_texture_basisu"],"extensionsRequired":["KHR_texture_basisu"],"buffers":[{{"byteLength":{}}}],"bufferViews":{},"accessors":{},"images":[{{"bufferView":4,"mimeType":"image/ktx2"}}],"textures":[{{"extensions":{{"KHR_texture_basisu":{{"source":0}}}}}}],"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[1,1,1,1],"baseColorTexture":{{"index":0}}}}}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2}},"indices":3,"material":0}}]}}],"nodes":{NODES}}}"#,
+            bin.len(),
+            views(ktx2.len()),
+            accessors(POSITIONS, INDICES)
+        );
+        glb(&json, &bin)
+    }
+
+    /// A model whose pictures only an extension names (Meta's KTX2) is read without them: the
+    /// same tree and triangle, its meshes saying their picture is lost so a host paints them.
+    #[test]
+    fn a_model_with_pictures_in_a_form_it_cannot_read_is_read_in_its_colours() {
+        let model = parse(&basisu_controller(), &names()).expect("read without its pictures");
+        assert!(model.images.is_empty());
+        assert_eq!(model.meshes.len(), 1);
+        assert!(model.meshes[0].picture_lost && model.meshes[0].image.is_none());
+        assert_eq!(model.meshes[0].indices, [0, 1, 2]);
+        assert_eq!(model.stick(), Some(1));
+        // A model it reads whole loses nothing.
+        let whole = parse(&controller(), &names()).expect("the model");
+        assert!(whole.meshes.iter().all(|m| !m.picture_lost));
+        assert_eq!(
+            whole.summary(),
+            "1 meshes (0 without their picture), 1 triangles, 1 pictures; meshes on [body]; skinned vertices by joint []; nodes [body, Thumbstick]"
+        );
+        // Each vertex goes with its strongest joint, as a node; none without weight or a joint
+        // the skin does not list, and nothing when the lists do not cover every vertex.
+        let joints = [[0, 1, 0, 0], [1, 0, 0, 0], [5, 0, 0, 0], [0, 0, 0, 0]];
+        let weights = [[0.25, 0.75, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, f32::NAN, 0.0, 0.0]];
+        assert_eq!(strongest_bones(4, &joints, &weights, &[7, 9]), [9, 9, u16::MAX, u16::MAX]);
+        assert!(strongest_bones(5, &joints, &weights, &[7, 9]).is_empty());
+        // Meta's bones and other runtimes' nodes name their parts; the rest is the body.
+        let named = |names: &[&str]| names.iter().map(|n| Part::named(n)).collect::<Vec<_>>();
+        assert_eq!(
+            named(&[
+                "b_button_x",
+                "b_button_b",
+                "b_button_oculus",
+                "b_trigger_front",
+                "b_trigger_grip",
+                "b_thumbstick",
+                "left_oculus_controller_world"
+            ]),
+            [Some(Part::LowerButton), Some(Part::UpperButton), Some(Part::System), Some(Part::Trigger), Some(Part::Grip), Some(Part::Stick), None]
+        );
+        assert_eq!(
+            named(&["Trigger", "squeeze", "trackpad", "menu_button", "body", ""]),
+            [Some(Part::Trigger), Some(Part::Grip), Some(Part::Stick), Some(Part::System), None, None]
+        );
+        assert!(Part::ALL.iter().enumerate().all(|(i, p)| p.index() == i));
+        // A skinned mesh's vertices are their bones' parts (the body without one); a mesh that is
+        // not skinned is all its node's part.
+        let mut model = whole.clone();
+        model.nodes[1].name = "b_thumbstick".into();
+        let mut mesh = model.meshes[0].clone();
+        assert_eq!(model.vertex_parts(&mesh), [Part::Body; 3], "the mesh's node is the body");
+        mesh.bones = vec![1, 0, u16::MAX];
+        assert_eq!(model.vertex_parts(&mesh), [Part::Stick, Part::Body, Part::Body]);
+        mesh.node = 1;
+        mesh.bones.clear();
+        assert_eq!(model.vertex_parts(&mesh), [Part::Stick; 3], "hung on the stick's node");
+        // Meta's battery quad is left out; the controller is not.
+        assert!(shows_a_state("left_batteryIndicatorQuad"));
+        assert!(!shows_a_state("left_oculus_controller_mesh") && !shows_a_state(""));
+        // Anything that is not a GLB is not taken apart.
+        assert!(without_pictures(b"not a model").is_none());
+        assert!(without_pictures(&basisu_controller()[..30]).is_none());
     }
 
     /// The moving part names a runtime would give for [`controller`]: the stick, one the model
@@ -916,6 +1328,124 @@ mod tests {
             let mut changed = whole.clone();
             changed[at] ^= 0xa5;
             let _ = parse(&changed, &names());
+        }
+    }
+
+    /// The trigger's frame at bind in the mesh's space for [`skinned`]: turned 30° about Z and
+    /// 20° about X, and standing off the mesh's origin.
+    fn trigger_frame() -> Mat4 {
+        let (sz, cz) = 30f64.to_radians().sin_cos();
+        let (sx, cx) = 20f64.to_radians().sin_cos();
+        let about_z: Mat4 = [[cz, sz, 0.0, 0.0], [-sz, cz, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        let about_x: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, cx, sx, 0.0], [0.0, -sx, cx, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        let mut m = mul(&about_z, &about_x);
+        m[3] = [0.01, -0.02, -0.05, 1.0];
+        m
+    }
+
+    /// A model as Meta's are made: one mesh skinned to a trigger bone and the body's, the bones
+    /// hanging on a root turned a quarter about X (so their nodes' own places are not where they
+    /// stand at bind in the mesh's space), the inverse bind matrices `ibm` (a 4 × 4 each, the
+    /// trigger's first; `None`: the skin gives none).
+    fn skinned(ibm: Option<&[Mat4]>) -> Vec<u8> {
+        let mut bin = floats(&[0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.02, 0.0]);
+        bin.extend([0u8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        bin.extend(floats(&[1.0, 0.0, 0.0, 0.0, 0.75, 0.25, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]));
+        bin.extend([0u16, 1, 2].iter().flat_map(|i| i.to_le_bytes()));
+        bin.extend([0, 0]);
+        let matrices = ibm.unwrap_or(&[]);
+        bin.extend(matrices.iter().flat_map(|m| floats(&m.iter().flatten().map(|v| *v as f32).collect::<Vec<_>>())));
+        let n = matrices.len();
+        let ibm_view = if n == 0 { String::new() } else { format!(r#",{{"buffer":0,"byteOffset":104,"byteLength":{}}}"#, 64 * n) };
+        let ibm_accessor = if n == 0 { String::new() } else { format!(r#",{{"bufferView":4,"componentType":5126,"count":{n},"type":"MAT4"}}"#) };
+        let skin = if matrices.is_empty() { r#"{"joints":[2,3]}"#.to_string() } else { r#"{"joints":[2,3],"inverseBindMatrices":4}"#.to_string() };
+        let (s, c) = std::f64::consts::FRAC_PI_4.sin_cos();
+        let json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"buffers":[{{"byteLength":{}}}],"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":36}},{{"buffer":0,"byteOffset":36,"byteLength":12}},{{"buffer":0,"byteOffset":48,"byteLength":48}},{{"buffer":0,"byteOffset":96,"byteLength":6}}{ibm_view}],"accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[0.01,0.02,0]}},{{"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"}},{{"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"}},{{"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}}{ibm_accessor}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}},"indices":3}}]}}],"skins":[{skin}],"nodes":[{{"name":"root","rotation":[{s},0,0,{c}],"scale":[0.5,0.5,0.5],"children":[1,2,3]}},{{"name":"r_controller_mesh","mesh":0,"skin":0}},{{"name":"b_trigger_front","translation":[0,0.02,-0.03]}},{{"name":"r_oculus_controller_world"}}]}}"#,
+            bin.len()
+        );
+        glb(&json, &bin)
+    }
+
+    /// A skinned mesh keeps each joint's frame at bind in the mesh's space, the inverse of its
+    /// inverse bind matrix (a frame turned and off the mesh's origin comes back as it was), not
+    /// where the joint's node stands under its parents. A skin without matrices, with fewer than
+    /// it has joints, or with one that flattens space keeps none for those joints, and the model
+    /// is still read.
+    #[test]
+    fn a_skinned_mesh_keeps_its_joints_frames_at_bind() {
+        let frame = trigger_frame();
+        let ibm = [inverse(&frame).expect("a frame inverts"), IDENTITY];
+        let model = parse(&skinned(Some(&ibm)), &[]).expect("the skinned model");
+        let mesh = &model.meshes[0];
+        assert_eq!(mesh.bones, [2, 2, 3], "the trigger's two vertices and the body's");
+        assert_eq!(mesh.bind.len(), 2);
+        assert_eq!((mesh.bind[0].0, mesh.bind[1].0), (2, 3));
+        assert!(close(&mesh.bind[0].1, &frame), "{:?}", mesh.bind[0].1);
+        assert!(close(&mesh.bind[1].1, &IDENTITY));
+        // The node's own place under the turned root is elsewhere: what the hinge was taken from.
+        let node = model.places(&[])[2].expect("the trigger's node");
+        assert!((0..3).map(|k| (node[3][k] - frame[3][k]).abs()).fold(0.0, f64::max) > 0.01, "{node:?}");
+        assert!(model.summary().contains("joints at bind (mm) [b_trigger_front (10.0, -20.0, -50.0), r_oculus_controller_world (0.0, 0.0, 0.0)]"));
+        // No matrices: no frames (glTF's identity would put every hinge at the origin).
+        let bare = parse(&skinned(None), &[]).expect("read without matrices");
+        assert_eq!(bare.meshes[0].bones, [2, 2, 3]);
+        assert!(bare.meshes[0].bind.is_empty());
+        // Fewer matrices than joints: none taken.
+        assert!(parse(&skinned(Some(&ibm[..1])), &[]).expect("read").meshes[0].bind.is_empty());
+        // A matrix that flattens space leaves its joint out; the other stays.
+        let mut flat = IDENTITY;
+        flat[1][1] = 0.0;
+        let one = parse(&skinned(Some(&[flat, IDENTITY])), &[]).expect("read");
+        assert_eq!(one.meshes[0].bind.iter().map(|(b, _)| *b).collect::<Vec<_>>(), [3]);
+    }
+
+    /// A move-and-turn's inverse undoes it (scaled and sheared too); one that flattens space, is a
+    /// projection or holds a number that is not one has none.
+    #[test]
+    fn a_move_and_turn_inverts() {
+        let mut m = trigger_frame();
+        m[0][1] += 0.3;
+        m[2] = m[2].map(|v| v * 2.5);
+        let back = mul(&m, &inverse(&m).expect("invertible"));
+        assert!(close(&back, &IDENTITY), "{back:?}");
+        assert!(close(&mul(&inverse(&m).unwrap(), &m), &IDENTITY));
+        let mut flat = m;
+        flat[2] = [0.0; 4];
+        assert_eq!(inverse(&flat), None);
+        let mut projection = m;
+        projection[0][3] = 0.5;
+        assert_eq!(inverse(&projection), None);
+        let mut wild = m;
+        wild[3][1] = f64::NAN;
+        assert_eq!(inverse(&wild), None);
+        let tiny = IDENTITY.map(|c| c.map(|v| v * 1e-3));
+        let mut tiny = tiny;
+        tiny[3][3] = 1.0;
+        assert!(inverse(&tiny).is_some(), "a small frame (millimetres) still inverts");
+    }
+
+    /// A skinned model with any digit of its JSON changed, or any byte of its binary chunk
+    /// flipped (the joints, the weights, the inverse bind matrices), is read or refused, never a
+    /// panic.
+    #[test]
+    fn a_skinned_model_with_any_number_changed_never_panics() {
+        let whole = skinned(Some(&[inverse(&trigger_frame()).unwrap(), IDENTITY]));
+        let json_end = 20 + u32::from_le_bytes([whole[12], whole[13], whole[14], whole[15]]) as usize;
+        for at in 20..json_end {
+            if !whole[at].is_ascii_digit() {
+                continue;
+            }
+            for digit in b'0'..=b'9' {
+                let mut changed = whole.clone();
+                changed[at] = digit;
+                let _ = parse(&changed, &[]);
+            }
+        }
+        for at in json_end..whole.len() {
+            let mut changed = whole.clone();
+            changed[at] ^= 0xa5;
+            let _ = parse(&changed, &[]);
         }
     }
 }

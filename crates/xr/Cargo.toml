@@ -22,13 +22,18 @@ neg_cmp_op_on_partial_ord = "allow"
 # The view maths and the session's decisions build everywhere and take no dependency.
 
 # The session itself: where wgpu has a Vulkan backend to share with an OpenXR runtime (a browser
-# has WebXR, not OpenXR, and macOS has neither).
-[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+# has WebXR, not OpenXR, and macOS has neither). Android is a standalone headset's (Meta Quest).
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))'.dependencies]
 ash = { workspace = true }
 log = { workspace = true }
 openxr = { workspace = true }
 thiserror = { workspace = true }
 wgpu = { workspace = true, features = ["vulkan"] }
+
+# The app's Java VM and activity, which the OpenXR loader and runtime are given on Android; the
+# NativeActivity glue (android-activity) sets them before the app's main runs.
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
 
 # Where the active OpenXR runtime is registered (`installed`).
 [target.'cfg(target_os = "windows")'.dependencies]

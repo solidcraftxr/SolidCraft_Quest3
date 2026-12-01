@@ -1,0 +1,14 @@
+{
+  "en": {
+    "prefs.vr.arc_contexts_none": "The tool arcs on a corner, an edge, a face, a profile, a part or a mixed selection, and in an open sketch, show their own tools.",
+    "prefs.vr.arc_contexts_reset": "Reset context arcs",
+    "prefs.vr.arc_contexts_some": "Arranged in the headset: the tool arcs on {contexts}.",
+    "vr.arc_context_caption": "{context} · {name}",
+    "vr.arc_context_corners": "Corner",
+    "vr.arc_context_edges": "Edge",
+    "vr.arc_context_faces": "Face",
+    "vr.arc_context_mixed": "Selection",
+    "vr.arc_context_parts": "Part",
+    "vr.arc_context_profiles": "Profile"
+  }
+}

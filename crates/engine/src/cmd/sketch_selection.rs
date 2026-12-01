@@ -5,6 +5,11 @@
 //! were picked, in pick order; the commands' hooks also check what kind of entity each is
 //! ([`kinds_fit`]: two lines for Parallel, a circle or arc for Concentric…), so a menu offers only
 //! constraints that apply. The commands still validate the geometry.
+//!
+//! A body's edge or vertex selected with a sketch entity is one of the pair too (#6348), as a
+//! constraint tool picks it: it goes in as its reference ([`model_operand`]), which the command
+//! projects into the sketch first, in its own undo step; its kind is what it projects to
+//! ([`model_projection`]), so a straight edge pairs as a line and a round one as a circle.
 
 use serde_json::{Value, json};
 
@@ -37,6 +42,8 @@ pub fn constraint_params(command: &str, selection: &[Sel], sketch: Option<&Sketc
     let rule = match (command, selection) {
         ("sketch.constraint.fix", _) => fix_preselection(selection).map(|ids| json!({"entities":ids})),
         ("sketch.constraint.polygon", _) => selected_ids(true, 3).map(|ids| json!({"lines":ids})),
+        // A sketch entity and a body's edge or vertex (#6348): no other rule takes one.
+        (_, [x, y]) if model_operand(x).is_some() || model_operand(y).is_some() => return model_pair(command, x, y),
         // Three or more curves: all of them equal, in pick order (#4985). Two keep the `a, b` form.
         ("sketch.constraint.equal", _) if selection.len() >= 3 => selected_ids(true, 3).map(|ids| json!({"curves":ids})),
         ("sketch.constraint.curvature", [SketchCurve { id: a, .. }, SketchCurve { id: b, .. }]) if a != b => Some(json!({"a":a,"b":b})),
@@ -98,6 +105,75 @@ fn fix_preselection(selection: &[Sel]) -> Option<Vec<&str>> {
     (1..=MAX_ENTITIES).contains(&ids.len()).then_some(ids)
 }
 
+/// A body's edge or vertex as the constraint commands take it among their operands (#6348):
+/// `{edge: [x,y,z], body}` (a point on the edge) or `{vertex: [x,y,z], body}`, which they project
+/// into the sketch first. `None` for anything else.
+pub fn model_operand(sel: &Sel) -> Option<Value> {
+    let (key, body, at) = match sel {
+        Sel::Edge { body, point, .. } => ("edge", body, point),
+        Sel::Vertex { body, point } => ("vertex", body, point),
+        _ => return None,
+    };
+    if !(at.x.is_finite() && at.y.is_finite() && at.z.is_finite()) {
+        return None;
+    }
+    let mut v = json!({key: [at.x, at.y, at.z]});
+    if !body.is_empty() {
+        v["body"] = json!(body);
+    }
+    Some(v)
+}
+
+/// What a body's edge or vertex of the selection projects to in the sketch being edited, as the
+/// constraint commands project it (`sketch_project::projected`), without changing anything: one
+/// piece of sketch geometry (a line, a circle or an arc, a point for an edge seen end on), or
+/// several. `None` for anything else, or what projects to nothing.
+pub fn model_projection(s: &Session, sel: &Sel) -> Option<Vec<crate::sketch::LinkGeom>> {
+    super::sketch_project::projected(s, &model_operand(sel)?)
+}
+
+/// The kind a body's edge or vertex is among a constraint's operands: what it projects to, when
+/// that is one piece.
+fn model_kind(s: &Session, sel: &Sel) -> Option<Kind> {
+    use crate::sketch::LinkGeom;
+    if matches!(sel, Sel::Vertex { .. }) {
+        return model_operand(sel).map(|_| Kind::Point);
+    }
+    match model_projection(s, sel)?.as_slice() {
+        [LinkGeom::Point(_)] => Some(Kind::Point),
+        [LinkGeom::Line(..)] => Some(Kind::Line),
+        [LinkGeom::Circle(..) | LinkGeom::Arc { .. }] => Some(Kind::Round),
+        [_] => Some(Kind::Curve),
+        _ => None,
+    }
+}
+
+/// A sketch entity and a body's edge or vertex (in either order), as the pair constraints take
+/// them (#6348): `a, b` in pick order (Midpoint's `point, line` for a point and a line). Two of
+/// the body's, or none of the sketch's, take nothing: a relation between fixed references ties
+/// nothing of the sketch.
+fn model_pair(command: &str, x: &Sel, y: &Sel) -> Option<Value> {
+    let operand = |s: &Sel| match s {
+        Sel::SketchPoint { id } | Sel::SketchCurve { id, sketch: None } => Some(json!(id)),
+        _ => None,
+    };
+    let (a, b) = match (operand(x), operand(y), model_operand(x), model_operand(y)) {
+        (Some(a), None, None, Some(b)) | (None, Some(b), Some(a), None) => (a, b),
+        _ => return None,
+    };
+    let point = |s: &Sel| matches!(s, Sel::SketchPoint { .. } | Sel::Vertex { .. });
+    match command.strip_prefix("sketch.constraint.")? {
+        "midpoint" => match (point(x), point(y)) {
+            (true, false) => Some(json!({"point": a, "line": b})),
+            (false, true) => Some(json!({"point": b, "line": a})),
+            (false, false) => Some(json!({"a": a, "b": b})),
+            (true, true) => None,
+        },
+        "coincident" | "tangent" | "equal" | "parallel" | "perpendicular" | "concentric" | "collinear" => Some(json!({"a": a, "b": b})),
+        _ => None,
+    }
+}
+
 /// Curve-pair constraints take exactly two distinct curves, as `a, b` in pick order.
 fn curve_pair(command: &str, selection: &[Sel]) -> Option<Value> {
     let pairs = [
@@ -149,7 +225,12 @@ fn kind(sketch: &Sketch, sel: &Sel) -> Option<Kind> {
 /// round curves, or a point with any curve; Horizontal/Vertical a
 /// single line. An origin axis counts as a line. Entities of no sketch never fit.
 pub fn kinds_fit(command: &str, selection: &[Sel], sketch: &Sketch) -> bool {
-    let Some(kinds) = selection.iter().map(|s| kind(sketch, s)).collect::<Option<Vec<Kind>>>() else { return false };
+    kinds_fit_with(command, selection, sketch, &|_| None)
+}
+
+/// [`kinds_fit`], a body's edge or vertex being of the kind `model` says (what it projects to).
+fn kinds_fit_with(command: &str, selection: &[Sel], sketch: &Sketch, model: &dyn Fn(&Sel) -> Option<Kind>) -> bool {
+    let Some(kinds) = selection.iter().map(|s| kind(sketch, s).or_else(|| model(s))).collect::<Option<Vec<Kind>>>() else { return false };
     let count = |k: Kind| kinds.iter().filter(|x| **x == k).count();
     let (n, p, l, r, c) = (kinds.len(), count(Kind::Point), count(Kind::Line), count(Kind::Round), count(Kind::Curve));
     match command.strip_prefix("sketch.constraint.").unwrap_or_default() {
@@ -184,7 +265,8 @@ pub fn params_for(command: &str, s: &Session, selection: &[Sel]) -> Option<Value
     // in its error, where a pick tool would start over a selection that cannot be completed.
     let stale = selection.iter().any(|sel| matches!(sel, Sel::SketchCurve { id, .. } if sketch.curve_index(id).is_none()));
     // Fix reads its own selection: a box's dimensions and constraint icons come along (#11663).
-    if command != "sketch.constraint.fix" && !stale && !kinds_fit(command, selection, sketch) {
+    // A body's edge or vertex is of the kind it projects to (#6348).
+    if command != "sketch.constraint.fix" && !stale && !kinds_fit_with(command, selection, sketch, &|sel| model_kind(s, sel)) {
         return None;
     }
     constraint_params(command, selection, Some(sketch))

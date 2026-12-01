@@ -192,6 +192,67 @@ fn cpu_picture(scene: &solidcraft_viewport::Scene, cam: &solidcraft_viewport::Ca
     solidcraft_engine::capture::Picture { rgba: canvas.rgba, renderer: "cpu" }
 }
 
+/// Paint a frame's output `out` of `viewport` into `target`, a texture in the renderer's format
+/// with one sample and no depth, for a host that draws the window offscreen (the headset app's
+/// window no one sees; the tests' fixture): the textures, every paint callback's prepare (which
+/// uploads the 3D view's scenes, so VR draws them), the frame compositor where one is installed
+/// (the panels' blur), the pass, and one submit. It does not wait for the GPU, and the renderer
+/// is unlocked again on return. How many paint jobs there were.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn paint_output(
+    viewport: egui::ViewportId,
+    ctx: &egui::Context,
+    out: &mut egui::FullOutput,
+    renderer: &std::sync::Arc<egui::epaint::mutex::RwLock<egui_wgpu::Renderer>>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    target: &wgpu::Texture,
+) -> usize {
+    let jobs = ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
+    let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [target.width(), target.height()], pixels_per_point: out.pixels_per_point };
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("offscreen UI") });
+    let mut renderer = renderer.write();
+    for (id, deltas) in out.textures_delta.set.drain() {
+        for delta in deltas {
+            renderer.update_texture(device, queue, id, &delta);
+        }
+    }
+    if let Some(effect) = &renderer.frame_compositor {
+        effect.begin_viewport(viewport.0.value());
+    }
+    let extra = renderer.update_buffers(device, queue, &mut encoder, &jobs, &screen);
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let composed =
+        renderer.frame_compositor.as_ref().is_some_and(|effect| effect.render(&renderer, &mut encoder, &view, &jobs, &screen, [0.0, 0.0, 0.0, 1.0]));
+    if !composed {
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("offscreen UI"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            })
+            .forget_lifetime();
+        renderer.render(&mut pass, &jobs, &screen);
+    }
+    // The prepares' own command buffers first: the scenes they upload are drawn by the encoder's pass.
+    queue.submit(extra.into_iter().chain([encoder.finish()]));
+    if let Some(effect) = &renderer.frame_compositor {
+        effect.submitted();
+    }
+    for id in out.textures_delta.free.drain() {
+        renderer.free_texture(&id);
+    }
+    jobs.len()
+}
+
 #[cfg(test)]
 mod test_support {
     /// Paint real egui textures and callbacks into a readable window target.
@@ -281,6 +342,7 @@ mod test_support {
         paint_egui_output_in(egui::ViewportId::ROOT, ctx, out, renderer, device, queue, output)
     }
 
+    /// [`super::paint_output`], then a wait until the GPU has drawn it, so the test reads it back.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn paint_egui_output_in(
         viewport: egui::ViewportId,
@@ -291,53 +353,9 @@ mod test_support {
         queue: &super::wgpu::Queue,
         output: &super::wgpu::Texture,
     ) -> usize {
-        use super::*;
-        let jobs = ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
-        let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [output.width(), output.height()], pixels_per_point: out.pixels_per_point };
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let mut renderer = renderer.write();
-        for (id, deltas) in out.textures_delta.set.drain() {
-            for delta in deltas {
-                renderer.update_texture(device, queue, id, &delta);
-            }
-        }
-        if let Some(effect) = &renderer.frame_compositor {
-            effect.begin_viewport(viewport.0.value());
-        }
-        let extra = renderer.update_buffers(device, queue, &mut encoder, &jobs, &screen);
-        let target = output.create_view(&Default::default());
-        let composed = renderer
-            .frame_compositor
-            .as_ref()
-            .is_some_and(|effect| effect.render(&renderer, &mut encoder, &target, &jobs, &screen, [0.0, 0.0, 0.0, 1.0]));
-        if !composed {
-            let mut pass = encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("fixture ordinary UI"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target,
-                        resolve_target: None,
-                        depth_slice: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                })
-                .forget_lifetime();
-            renderer.render(&mut pass, &jobs, &screen);
-        }
-        queue.submit(extra.into_iter().chain([encoder.finish()]));
-        if let Some(effect) = &renderer.frame_compositor {
-            effect.submitted();
-        }
-        for id in out.textures_delta.free.drain() {
-            renderer.free_texture(&id);
-        }
-        drop(renderer);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        jobs.len()
+        let jobs = super::paint_output(viewport, ctx, out, renderer, device, queue, output);
+        device.poll(super::wgpu::PollType::wait_indefinitely()).unwrap();
+        jobs
     }
 
     #[cfg(not(target_arch = "wasm32"))]

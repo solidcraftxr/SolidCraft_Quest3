@@ -338,6 +338,8 @@ fn try_read_font(path: &std::path::Path) -> Option<Vec<u8>> {
 
 /// Recursively search for matching font files up to a bounded depth, testing names with `matches`.
 #[cfg(not(target_arch = "wasm32"))]
+// Only the Windows, macOS and Linux CJK searches call this; Android has none of their folders.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn scan_dir_for_font(dir: &std::path::Path, depth_remaining: usize, matches: fn(&str) -> bool) -> Option<Vec<u8>> {
     scan_dir_for_font_where(dir, depth_remaining, matches, |_| true)
 }
@@ -606,6 +608,8 @@ fn draws_simplified_chinese(bytes: &[u8]) -> bool {
 /// one, on every desktop system (#3376: Linux and Windows searched only the fixed paths, so a
 /// Japanese CJK font drew the Chinese UI alone and its simplified characters showed as boxes).
 #[cfg(not(target_arch = "wasm32"))]
+// Android has none of the desktop folders below, so nothing is pushed there.
+#[cfg_attr(target_os = "android", allow(unused_mut))]
 fn chinese_font_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
     #[cfg(target_os = "windows")]

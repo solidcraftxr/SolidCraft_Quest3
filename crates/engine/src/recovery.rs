@@ -18,6 +18,24 @@ use solidcraft_doc::{Document, drawing};
 
 use crate::{EngineError, Result, Session};
 
+/// The data and cache folders a host named with [`use_app_dirs`].
+static APP_DIRS: std::sync::OnceLock<(PathBuf, PathBuf)> = std::sync::OnceLock::new();
+
+/// A host on a system whose environment names no per-user folders (Android: an app has its own
+/// files folder and no HOME or XDG variables) names SolidCraft's data folder and its cache
+/// folder; [`data_dir`], [`cache_dir`] and [`default_dir`] give them from now on instead of
+/// finding none, so autosave, Home's pictures, the import cache and plugins work there too. Set
+/// once per process, before anything reads the folders: `false` when they were named already
+/// (the first ones stay).
+pub fn use_app_dirs(data: PathBuf, cache: PathBuf) -> bool {
+    APP_DIRS.set((data, cache)).is_ok()
+}
+
+/// An environment variable naming a folder; an empty one names none.
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).filter(|d| !d.is_empty()).map(PathBuf::from)
+}
+
 /// The recovery folder: `SOLIDCRAFT_RECOVERY_DIR`, else the platform's per-user data folder.
 /// Spelled with long names (`vfs::long_names`): an agent's commands reach it by this path, and
 /// short (8.3) names are refused there.
@@ -30,7 +48,11 @@ pub fn default_dir() -> Option<PathBuf> {
     if let Some(d) = solidcraft_geom::env::var_os("RECOVERY_DIR").filter(|d| !d.is_empty()) {
         return Some(long_names(Path::new(&d)));
     }
-    let env = |k: &str| std::env::var_os(k).filter(|d| !d.is_empty()).map(PathBuf::from);
+    // The host's own folders hold no autosaves of an earlier app id to adopt.
+    if let Some(dir) = named_recovery_dir(APP_DIRS.get()) {
+        return Some(long_names(&dir));
+    }
+    let env = env_dir;
     let root = if cfg!(windows) {
         env("LOCALAPPDATA")?
     } else if cfg!(target_os = "macos") {
@@ -54,7 +76,14 @@ pub fn default_dir() -> Option<PathBuf> {
 /// `~/Library/Application Support/SolidCraft`, or `$XDG_DATA_HOME/solidcraft`
 /// (`~/.local/share/solidcraft`).
 pub fn data_dir() -> Option<PathBuf> {
-    let env = |k: &str| std::env::var_os(k).filter(|d| !d.is_empty()).map(PathBuf::from);
+    data_dir_from(APP_DIRS.get(), env_dir)
+}
+
+/// [`data_dir`] from the folders a host named and the environment `env` reads.
+fn data_dir_from(named: Option<&(PathBuf, PathBuf)>, env: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    if let Some((data, _)) = named {
+        return Some(data.clone());
+    }
     if cfg!(windows) {
         Some(env("LOCALAPPDATA")?.join("SolidCraft"))
     } else if cfg!(target_os = "macos") {
@@ -69,7 +98,14 @@ pub fn data_dir() -> Option<PathBuf> {
 /// `$XDG_CACHE_HOME/solidcraft` (`~/.cache/solidcraft`). Unlike the system's temporary folder, it
 /// is still there after a restart.
 pub fn cache_dir() -> Option<PathBuf> {
-    let env = |k: &str| std::env::var_os(k).filter(|d| !d.is_empty()).map(PathBuf::from);
+    cache_dir_from(APP_DIRS.get(), env_dir)
+}
+
+/// [`cache_dir`] from the folders a host named and the environment `env` reads.
+fn cache_dir_from(named: Option<&(PathBuf, PathBuf)>, env: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    if let Some((_, cache)) = named {
+        return Some(cache.clone());
+    }
     if cfg!(windows) {
         Some(env("LOCALAPPDATA")?.join("SolidCraft"))
     } else if cfg!(target_os = "macos") {
@@ -77,6 +113,11 @@ pub fn cache_dir() -> Option<PathBuf> {
     } else {
         Some(env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))?.join("solidcraft"))
     }
+}
+
+/// The recovery folder in the data folder a host named, if it named one.
+fn named_recovery_dir(named: Option<&(PathBuf, PathBuf)>) -> Option<PathBuf> {
+    named.map(|(data, _)| data.join("recovery"))
 }
 
 /// The recovery folder under the per-user data `root`. Windows and macOS name the app's folder
@@ -518,6 +559,26 @@ mod tests {
     fn recovery_dirs_are_named_per_platform() {
         assert_eq!(super::dir_under(Path::new("/data"), false), Path::new("/data/solidcraft/recovery"));
         assert_eq!(super::dir_under(Path::new("/data"), true), Path::new("/data/SolidCraft/recovery"));
+    }
+
+    /// A host's own folders (the headset app's on Android) win over whatever the environment says.
+    #[test]
+    fn named_app_dirs_come_before_the_environment() {
+        let named = (PathBuf::from("/app/files/solidcraft"), PathBuf::from("/app/files/cache"));
+        let env = |_: &str| Some(PathBuf::from("/home/someone"));
+        assert_eq!(super::data_dir_from(Some(&named), env), Some(named.0.clone()));
+        assert_eq!(super::cache_dir_from(Some(&named), env), Some(named.1.clone()));
+        assert_eq!(super::named_recovery_dir(Some(&named)), Some(PathBuf::from("/app/files/solidcraft/recovery")));
+        assert_eq!(super::named_recovery_dir(None), None);
+        assert!(super::data_dir_from(None, env).is_some_and(|d| d.starts_with("/home/someone")));
+    }
+
+    /// Android sets neither HOME nor the XDG folders: without folders a host named there are none,
+    /// and what needs them is off rather than written somewhere wrong.
+    #[test]
+    fn without_named_dirs_or_home_there_is_no_data_dir() {
+        assert_eq!(super::data_dir_from(None, |_| None), None);
+        assert_eq!(super::cache_dir_from(None, |_| None), None);
     }
 
     use super::*;

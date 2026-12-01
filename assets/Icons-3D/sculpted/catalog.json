@@ -1,0 +1,6761 @@
+[
+  {
+    "id": "accessibility",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "accessibility.svg",
+    "source_sha256": "13213912adb25942055e5c84e44e2547c631e6beff943aa6bb2de3cfdeb9df13",
+    "dimensions_mm": [
+      40.814,
+      45.0,
+      30.349
+    ],
+    "triangles": 448,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "activate",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "activate.svg",
+    "source_sha256": "161b429da5281445f9c9964522c4d03beb683158e2a8e1b334e2becd535351ea",
+    "dimensions_mm": [
+      45.0,
+      44.924,
+      28.127
+    ],
+    "triangles": 500,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "agent_chat",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "agent_chat.svg",
+    "source_sha256": "69cca475fa430afb87b0b1dd5cdcecba1d1addea5f7f007a8e89898f3636550b",
+    "dimensions_mm": [
+      45.0,
+      39.665,
+      24.75
+    ],
+    "triangles": 552,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "airfoil",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "airfoil.svg",
+    "source_sha256": "f180625764c24eb87bc5d064ac34b6e8ae3776cfe4c001b15b01b3aac5074bf3",
+    "dimensions_mm": [
+      45.0,
+      36.048,
+      18.296
+    ],
+    "triangles": 1228,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "align",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "align.svg",
+    "source_sha256": "1c90396636d4cbbdff89315a5bd538917e5e224e1a3d2570e736741812bdcbe5",
+    "dimensions_mm": [
+      45.0,
+      43.969,
+      27.595
+    ],
+    "triangles": 668,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "appearance",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "appearance.svg",
+    "source_sha256": "9bb3dceeeb64cbd88029f41b900c62f669d650cce539c935f47c73c4b874abcd",
+    "dimensions_mm": [
+      44.596,
+      44.899,
+      45.0
+    ],
+    "triangles": 1344,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "arc3",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "arc3.svg",
+    "source_sha256": "02cb547ddbcf812e08ad93e0200da27ac96c2a6084181b78f7d653cdb601e692",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.493
+    ],
+    "triangles": 688,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      25.292,
+      13.159
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "arc_center",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "arc_center.svg",
+    "source_sha256": "f819f4f67287a5798c55e1f271c119724084be825bbbf04169f20131e1e588d8",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      27.713
+    ],
+    "triangles": 778,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      25.541,
+      24.061
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "arc_slot",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "arc_slot.svg",
+    "source_sha256": "a83246bbd680c798a506fc5489d48c6a589c13ebe8ec71905e4634eca0481f45",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.232
+    ],
+    "triangles": 844,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      22.614,
+      18.215
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "arc_slot_center",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "arc_slot_center.svg",
+    "source_sha256": "6ebcd7afb1ef274947ee0b8783c11b13bd76b17761a16f762f4cd33eb025fba7",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.15
+    ],
+    "triangles": 908,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      27.167,
+      18.126
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "arc_tangent",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "arc_tangent.svg",
+    "source_sha256": "b477d4f41bf28776605d317730abd91532466827fea1b01e5b519b37a29edbd1",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      29.855
+    ],
+    "triangles": 584,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      31.139,
+      26.345
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "as_built",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "as_built.svg",
+    "source_sha256": "69658a2651c2bbe08cc3f544c0d271bfbdad3be5b921b4272cf69aa63643b738",
+    "dimensions_mm": [
+      43.929,
+      45.0,
+      34.72
+    ],
+    "triangles": 404,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "auto_constrain",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "auto_constrain.svg",
+    "source_sha256": "b83c76f9225fcb5c8fd7aa3d17fa0bb8a8a72b8dbd1a9f46de4b307051da057b",
+    "dimensions_mm": [
+      45.0,
+      43.207,
+      15.659
+    ],
+    "triangles": 516,
+    "part_count": 1,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "axis",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "axis.svg",
+    "source_sha256": "95fcc18ef276eb3aeb170876462f9960715c9dfdaa47a1be3d601472f19e3979",
+    "dimensions_mm": [
+      41.777,
+      45.0,
+      16.975
+    ],
+    "triangles": 552,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "axis_edge",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "axis_edge.svg",
+    "source_sha256": "0168bd6dce3b0a623e96653c18d76bd1b6f0f2f0adb3d2de5b9158fe6e8aae42",
+    "dimensions_mm": [
+      45.0,
+      38.952,
+      44.452
+    ],
+    "triangles": 216,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "axis_normal_to_face",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "axis_normal_to_face.svg",
+    "source_sha256": "1e98a019d7a7d598033b45245763a292fffb1cba05492b03cdeba412ae156100",
+    "dimensions_mm": [
+      38.864,
+      45.0,
+      25.568
+    ],
+    "triangles": 200,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "axis_through_cylinder",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "axis_through_cylinder.svg",
+    "source_sha256": "0bac5fc0f9b5a4834f7fecbc18d35b25cf292bc830cd66f0d3c8f999153efada",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      32.003
+    ],
+    "triangles": 372,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "untiled_dimensions_mm": [
+      28.636,
+      45.0,
+      28.636
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "axis_two_planes",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "axis_two_planes.svg",
+    "source_sha256": "473c78b714bc79c9e184b2dddefa1ce6fa8368a8b8eb27ac7ce54346162143ed",
+    "dimensions_mm": [
+      36.818,
+      45.0,
+      36.818
+    ],
+    "triangles": 372,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "axis_two_points",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "axis_two_points.svg",
+    "source_sha256": "75a05dc18c3148f642acdab0f35a76cecbd953151fc5644105bb77dce5193b31",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      9.073
+    ],
+    "triangles": 268,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "bendtable",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "bendtable.svg",
+    "source_sha256": "829a3022b88e0f3c50916694b84378a8e6a71de11b07fea54ff58a8524908ef0",
+    "dimensions_mm": [
+      45.0,
+      42.31,
+      25.946
+    ],
+    "triangles": 892,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "blend",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "blend.svg",
+    "source_sha256": "f93f78cff5e91e24c492b07de619d02d033b83fd5f7231a6318cde29d6c55a3a",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      27.67
+    ],
+    "triangles": 632,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      33.577,
+      24.014
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "blend_surface",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "blend_surface.svg",
+    "source_sha256": "713e9d071a31834b87f940d5711a9693496d439a3c073f3134b06e1c5283e070",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.789
+    ],
+    "triangles": 1320,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      22.382,
+      22.008
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "body",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "body.svg",
+    "source_sha256": "c585025a32ba3a69412d79a9102786dd7fca1287af7d4ec0dbc5c6ebea3f9471",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      34.342
+    ],
+    "triangles": 188,
+    "part_count": 1,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "boss",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "boss.svg",
+    "source_sha256": "6341950509a3343401ec0da8540a737e27d431754c9d35106d1e256171275d49",
+    "dimensions_mm": [
+      45.0,
+      27.0,
+      36.0
+    ],
+    "triangles": 408,
+    "part_count": 2,
+    "fill_exception": true,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false,
+    "fill_exception_reason": "User requested a shorter orange boss and explicitly waived reaching the top of the icon box."
+  },
+  {
+    "id": "boundary",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "boundary.svg",
+    "source_sha256": "a48cffb4becbdf8aa1bf22724049cf407031d52ee082cf853fb060ef59e4f0ab",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.968
+    ],
+    "triangles": 1320,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      26.18,
+      22.201
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "boundary_fill",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "boundary_fill.svg",
+    "source_sha256": "df5d59ff73c56db0a0d3849a46a821bbc885b9e5ea3b92ce36a8c15e02714a1c",
+    "dimensions_mm": [
+      44.226,
+      45.0,
+      44.226
+    ],
+    "triangles": 744,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "bounding_solid",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "bounding_solid.svg",
+    "source_sha256": "75c59039e9adfffc0f52d859d0be363b39b7924894b025f8ef41ea052c241a9a",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      45.0
+    ],
+    "triangles": 396,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "box",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "box.svg",
+    "source_sha256": "aae36313b650d2ba2aaafe05d75709695c8e3cb01fefb879592aa817b3f641db",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      44.452
+    ],
+    "triangles": 1328,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "break",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "break.svg",
+    "source_sha256": "b98541c1acd1cca412d12736c456170616f9ce9162b41f2c0e075b277e3ee4f9",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      28.57
+    ],
+    "triangles": 540,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      18.0,
+      24.975
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "c_coincident",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_coincident.svg",
+    "source_sha256": "1f5da33f795fe0039fb6dabed78471e6ff16886b435c45a401d950b9bbad5615",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      21.475
+    ],
+    "triangles": 444,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      22.065,
+      17.406
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "c_collinear",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_collinear.svg",
+    "source_sha256": "48abac2a21debc63e10ec247de5f38a55502cf2b5553dd58703ab726a4b77f55",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      12.417
+    ],
+    "triangles": 56,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_concentric",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_concentric.svg",
+    "source_sha256": "11462d82541a252ef0bf804bda3b559db51eb296acaddd727824f481f70ae2c4",
+    "dimensions_mm": [
+      45.0,
+      44.915,
+      12.751
+    ],
+    "triangles": 440,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_equal",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_equal.svg",
+    "source_sha256": "becb7c7e570940e862eddc0810ab4e913c8e0e5c97723143f4b32bf07fde2d09",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      21.165
+    ],
+    "triangles": 244,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      24.978,
+      17.076
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "c_fix",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_fix.svg",
+    "source_sha256": "0377824c0b68d9eca8ddbb522b3df52eff7dcc91e0b489c549a44b00f0503112",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      32.657
+    ],
+    "triangles": 432,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      24.633,
+      45.0,
+      29.334
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "c_horizontal",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_horizontal.svg",
+    "source_sha256": "0668ea249ed6799de986e8e2809da23c33381d27ec26c623d15e8124b25fb3ba",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      19.164
+    ],
+    "triangles": 216,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      4.98,
+      14.941
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "c_hv",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_hv.svg",
+    "source_sha256": "35b8cbf2de785118212d83d953de159ca55a4ec7ef03dffd5a06d3d65803f99c",
+    "dimensions_mm": [
+      45.0,
+      42.167,
+      15.049
+    ],
+    "triangles": 56,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_midpoint",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_midpoint.svg",
+    "source_sha256": "72c7c9caafeec7a067fba570214dc8499b5bf6c1ca94723911fbc33a47d593b9",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      24.785
+    ],
+    "triangles": 336,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      18.621,
+      20.937
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "c_parallel",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_parallel.svg",
+    "source_sha256": "ecd4af5745f7e5352f5b351c52d8cc80faa2b58ff01a640835c36317de784292",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      15.53
+    ],
+    "triangles": 56,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_perpendicular",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_perpendicular.svg",
+    "source_sha256": "7834b3f302d0aba5f003a9c89c2ff64473b17035cc4a280967df49422ae8018c",
+    "dimensions_mm": [
+      45.0,
+      41.865,
+      32.52
+    ],
+    "triangles": 104,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_pierce",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_pierce.svg",
+    "source_sha256": "e3344bb2ec0a5e2f8dac5f693c27b5c89b6ff33bdbcba8b8e5851338e012b722",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      27.649
+    ],
+    "triangles": 1250,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_polygon",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_polygon.svg",
+    "source_sha256": "8efe1f0ab68ff200253a984ce00e1aa9f9c98bef816570d377c37fb89a1a4583",
+    "dimensions_mm": [
+      45.0,
+      38.977,
+      27.719
+    ],
+    "triangles": 242,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_smooth",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_smooth.svg",
+    "source_sha256": "0a3fd98e2816e36344e5ddcafbcc7dc7dd851c51098f472c2823e25f2e15c45d",
+    "dimensions_mm": [
+      45.0,
+      36.186,
+      26.53
+    ],
+    "triangles": 278,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_symmetry",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_symmetry.svg",
+    "source_sha256": "5f8aa8088259472e8fd78ced5d17c946ad48875ff9dafabc5d0653990ae5430a",
+    "dimensions_mm": [
+      45.0,
+      43.333,
+      17.604
+    ],
+    "triangles": 352,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_tangent",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_tangent.svg",
+    "source_sha256": "b282605f98dfa32910b4f2d14c44cc909886cd92dfa55e5d41023c5537cc8afd",
+    "dimensions_mm": [
+      45.0,
+      34.379,
+      28.906
+    ],
+    "triangles": 296,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "c_vertical",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "c_vertical.svg",
+    "source_sha256": "535393c83816b5211f8e2d879bbb550cddf63e88685a3744ba122c22212e80ed",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      19.164
+    ],
+    "triangles": 216,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      4.98,
+      45.0,
+      14.941
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "cam",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "cam.svg",
+    "source_sha256": "be5e08c7599efe43387be1ca204f209b53907b64271c302743aebdc9025500a5",
+    "dimensions_mm": [
+      39.824,
+      45.0,
+      13.359
+    ],
+    "triangles": 1116,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "camera",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "camera.svg",
+    "source_sha256": "57b12f069683d4b9ffb7123bc0c618ae29a6bac59f3878ecc44f886df3c09aeb",
+    "dimensions_mm": [
+      45.0,
+      41.447,
+      38.783
+    ],
+    "triangles": 656,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "canvas",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "canvas.svg",
+    "source_sha256": "da73101c799b4d3d8fa0c61707eefaa3675a6051ecd483c964d45aff6dc40fb2",
+    "dimensions_mm": [
+      45.0,
+      38.602,
+      21.001
+    ],
+    "triangles": 804,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "capture",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "capture.svg",
+    "source_sha256": "fbf16d4a14f73d17a084e0656c14aed0aae946ab8eba78ee7ed159727984bd41",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.714
+    ],
+    "triangles": 844,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "center_of_mass",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "center_of_mass.svg",
+    "source_sha256": "59385e56307845af0978720cde032a73e9c97e8509ad93382bc6ec1d8d32b5a9",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      43.125
+    ],
+    "triangles": 904,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "centerline",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "centerline.svg",
+    "source_sha256": "f1f084ee19f4ff0421b83bc055648452d7ddb011d463994222528cae62ad1e5c",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      14.962
+    ],
+    "triangles": 456,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "chain",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "chain.svg",
+    "source_sha256": "ad247cf60f93e7f8f8f980aef8840405b3addc9127018416ba2f8b8931262c19",
+    "dimensions_mm": [
+      43.006,
+      45.0,
+      24.79
+    ],
+    "triangles": 1024,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "chamfer",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "chamfer.svg",
+    "source_sha256": "c0515d56a6fbe9d5e7ff1ac232d42adeb49346997aed322e6c59aa336f9448e9",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      30.823
+    ],
+    "triangles": 244,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "checkpoint",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "checkpoint.svg",
+    "source_sha256": "3bd1823045f6cc038b3380f927c2fcebdd7fcbd100b1657790a483a062bba2d3",
+    "dimensions_mm": [
+      40.057,
+      45.0,
+      25.133
+    ],
+    "triangles": 448,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "circle",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "circle.svg",
+    "source_sha256": "7ad457a9c18c0b846c26dce7aacb392e953d6280c8f1f2a58033a13d46745890",
+    "dimensions_mm": [
+      45.0,
+      44.42,
+      21.159
+    ],
+    "triangles": 428,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "circle2",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "circle2.svg",
+    "source_sha256": "c24cd94253bd3490c840889b06a9f9c42a3784cdbcb06e18f95afeeeecf07477",
+    "dimensions_mm": [
+      44.917,
+      45.0,
+      21.832
+    ],
+    "triangles": 428,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "circle3",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "circle3.svg",
+    "source_sha256": "05412379c6ffd3225db9bd4d43d4c051b02ef6e31591eb2043aeeeb32ba5a021",
+    "dimensions_mm": [
+      42.682,
+      45.0,
+      19.868
+    ],
+    "triangles": 548,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "circle_tt",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "circle_tt.svg",
+    "source_sha256": "093d1613f8f83d9c14a0c9c1f485bdb7b78eecfa068f23324fb4ef9b1d7aba9e",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.417
+    ],
+    "triangles": 572,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "circle_ttt",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "circle_ttt.svg",
+    "source_sha256": "828262ffe7bb5e6c9425c07c89cbe6dbb80b90cfc7622eb0038714adb6c51352",
+    "dimensions_mm": [
+      45.0,
+      40.516,
+      16.595
+    ],
+    "triangles": 620,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "coil",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "coil.svg",
+    "source_sha256": "b90655dcc6690b2b803a52e9603a8404ecc9ec79ddf774c9d668de27611ce8ab",
+    "dimensions_mm": [
+      42.721,
+      45.0,
+      42.64
+    ],
+    "triangles": 1176,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "collision_auto",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "collision_auto.svg",
+    "source_sha256": "6880b27e4535ad6337e5b4682398e31c80b13f3c90e3670a1f2e62491422cc2b",
+    "dimensions_mm": [
+      34.797,
+      45.0,
+      27.416
+    ],
+    "triangles": 408,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "colored_components",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "colored_components.svg",
+    "source_sha256": "84ce846a16a8df87ae750d9aecb69baa6b44f1ab436b15fee8e340adb6b00645",
+    "dimensions_mm": [
+      39.304,
+      45.0,
+      32.468
+    ],
+    "triangles": 564,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "combine",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "combine.svg",
+    "source_sha256": "b114c13246d7d09855739141f0045d65706ef1e2332306b08795f9fbf167aefa",
+    "dimensions_mm": [
+      43.929,
+      45.0,
+      28.929
+    ],
+    "triangles": 564,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "compare",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "compare.svg",
+    "source_sha256": "6af7d9472008f72f74020c76692d18ca6a8ac85de7a28a73e8971414ce47c244",
+    "dimensions_mm": [
+      44.101,
+      45.0,
+      19.434
+    ],
+    "triangles": 1398,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "component",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "component.svg",
+    "source_sha256": "f499f394671f5bd88ecc292601dc132f4e32975574a489964436a67706e1690e",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      20.25
+    ],
+    "triangles": 564,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "compute",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "compute.svg",
+    "source_sha256": "24fefd276e20cb05829f2f236ab4d33fb6077fc8c3058871d8b5024d446bb15e",
+    "dimensions_mm": [
+      43.102,
+      45.0,
+      22.851
+    ],
+    "triangles": 432,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "cone",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "cone.svg",
+    "source_sha256": "9441c87cabeb0e287c03a27b2a321c327f905aff73696fd486603fcb28146b8e",
+    "dimensions_mm": [
+      40.5,
+      45.0,
+      40.5
+    ],
+    "triangles": 126,
+    "part_count": 1,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "configuration_table",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "configuration_table.svg",
+    "source_sha256": "063fe8066b918517ed1ba00ad98e5cd6e330b4126d76560a1d651f54342bdbe2",
+    "dimensions_mm": [
+      45.0,
+      42.31,
+      25.946
+    ],
+    "triangles": 1030,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "conic",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "conic.svg",
+    "source_sha256": "604efcb0342072286509c6489c51158cdb6320183e21f75827322153c429274a",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.874
+    ],
+    "triangles": 688,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      16.422,
+      13.565
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "constrain",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "constrain.svg",
+    "source_sha256": "5fa86e05e98c00d84c59a4aca2441cb8e84d2e718b9007ddab0dedd735d72e8b",
+    "dimensions_mm": [
+      43.727,
+      45.0,
+      23.598
+    ],
+    "triangles": 596,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "constrainer",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "constrainer.svg",
+    "source_sha256": "ba51c88a6f740a4bbf29655af700dba7136c0091c8ff4b18366a6f7f4d6ec528",
+    "dimensions_mm": [
+      45.0,
+      34.37,
+      26.686
+    ],
+    "triangles": 404,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "constraint_angle",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "constraint_angle.svg",
+    "source_sha256": "b9cae110a16910878275ef9c8f8aa8732efc186aaa76094f68ec39f42a4d7dcc",
+    "dimensions_mm": [
+      45.0,
+      34.377,
+      40.855
+    ],
+    "triangles": 672,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "constraint_concentric",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "constraint_concentric.svg",
+    "source_sha256": "a283165e34a88e311f180b6bc080dde68713441ca04074a9e9f4fff844b3aa4c",
+    "dimensions_mm": [
+      40.263,
+      45.0,
+      40.263
+    ],
+    "triangles": 248,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "constraint_distance",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "constraint_distance.svg",
+    "source_sha256": "b4ae34ae39120ca5ac08a145fbee805af528f0ffa74035a3a0c65ab620671c63",
+    "dimensions_mm": [
+      45.0,
+      42.539,
+      31.51
+    ],
+    "triangles": 794,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "constraint_flush",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "constraint_flush.svg",
+    "source_sha256": "f8b2977151e8262a7e51b6067126d4c51342e32b08588334f4a17c6e434306e9",
+    "dimensions_mm": [
+      45.0,
+      37.688,
+      32.625
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "constraint_insert",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "constraint_insert.svg",
+    "source_sha256": "96c7495f46c7a4ee594c3b66ba518c836b0c0c817ae6520fea91eae97f53f61e",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      35.354
+    ],
+    "triangles": 656,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      32.211,
+      45.0,
+      32.211
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "constraint_mate",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "constraint_mate.svg",
+    "source_sha256": "abe9003c414e7d39a7e6b8cf9f5461f63a310d6545b6375a308709f0a976c5da",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      36.797
+    ],
+    "triangles": 752,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      29.813,
+      33.75
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "constraint_point_on_axis",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "constraint_point_on_axis.svg",
+    "source_sha256": "28700f52ecb753d1e18bf932d984a0fbccc83144e34d1de9923f5793966ff270",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      30.156
+    ],
+    "triangles": 486,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      26.667,
+      45.0,
+      26.667
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "constraint_tangent",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "constraint_tangent.svg",
+    "source_sha256": "6e88e57d07fd4daf412c79d90a63dab46ef6ba7c5f8f2af8230b4706b546250c",
+    "dimensions_mm": [
+      44.357,
+      45.0,
+      36.771
+    ],
+    "triangles": 372,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "construction",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction.svg",
+    "source_sha256": "01fdb2b0ffe6154a898187895131aa48446a3d17280908f4ae5a20dbac395526",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      14.671
+    ],
+    "triangles": 324,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "construction_line",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line.svg",
+    "source_sha256": "6abcaa9524c4643719406c89fa0ae87104ab6951e0baac8c89e09a947e60a480",
+    "dimensions_mm": [
+      45.0,
+      38.385,
+      14.218
+    ],
+    "triangles": 306,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "construction_line_angle",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line_angle.svg",
+    "source_sha256": "a57a826ae9f1995f538d2e527ea31bb5a6b2fe9abe5ba47154793a9f963cf219",
+    "dimensions_mm": [
+      45.0,
+      36.794,
+      24.295
+    ],
+    "triangles": 244,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "construction_line_bisector",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line_bisector.svg",
+    "source_sha256": "b686302e631a2456c9d5c4fecfd301a4b8849986b92e1e3970c46567b6c045fc",
+    "dimensions_mm": [
+      45.0,
+      41.672,
+      26.608
+    ],
+    "triangles": 208,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "construction_line_horizontal",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line_horizontal.svg",
+    "source_sha256": "96e0ae19ad6e52468066777887ce9c9e1eef9a2d451be46c14dc6cd66ff5760f",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      19.241
+    ],
+    "triangles": 336,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      6.375,
+      15.023
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "construction_line_parallel",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line_parallel.svg",
+    "source_sha256": "a24b7ebb53287eeae470ad48cee7f88cfa16ce190337b194f626156de6cc2873",
+    "dimensions_mm": [
+      44.634,
+      45.0,
+      25.382
+    ],
+    "triangles": 56,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "construction_line_perpendicular",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line_perpendicular.svg",
+    "source_sha256": "073b1cb3178b9d7b3a13a098adc207bab765921c59402a6cc976438eedfc2125",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      26.016
+    ],
+    "triangles": 116,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "construction_line_tangent_at",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line_tangent_at.svg",
+    "source_sha256": "2b166dcf8604393d8d33a87d321127f6dad25156fe8c423bc4773dee080d73a5",
+    "dimensions_mm": [
+      45.0,
+      37.055,
+      24.141
+    ],
+    "triangles": 562,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "construction_line_tangent_external",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line_tangent_external.svg",
+    "source_sha256": "a4cdc02d68eae27ea04be0fcd9092385bb70acaec9c71e35a9a525b4f355d74a",
+    "dimensions_mm": [
+      45.0,
+      44.802,
+      23.237
+    ],
+    "triangles": 570,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "construction_line_tangent_two",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line_tangent_two.svg",
+    "source_sha256": "2dec669cb099678bab90d0949998dad33841c4b5fb0cfd47fa694acce88240c8",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.788
+    ],
+    "triangles": 984,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      26.105,
+      22.007
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "construction_line_vertical",
+    "family": "06_constraints",
+    "method": "desktop constraint sculpture",
+    "source_svg": "construction_line_vertical.svg",
+    "source_sha256": "37552424f6878e99dbb1be3b050e5b622d972e4c138a9b94dadd148f8bb4b4b3",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      19.241
+    ],
+    "triangles": 336,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/06_constraints.blend",
+    "untiled_dimensions_mm": [
+      6.375,
+      45.0,
+      15.023
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "contact_all",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "contact_all.svg",
+    "source_sha256": "fe0e177d682757c786372fa5fb4a286facd7641d2d2f312b74f0af9115e6538e",
+    "dimensions_mm": [
+      45.0,
+      41.86,
+      19.884
+    ],
+    "triangles": 664,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "contact_new",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "contact_new.svg",
+    "source_sha256": "c63a9e492abec1e088f97c5f139c968a8e3c110b68134b3886e653ec153564e8",
+    "dimensions_mm": [
+      45.0,
+      44.471,
+      31.235
+    ],
+    "triangles": 708,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "contact_off",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "contact_off.svg",
+    "source_sha256": "aa8fc38468a6d8eee0286df45cfcbf6f3c55d49abd751a18f2a2820faa4b6f26",
+    "dimensions_mm": [
+      43.929,
+      45.0,
+      34.821
+    ],
+    "triangles": 404,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "contact_sets",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "contact_sets.svg",
+    "source_sha256": "6d821b295109e883502f6c9bbed3dc693af784a4996763eddd5e7f8ef06d00d3",
+    "dimensions_mm": [
+      43.929,
+      45.0,
+      28.929
+    ],
+    "triangles": 564,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "convert_sheet",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "convert_sheet.svg",
+    "source_sha256": "0c5663c21194bd57e76c42462c0ad8a828a46324cf320c5e872a894a831eb800",
+    "dimensions_mm": [
+      45.0,
+      34.558,
+      23.478
+    ],
+    "triangles": 596,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "copy",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "copy.svg",
+    "source_sha256": "0521b3b6148dfba7fc70c53b6058f95ad5da1dffde5d53c62a9b6236ff3724fa",
+    "dimensions_mm": [
+      41.86,
+      45.0,
+      31.395
+    ],
+    "triangles": 752,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "curvature_comb",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "curvature_comb.svg",
+    "source_sha256": "b5b88bd5de8a2721114d41595255c626c190721ce2d8fcbcb9c2e985955cc9d9",
+    "dimensions_mm": [
+      45.0,
+      35.379,
+      22.752
+    ],
+    "triangles": 248,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "curvature_map",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "curvature_map.svg",
+    "source_sha256": "73b25ca4097b72eea2eed952969513a720e491b40490a89d5e59a9f71a1ae815",
+    "dimensions_mm": [
+      45.0,
+      23.614,
+      45.0
+    ],
+    "triangles": 750,
+    "part_count": 2,
+    "fill_exception": true,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false,
+    "fill_exception_reason": "User explicitly requested a short, low-profile or elongated form without added supporting geometry."
+  },
+  {
+    "id": "cut",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "cut.svg",
+    "source_sha256": "076bf70554da4226ea9dfc28117370a0844fc1c51d4d6ee0bde007fb10f8e45c",
+    "dimensions_mm": [
+      42.681,
+      45.0,
+      17.072
+    ],
+    "triangles": 1092,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "cylinder",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "cylinder.svg",
+    "source_sha256": "c48f093cde14b3e3b67ef5bf8b8e904d813fb7c4705bf8c92085060ea45321be",
+    "dimensions_mm": [
+      40.263,
+      45.0,
+      40.263
+    ],
+    "triangles": 252,
+    "part_count": 1,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "decal",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "decal.svg",
+    "source_sha256": "d8740556a696d98781681b89b87c32d0aee08f6b2e98b8884bdf5fc34675d1a1",
+    "dimensions_mm": [
+      45.0,
+      40.5,
+      10.575
+    ],
+    "triangles": 540,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "delete",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "delete.svg",
+    "source_sha256": "2e4795e28acbf19b89d29da6959fda4b13e834234fdbf71f61c1cee2d3293d99",
+    "dimensions_mm": [
+      41.625,
+      45.0,
+      32.625
+    ],
+    "triangles": 564,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "delete_face",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "delete_face.svg",
+    "source_sha256": "b4affc804c65ed49444526ae39354f94cf732e2f581c72a2a714ae7e25605e45",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      35.954
+    ],
+    "triangles": 712,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "dimension",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "dimension.svg",
+    "source_sha256": "d5ef9803d0d87522e43361b7b13a86c3888b1a747715c1c8bab6aba7d23e3f00",
+    "dimensions_mm": [
+      45.0,
+      37.306,
+      25.881
+    ],
+    "triangles": 284,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "dome",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "dome.svg",
+    "source_sha256": "ef9be9127737f4f476858489c6bb85d97684df029ab7a082f31d71afe3650c16",
+    "dimensions_mm": [
+      45.0,
+      22.5,
+      45.0
+    ],
+    "triangles": 766,
+    "part_count": 1,
+    "fill_exception": true,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false,
+    "fill_exception_reason": "User explicitly requested a short, low-profile or elongated form without added supporting geometry."
+  },
+  {
+    "id": "dots",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "dots.svg",
+    "source_sha256": "417fe923bb433db4f8701675523fe36b47aec8daa6848bba5ef30550f333fd0f",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      13.945
+    ],
+    "triangles": 548,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      9.375,
+      9.375
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "draft",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "draft.svg",
+    "source_sha256": "47e45aa121eb262a34efadae980ef45d721ada03eec02135bb8e5a474de34d22",
+    "dimensions_mm": [
+      42.81,
+      45.0,
+      34.016
+    ],
+    "triangles": 156,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "draft_analysis",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "draft_analysis.svg",
+    "source_sha256": "7528e7d041af7452c5b3f9b573e1427426588d7c703c4b42440c66ed234b9fe3",
+    "dimensions_mm": [
+      44.257,
+      45.0,
+      44.22
+    ],
+    "triangles": 1400,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_align_annotations",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_align_annotations.svg",
+    "source_sha256": "69719661cd857b4080a1462fac74bb769c7707b26333c504ccf58f0192e10de7",
+    "dimensions_mm": [
+      38.185,
+      45.0,
+      26.07
+    ],
+    "triangles": 616,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_align_views",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_align_views.svg",
+    "source_sha256": "eb5b1dec07968b8193d4db56cad168c4e2a4f9c363ebdb0f8039657e920cd95e",
+    "dimensions_mm": [
+      45.0,
+      36.454,
+      26.07
+    ],
+    "triangles": 428,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_auto_balloon",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_auto_balloon.svg",
+    "source_sha256": "7dcc2aab870f7989f39aa22a30b508394f41aefb8db2df07ec082024e2a61120",
+    "dimensions_mm": [
+      45.0,
+      41.585,
+      18.459
+    ],
+    "triangles": 1400,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_balloon",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_balloon.svg",
+    "source_sha256": "fb9bf8c3041657017b52896ab505741c68172944f1029c21aa699e52758e9163",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      27.113
+    ],
+    "triangles": 464,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_base_view",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_base_view.svg",
+    "source_sha256": "9ea6731bd92d368f6fc3e071f01a06d950ed525df2153b5707ec7b86e387d259",
+    "dimensions_mm": [
+      45.0,
+      39.6,
+      23.625
+    ],
+    "triangles": 396,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_centre_mark",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_centre_mark.svg",
+    "source_sha256": "145b149dc9d3916412b03dcb2cff57ef6af9e6e5f1532ecdebd58b1a1621ca5d",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      26.07
+    ],
+    "triangles": 324,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_chamfer_note",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_chamfer_note.svg",
+    "source_sha256": "2992ee315143ab8dce913d5fd2d6a50b334c1b5d4636b5d23c06097e4aaabd72",
+    "dimensions_mm": [
+      45.0,
+      40.814,
+      31.526
+    ],
+    "triangles": 240,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_check",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_check.svg",
+    "source_sha256": "bd5b99661ad5315af1bc597bf26d7a3596781bbed50b2a4cc09aa6e653aeeb57",
+    "dimensions_mm": [
+      41.943,
+      45.0,
+      27.113
+    ],
+    "triangles": 292,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_datum",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_datum.svg",
+    "source_sha256": "78e08c51e0ba686efa031df88844ffce8d6097910e8d5d7881e6f9b4da6f65fc",
+    "dimensions_mm": [
+      45.0,
+      41.647,
+      24.014
+    ],
+    "triangles": 336,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_detail_view",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_detail_view.svg",
+    "source_sha256": "5691e0b148575dd719a7002d868e8d1ffc9f5456ebe212347bb66e3314d355cd",
+    "dimensions_mm": [
+      45.0,
+      40.673,
+      26.07
+    ],
+    "triangles": 516,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_dimension",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_dimension.svg",
+    "source_sha256": "b7a51e7191378558da6089c0d7c0f40a5899c07535c2527594377ce5cff59b28",
+    "dimensions_mm": [
+      45.0,
+      41.969,
+      28.096
+    ],
+    "triangles": 472,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_dimension_chain",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_dimension_chain.svg",
+    "source_sha256": "52a9114d243796c68b270d23f380da056636646b8fa492d5048bab7c39c4a7e2",
+    "dimensions_mm": [
+      45.0,
+      40.909,
+      11.705
+    ],
+    "triangles": 636,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_dimension_suggest",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_dimension_suggest.svg",
+    "source_sha256": "10109c6cf1f00591d3709a2c2a23a3935454cbae75cac876d7f7d0ace6691ab3",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      29.42
+    ],
+    "triangles": 464,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      30.313,
+      25.881
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "drawing_dimension_tidy",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_dimension_tidy.svg",
+    "source_sha256": "396284c5e4bf59f06019f262f923f0eff679d875286c97dfa6d0097b697d5c18",
+    "dimensions_mm": [
+      45.0,
+      34.576,
+      28.22
+    ],
+    "triangles": 360,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_edit_table",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_edit_table.svg",
+    "source_sha256": "aae87fdd37cb281ed0359c79980c343ee20c44bfcc0a90fc3b623965ecee3417",
+    "dimensions_mm": [
+      45.0,
+      39.375,
+      23.625
+    ],
+    "triangles": 1068,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_gdt",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_gdt.svg",
+    "source_sha256": "432b8cf6b04bdf0838204fcc035eaeec1fd7967443343d28669721650530266b",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      31.633
+    ],
+    "triangles": 698,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      30.0,
+      28.242
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "drawing_hatch",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_hatch.svg",
+    "source_sha256": "a7afbb704f19b0e58bc35b382c06d38a0ea97867b8aa4ce68af2a1fd71828911",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      31.633
+    ],
+    "triangles": 492,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      30.471,
+      28.242
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "drawing_hole_callout",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_hole_callout.svg",
+    "source_sha256": "051ec792ac1351d96829c4a3205d738a1457fd7e6d16460018fde2a4aaf4b6b9",
+    "dimensions_mm": [
+      43.853,
+      45.0,
+      25.405
+    ],
+    "triangles": 588,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_image",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_image.svg",
+    "source_sha256": "8a2e3b41cfa1fe04779f9c1237f5429736fc29e4054484680be6c8ada93132d2",
+    "dimensions_mm": [
+      45.0,
+      37.8,
+      23.625
+    ],
+    "triangles": 448,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_issue_revision",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_issue_revision.svg",
+    "source_sha256": "d82b17f46db4cf78973a340901822a32c71160663bfe65d212d8eb58865e67b3",
+    "dimensions_mm": [
+      45.0,
+      40.305,
+      27.595
+    ],
+    "triangles": 330,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_leader",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_leader.svg",
+    "source_sha256": "9443c07dcc0159586454c51b6e986599aae078f67d0a56777a5b860f607b641b",
+    "dimensions_mm": [
+      45.0,
+      34.312,
+      27.113
+    ],
+    "triangles": 384,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_model_dimensions",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_model_dimensions.svg",
+    "source_sha256": "38925133cbb9041a91b7b6f09c0e220498b7873eddf35b4000c0ef3038161f28",
+    "dimensions_mm": [
+      44.614,
+      45.0,
+      30.373
+    ],
+    "triangles": 508,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_note",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_note.svg",
+    "source_sha256": "afd44e499db2f8369ae51b97e3bebf6a6b429e5210bdf564c041d252cc92665f",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      30.81
+    ],
+    "triangles": 288,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_parts_list",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_parts_list.svg",
+    "source_sha256": "e6d9009b04cb8d0c3289c5ddf6e0f9ad721c2edcf4b1aa5c4a55cf45d0da5164",
+    "dimensions_mm": [
+      45.0,
+      41.25,
+      21.152
+    ],
+    "triangles": 664,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_parts_renumber",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_parts_renumber.svg",
+    "source_sha256": "4e0708baf2818e024a244908f61174a490610bc4efcc357222a548bb8e2c59c5",
+    "dimensions_mm": [
+      45.0,
+      40.823,
+      27.95
+    ],
+    "triangles": 356,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_print",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_print.svg",
+    "source_sha256": "515533f76f9f45f21f60886feca98b57a2c23547172ae06658214d799b05a291",
+    "dimensions_mm": [
+      45.0,
+      44.135,
+      26.07
+    ],
+    "triangles": 820,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_projected_view",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_projected_view.svg",
+    "source_sha256": "2ffd5d1bfac42c13a4b3c50faf761aa5a36b67009dbbd18b68454f2ba80728b3",
+    "dimensions_mm": [
+      44.599,
+      45.0,
+      28.51
+    ],
+    "triangles": 728,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_replace_model",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_replace_model.svg",
+    "source_sha256": "87f93b14b65f17b04784abf2ea6b80668c2c07dbfc7fcaccdccdebef1ec0f5f0",
+    "dimensions_mm": [
+      45.0,
+      42.857,
+      24.107
+    ],
+    "triangles": 684,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_resources",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_resources.svg",
+    "source_sha256": "abf334c197a8a754460565e4423548317a9880941fb227b140d8dbcfec8d5e97",
+    "dimensions_mm": [
+      43.163,
+      45.0,
+      24.107
+    ],
+    "triangles": 512,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_revision",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_revision.svg",
+    "source_sha256": "9f723552882c8c0b2decd6715ba9fa532edfaf23b711d769cb10dd0eefd2e26d",
+    "dimensions_mm": [
+      41.048,
+      45.0,
+      23.625
+    ],
+    "triangles": 328,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_revision_table",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_revision_table.svg",
+    "source_sha256": "463c709877cab9edb1935baec7bb0c65a369fa5162b5845989837bedce9af071",
+    "dimensions_mm": [
+      45.0,
+      41.25,
+      24.609
+    ],
+    "triangles": 584,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_revision_tag",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_revision_tag.svg",
+    "source_sha256": "d93447a3a648ce24563a0a8a5cedede6dbc9d4377aef78b8dab011e229bd1835",
+    "dimensions_mm": [
+      45.0,
+      43.046,
+      30.023
+    ],
+    "triangles": 256,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_section_view",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_section_view.svg",
+    "source_sha256": "3741fceae35c96373f84268b6306f26fd9024f1f6fa8559d4a5b47b5e88137d8",
+    "dimensions_mm": [
+      45.0,
+      34.548,
+      27.385
+    ],
+    "triangles": 388,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_sheet_sketch",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_sheet_sketch.svg",
+    "source_sha256": "7934e7d1308ca5c4882ae71a85337372bb0ca97a7165256d558f14f2aa3e35b1",
+    "dimensions_mm": [
+      45.0,
+      41.25,
+      28.194
+    ],
+    "triangles": 1400,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_space_annotations",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_space_annotations.svg",
+    "source_sha256": "7c59bc856b8ffee5a3fb9c82079f16e340b5d6225e32fd31b744e8448e279eb5",
+    "dimensions_mm": [
+      44.62,
+      45.0,
+      29.47
+    ],
+    "triangles": 1044,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_surface_texture",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_surface_texture.svg",
+    "source_sha256": "1265d2e1fc2720dc04b8cbf81bd38f90cf352e6e32d0ea9bff1b802083c47b4b",
+    "dimensions_mm": [
+      45.0,
+      36.44,
+      27.147
+    ],
+    "triangles": 168,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_update",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_update.svg",
+    "source_sha256": "54986334d3a09ea75c764291db2e5e1024c2de15ce7098ee2fcf2b79e24a8c6c",
+    "dimensions_mm": [
+      35.424,
+      45.0,
+      26.679
+    ],
+    "triangles": 506,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_view_auxiliary",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_view_auxiliary.svg",
+    "source_sha256": "6930f1ea546c7c28d62829cc8927b3072ee814cce45ebbc72e4c53b8b95b2709",
+    "dimensions_mm": [
+      45.0,
+      37.654,
+      24.815
+    ],
+    "triangles": 250,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_view_break",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_view_break.svg",
+    "source_sha256": "92deb3c762103230ec2f8eec404e55e671d0c207d1e6435ca93d463068308559",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      30.574
+    ],
+    "triangles": 620,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      31.94,
+      27.113
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "drawing_view_copy_to_sheet",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_view_copy_to_sheet.svg",
+    "source_sha256": "0a29741ca133a3617c56f285e3400a996be4485af102c6f4943436209b593901",
+    "dimensions_mm": [
+      45.0,
+      36.0,
+      23.625
+    ],
+    "triangles": 600,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_view_draft",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_view_draft.svg",
+    "source_sha256": "e10ac7cb078410817f01f59cc0ee7140049d7d3ee1b7bf398127aa936d4ab59f",
+    "dimensions_mm": [
+      45.0,
+      41.25,
+      24.609
+    ],
+    "triangles": 312,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_view_flat_pattern",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_view_flat_pattern.svg",
+    "source_sha256": "8e4c1928dac47ab9ee4159c42d41e7edb413ae6d75545d90507d71d11041bf66",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.5
+    ],
+    "triangles": 708,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_view_move_to_sheet",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_view_move_to_sheet.svg",
+    "source_sha256": "75c4206d1696d5172dfb488b549b6d6a7dc876c079306540cc56992bdee20d90",
+    "dimensions_mm": [
+      45.0,
+      36.0,
+      27.113
+    ],
+    "triangles": 468,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_view_pictorial",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_view_pictorial.svg",
+    "source_sha256": "d265e582d4b083ae1a8ef548eb92b9b19b2ed7fb2a3135c34705ee39eb5c63f7",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      33.488
+    ],
+    "triangles": 564,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drawing_weld",
+    "family": "07_drawing",
+    "method": "desktop annotation sculpture",
+    "source_svg": "drawing_weld.svg",
+    "source_sha256": "787162051a20f41eb5576d034af7463322ffbf8c8f9d45639773cef488e0d41e",
+    "dimensions_mm": [
+      45.0,
+      43.616,
+      13.416
+    ],
+    "triangles": 124,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/07_drawing.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "drive",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "drive.svg",
+    "source_sha256": "cfbdc6176b23ede12cb8f22f817f04ec16d53fabfc142bb6d47ce6d4db1e2673",
+    "dimensions_mm": [
+      44.789,
+      45.0,
+      18.725
+    ],
+    "triangles": 1204,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "dxf",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "dxf.svg",
+    "source_sha256": "1fe4dfda19883b9571e2a84a3bebd19b9f7478088a6c1d1121a1267704f5dd2c",
+    "dimensions_mm": [
+      34.041,
+      45.0,
+      24.427
+    ],
+    "triangles": 452,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "edge_continuity",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "edge_continuity.svg",
+    "source_sha256": "4d123de23c7cde0cb9c5072d48133f3fd21d2a88de583359332e11096a9f6ac7",
+    "dimensions_mm": [
+      45.0,
+      37.125,
+      23.063
+    ],
+    "triangles": 468,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "edit",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "edit.svg",
+    "source_sha256": "6aa91de3ed0837a7258cebf023115b227b10a1114c59601c6e25c1a8e31161b7",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      18.928
+    ],
+    "triangles": 1320,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      31.558,
+      45.0,
+      14.689
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "ellipse",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "ellipse.svg",
+    "source_sha256": "1601b86da9022e61f95091bdadde131b6dd687c308246b1ebc5e0fae5e5ea2e0",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      21.072
+    ],
+    "triangles": 784,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      30.34,
+      16.977
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "emboss",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "emboss.svg",
+    "source_sha256": "71bfbd651442d27522bcd572f08a2befbff6225d6c63e126ec43e8dab223f821",
+    "dimensions_mm": [
+      45.0,
+      40.5,
+      14.85
+    ],
+    "triangles": 520,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "end_cap",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "end_cap.svg",
+    "source_sha256": "28cee6343e38288cc1716a8faad7f5a9cc8fa6646ba8532b7c89278d4180c5ad",
+    "dimensions_mm": [
+      45.0,
+      23.42,
+      25.568
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": true,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false,
+    "fill_exception_reason": "User explicitly requested a short, low-profile or elongated form without added supporting geometry."
+  },
+  {
+    "id": "end_cap_inward",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "end_cap_inward.svg",
+    "source_sha256": "4ebfd2b5bb7607a2c7a59deb79638d4b8eb567a53ad953afab341cdbb29b356b",
+    "dimensions_mm": [
+      45.0,
+      43.748,
+      26.323
+    ],
+    "triangles": 1396,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "end_cap_outward",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "end_cap_outward.svg",
+    "source_sha256": "f0012ce80768e76a0bcfa02fd6c25cfeb6dc1c7843d9488a6c833d6706181811",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.246
+    ],
+    "triangles": 784,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "untiled_dimensions_mm": [
+      32.571,
+      45.0,
+      21.429
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "environment_map",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "environment_map.svg",
+    "source_sha256": "69f1c10e01df7c81af474f56aa98e768233e5e7e70487d738ad79df75189bb48",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      45.0
+    ],
+    "triangles": 520,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "equation_curve",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "equation_curve.svg",
+    "source_sha256": "e9f8cfe5cf0c5351c55598f8ea55b551bc5e78ab54d24b3fcf9cadc21517079f",
+    "dimensions_mm": [
+      45.0,
+      41.538,
+      24.014
+    ],
+    "triangles": 520,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "explode",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "explode.svg",
+    "source_sha256": "4d60b1d2ec6b8068e4ef8fba48e8b39e20122c3b24a2e1a66135ae0b1620dba2",
+    "dimensions_mm": [
+      43.846,
+      45.0,
+      34.615
+    ],
+    "triangles": 564,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "export",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "export.svg",
+    "source_sha256": "f473c288eaaedebcf4c57dece3c537a84331db44e9bed073557c798fb1c78350",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      28.008
+    ],
+    "triangles": 596,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      30.937,
+      45.0,
+      24.375
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "extend",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "extend.svg",
+    "source_sha256": "bac9e6a5a29f4e2e7d5545489b2ff72869e4a2f4a60f730530e92a002581bad2",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      28.57
+    ],
+    "triangles": 372,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      21.361,
+      24.975
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "extrude",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "extrude.svg",
+    "source_sha256": "da1eab70a18295f70e1271cd180640a6876c320870d9ef28a056102550593660",
+    "dimensions_mm": [
+      35.327,
+      45.0,
+      25.234
+    ],
+    "triangles": 788,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "fastener",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "fastener.svg",
+    "source_sha256": "6a0a19e138605fc92e491b806f855f184f8d48d3776f4bdf90d66db5a106ea04",
+    "dimensions_mm": [
+      36.611,
+      45.0,
+      36.611
+    ],
+    "triangles": 1084,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "feature_group",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "feature_group.svg",
+    "source_sha256": "d7c81d5bd9f5e36d206a71b2305bf028cf448e1f542304ac23ebc239247603d4",
+    "dimensions_mm": [
+      45.0,
+      41.932,
+      29.148
+    ],
+    "triangles": 956,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "fillet",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "fillet.svg",
+    "source_sha256": "4bc2603490db59e69848e94572a9dc9298c96a6305b1b82cc2f022266b543a2b",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      31.5
+    ],
+    "triangles": 696,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "filter",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "filter.svg",
+    "source_sha256": "525923e228a51b2344fe6f19309396d8f10fec33758c04da90ac3209777e3fb5",
+    "dimensions_mm": [
+      44.024,
+      45.0,
+      44.024
+    ],
+    "triangles": 620,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "finish",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "finish.svg",
+    "source_sha256": "365110438d6badb27222bf35b9172eec7bace39bd5440e9d1cb28846ffcd3528",
+    "dimensions_mm": [
+      45.0,
+      37.016,
+      17.122
+    ],
+    "triangles": 44,
+    "part_count": 1,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "finish_edit",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "finish_edit.svg",
+    "source_sha256": "22e86a09622ff943c571a21977246f9b92b545b1320868fb5a0a40a577b70a71",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      23.423
+    ],
+    "triangles": 260,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      30.108,
+      19.485
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "fit_section",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "fit_section.svg",
+    "source_sha256": "f2069bbd9c585614067e54cf47eb9b5d8c39310cfc23942f02a5d4f50a54d876",
+    "dimensions_mm": [
+      45.0,
+      37.198,
+      23.46
+    ],
+    "triangles": 208,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "flange",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "flange.svg",
+    "source_sha256": "98508a9556d76d887ecec3e2ed117f99a1e03c8bd6157b23daf9214439caed9e",
+    "dimensions_mm": [
+      42.632,
+      42.632,
+      45.0
+    ],
+    "triangles": 352,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "flat",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "flat.svg",
+    "source_sha256": "26db2ec493c15aff27e7364dc69d9fe09ebe765aee04cc29f31cb78658c4f0db",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      42.476
+    ],
+    "triangles": 564,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      9.231,
+      39.808
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "fold",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "fold.svg",
+    "source_sha256": "e2ad95e4652a588969c4df1e80905cc99d79f8c0747778d912ba39c1288ec660",
+    "dimensions_mm": [
+      45.0,
+      39.115,
+      41.611
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "folder",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "folder.svg",
+    "source_sha256": "a47f5ba260cbe1579af1ee2b0daa29f1a2ce51212bf9d982bbcc5449447dd113",
+    "dimensions_mm": [
+      45.0,
+      40.385,
+      24.808
+    ],
+    "triangles": 572,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "frame_member",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "frame_member.svg",
+    "source_sha256": "118676dc184afe4333322da9bf7fc78a0fb4008464404094a176acdb9f041d5d",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      23.906
+    ],
+    "triangles": 564,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      18.889,
+      20.0
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "frame_plate",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "frame_plate.svg",
+    "source_sha256": "773018e087086d9fca258c88512d8a8535068b8f19c7874caed77176dad5f8fa",
+    "dimensions_mm": [
+      45.0,
+      36.711,
+      17.526
+    ],
+    "triangles": 736,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "frame_trim",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "frame_trim.svg",
+    "source_sha256": "4440545321a675b5e33538317032703ae25208bbe569056480d6cf4bb8e3739b",
+    "dimensions_mm": [
+      45.0,
+      42.222,
+      26.667
+    ],
+    "triangles": 564,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "gear",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "gear.svg",
+    "source_sha256": "e79ae11076cba164328651588bafc1bca153ff34965793de4f92fd5d431e2118",
+    "dimensions_mm": [
+      44.756,
+      45.0,
+      14.118
+    ],
+    "triangles": 1440,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "graph",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "graph.svg",
+    "source_sha256": "ad07987aa1b2f9392ecf66e3ebbb862a30075d3487fb3caf7d00c13e04ba8c25",
+    "dimensions_mm": [
+      40.135,
+      45.0,
+      18.243
+    ],
+    "triangles": 614,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "gusset",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "gusset.svg",
+    "source_sha256": "8d5c83e5cf2a25cfc0dc34cff5cffe5b82fd046c3afd822e2045628f512e16d8",
+    "dimensions_mm": [
+      45.0,
+      39.938,
+      33.75
+    ],
+    "triangles": 448,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "gusset_side_center",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "gusset_side_center.svg",
+    "source_sha256": "71e0cbdd142af1b24a21344a1ce920acda2bb3c370ec76dca829f631cfd69a19",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.582
+    ],
+    "triangles": 404,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "untiled_dimensions_mm": [
+      26.413,
+      45.0,
+      18.587
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "gusset_side_negative",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "gusset_side_negative.svg",
+    "source_sha256": "b4a1c6ef5bd80fe7e1403e91bf59ecc5fb8a831ed2b8ca112b472906de7ee35f",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.582
+    ],
+    "triangles": 404,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "untiled_dimensions_mm": [
+      26.413,
+      45.0,
+      18.587
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "gusset_side_positive",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "gusset_side_positive.svg",
+    "source_sha256": "63a1edbc600744ca948e246045d65256202dd828115753ffc03e02519fe28afd",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.582
+    ],
+    "triangles": 404,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "untiled_dimensions_mm": [
+      26.413,
+      45.0,
+      18.587
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "hem",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "hem.svg",
+    "source_sha256": "b6a632a9c2fbde732bcfffd28ce23e6b5c5627b79733b61bdfc106a599f31e04",
+    "dimensions_mm": [
+      45.0,
+      42.5,
+      27.5
+    ],
+    "triangles": 882,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "hole",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "hole.svg",
+    "source_sha256": "6dcb49b46b06a495ef5303f618241b6739334e74730e5d36f0a1721eea56d48d",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.875
+    ],
+    "triangles": 1344,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "import",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "import.svg",
+    "source_sha256": "c89b5bd6796c20762a6acaa55652053043105eb7cfb8decae8a88a2ca8798ccc",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      28.008
+    ],
+    "triangles": 596,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      30.937,
+      45.0,
+      24.375
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "include",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "include.svg",
+    "source_sha256": "b7ce703d0c4d5f1f4fbbe8e209c3887fa9872452bdc937a498037224676b2340",
+    "dimensions_mm": [
+      44.416,
+      45.0,
+      29.221
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "infinite",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "infinite.svg",
+    "source_sha256": "81544c9f38faf04c53e4bcbda0e028dad701226ced0c5c315c852c061065897b",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.012
+    ],
+    "triangles": 1212,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "insert_mesh",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "insert_mesh.svg",
+    "source_sha256": "ad240a64cdb30d541268cc396ae6a501be54982c3dc473dc9a92d6ae2bc0d57f",
+    "dimensions_mm": [
+      45.0,
+      43.348,
+      35.171
+    ],
+    "triangles": 276,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "inspect",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "inspect.svg",
+    "source_sha256": "7ad7f366e34124dfdf64c0c53266db1ce046b97ae3864a046d516458594caf5a",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      13.659
+    ],
+    "triangles": 412,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "interference",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "interference.svg",
+    "source_sha256": "6812d8f4a2a99e855987edfbb1c94ad865437f5e57fc6ce7dd1ce28f3256246b",
+    "dimensions_mm": [
+      43.929,
+      45.0,
+      28.929
+    ],
+    "triangles": 564,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "intersect",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "intersect.svg",
+    "source_sha256": "9b285ad904ba8caaee9ed55968d710dc8ad1ff8477616b6ca9d16f71196d161a",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      18.948
+    ],
+    "triangles": 1436,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      30.733,
+      14.711
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "intersection_curve",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "intersection_curve.svg",
+    "source_sha256": "18220dda721d36a60ac832aab118f6e2e73b16835222ca4c51a8b63dcdbbf18a",
+    "dimensions_mm": [
+      45.0,
+      38.704,
+      23.743
+    ],
+    "triangles": 1400,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "iso_analysis",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "iso_analysis.svg",
+    "source_sha256": "e44d180d9bd8d273118a0098a97a0d70ebd70f3bc5f7a94f55e9ee2786c45352",
+    "dimensions_mm": [
+      45.0,
+      44.924,
+      44.913
+    ],
+    "triangles": 1398,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "iso_curve",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "iso_curve.svg",
+    "source_sha256": "ec2965f259a6a8dd5bf02f726f41f1cf02e47c11c592d66c5bf0ad6165b36999",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.8
+    ],
+    "triangles": 774,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      25.939,
+      22.02
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "joint",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "joint.svg",
+    "source_sha256": "a8eeb5e1f9a4164761b82358e85dfec76873d957b686308008ca6605db97acde",
+    "dimensions_mm": [
+      43.929,
+      45.0,
+      34.72
+    ],
+    "triangles": 404,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "joint_origin",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "joint_origin.svg",
+    "source_sha256": "d584ceae41fef3515e8490dbd5aae2079ee838aadd0e297693f71ad38790c7c7",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      45.0
+    ],
+    "triangles": 884,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "library",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "library.svg",
+    "source_sha256": "3f494bcd769491f7fc1a09a26bbd26a0accf2e2fe0145d9413c3f241e33c1968",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      20.357
+    ],
+    "triangles": 776,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "line",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "line.svg",
+    "source_sha256": "25edc5702da485c0b110e1ceff13871852d0d2588bd5b6ccf795dcc7ea114092",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.675
+    ],
+    "triangles": 288,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "line_mid",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "line_mid.svg",
+    "source_sha256": "68e554731b6be1cb331bbac872932340ec71967c2051490273bd230bb8c7def3",
+    "dimensions_mm": [
+      45.0,
+      41.143,
+      16.089
+    ],
+    "triangles": 288,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "lip",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "lip.svg",
+    "source_sha256": "ce0384315bdbb4a00d94dbc8cdb46a8263e94e2378b2c79c759836b145ad5a91",
+    "dimensions_mm": [
+      42.772,
+      42.772,
+      45.0
+    ],
+    "triangles": 1200,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      25.875,
+      45.0
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "list",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "list.svg",
+    "source_sha256": "41b1d79906e4ffbc0adbca47274f9a11bf0d6dce418612dc810562a2e2ad8ea3",
+    "dimensions_mm": [
+      45.0,
+      39.13,
+      18.709
+    ],
+    "triangles": 444,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "loft",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "loft.svg",
+    "source_sha256": "8dacf7f7107f454f094ff5bd5b7ee1d310b85bb3055236914c5b27ea628b3eb0",
+    "dimensions_mm": [
+      44.031,
+      45.0,
+      44.031
+    ],
+    "triangles": 536,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "material",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "material.svg",
+    "source_sha256": "bf30a1d9a4676122f0f49991da384baa508b1ba720bd5e9f4fe15dbd4d5f0def",
+    "dimensions_mm": [
+      44.75,
+      45.0,
+      44.75
+    ],
+    "triangles": 428,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "measure",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "measure.svg",
+    "source_sha256": "a5215707d781e99c0ff649757a73dbc586993a35b2550832a40f6343137bf100",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      26.777
+    ],
+    "triangles": 868,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      24.75,
+      23.063
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "mesh_body",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "mesh_body.svg",
+    "source_sha256": "9b9addff43f35584f1179ba94476916172b040bfde0b80bfbcebcccb04e2a306",
+    "dimensions_mm": [
+      45.0,
+      43.348,
+      35.171
+    ],
+    "triangles": 276,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "mesh_reduce",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "mesh_reduce.svg",
+    "source_sha256": "9f0684f915ab1ca5d5d1a1f331da96cd36c11ff60c14802eb71267f9e177456a",
+    "dimensions_mm": [
+      45.0,
+      42.306,
+      43.031
+    ],
+    "triangles": 600,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "min_radius",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "min_radius.svg",
+    "source_sha256": "260c0131be7659a5230aaa44e571fb9d31ae67fd3b233f7079f39c83f9467457",
+    "dimensions_mm": [
+      42.632,
+      42.632,
+      45.0
+    ],
+    "triangles": 702,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "mirror",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "mirror.svg",
+    "source_sha256": "2f8ee1fd2914f6a0003323afdc742e281fcdaa59004237c3789566fd8791d276",
+    "dimensions_mm": [
+      42.22,
+      45.0,
+      17.143
+    ],
+    "triangles": 188,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "motion_link",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "motion_link.svg",
+    "source_sha256": "c8c4eb281073eeb6998f138d76ac6be854f58566349bcd23e72e45362a2437f3",
+    "dimensions_mm": [
+      45.0,
+      44.976,
+      21.543
+    ],
+    "triangles": 1082,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "move",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "move.svg",
+    "source_sha256": "a53f84a578a9707b7a9dfd3cc7d43589472b0ba62ebaa1fa600d235ffaef2fb3",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      18.118
+    ],
+    "triangles": 408,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "new",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "new.svg",
+    "source_sha256": "a38d9e50bd1ce1b97ea9f0c3efa4e7c76f03134b40c43e313912e97e59c29017",
+    "dimensions_mm": [
+      40.0,
+      45.0,
+      27.5
+    ],
+    "triangles": 624,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "normal",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "normal.svg",
+    "source_sha256": "e88bb7ea044ec2af66641adeaaa7077b3d0fe0880eaa5943c41d1428660fa431",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      12.749
+    ],
+    "triangles": 28,
+    "part_count": 1,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "offset",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "offset.svg",
+    "source_sha256": "2a28bd6581fed9a60d33df66c81b004a31fa11fc48b189ee2eadf30e56a8a5ce",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      24.904
+    ],
+    "triangles": 184,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "offset_face",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "offset_face.svg",
+    "source_sha256": "87c5a75a3e20c75f71c23789678d609cb40ce23f44805ba1e6d6377cd6e7a745",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.246
+    ],
+    "triangles": 784,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "untiled_dimensions_mm": [
+      32.571,
+      45.0,
+      21.429
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "offset_surface",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "offset_surface.svg",
+    "source_sha256": "8186beef10d9615c629ec2152aeea6f9620c12938bc143a5b4d705ef79ec277b",
+    "dimensions_mm": [
+      45.0,
+      42.538,
+      19.248
+    ],
+    "triangles": 260,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "offset_symmetric",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "offset_symmetric.svg",
+    "source_sha256": "4cd8983413cfa87beab891386bab5fddddd858337ac6cae9c36980687a78de3b",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      24.899
+    ],
+    "triangles": 292,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "offset_two_sides",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "offset_two_sides.svg",
+    "source_sha256": "04bf3c54d135d6b9e8e4cd6624033039a205591bbd9294b12aa06762ac1d7bfe",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      24.901
+    ],
+    "triangles": 260,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "open",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "open.svg",
+    "source_sha256": "086526d4b0e50ad031be7b7c93e2f9cc79072a8a60c4e20b64a327bb28ee721d",
+    "dimensions_mm": [
+      45.0,
+      40.385,
+      24.808
+    ],
+    "triangles": 572,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "origin",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "origin.svg",
+    "source_sha256": "6f571c18c6f360a6fe1f6cbbb795b86ff0f30833f817742204b2610f9c7a5e6d",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      45.0
+    ],
+    "triangles": 884,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "params",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "params.svg",
+    "source_sha256": "cd2cf89c218eb00928a67b12e5e389eefbc925ce700877c296a9d6b0706e0ad8",
+    "dimensions_mm": [
+      45.0,
+      44.944,
+      16.072
+    ],
+    "triangles": 1398,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "paste",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "paste.svg",
+    "source_sha256": "8350e38ca796f577285d55714b9cce739f6aa78709cb7d6ee45c474fe862725e",
+    "dimensions_mm": [
+      39.6,
+      45.0,
+      27.113
+    ],
+    "triangles": 476,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "patch",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "patch.svg",
+    "source_sha256": "628481e403bbb72742c5f52803c1810c936562c55c4754dcb68015e0cda81b5e",
+    "dimensions_mm": [
+      45.0,
+      38.46,
+      23.929
+    ],
+    "triangles": 1398,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "path_flange",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "path_flange.svg",
+    "source_sha256": "36f1e68c68defbcbca6c3c9b9fc049d1cf6f94f1d9efec0a09f4b90c995fdbbb",
+    "dimensions_mm": [
+      45.0,
+      34.372,
+      17.74
+    ],
+    "triangles": 384,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "pattern",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "pattern.svg",
+    "source_sha256": "58f10cced9b57461b4142510cc630a6d13a7dc56b96a00ad72eca13f3294c88d",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.03
+    ],
+    "triangles": 1398,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "pattern_center",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "pattern_center.svg",
+    "source_sha256": "1a47f91bcaedb19144c74f2fd5a265686622ec7e18a5c3e44ec9f543fbafdeab",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      19.562
+    ],
+    "triangles": 752,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      12.073,
+      15.366
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "pattern_circ",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "pattern_circ.svg",
+    "source_sha256": "4d5004b1451061532093263aa80581458dacc3ce0a446188ff560d3f2dc332ac",
+    "dimensions_mm": [
+      45.0,
+      40.295,
+      15.366
+    ],
+    "triangles": 1128,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "pattern_flip",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "pattern_flip.svg",
+    "source_sha256": "d2e7d2f8b605f81783c711fa6b0b359d574a8f2aeafcaa7e6e3e3d30326ebf85",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      19.562
+    ],
+    "triangles": 972,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      30.541,
+      15.366
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "pattern_path",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "pattern_path.svg",
+    "source_sha256": "fe236ad89cc593479bb3418300b4402073c72bdb71b4c8ff8793a0f377b77e17",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      15.366
+    ],
+    "triangles": 752,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "pattern_rect",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "pattern_rect.svg",
+    "source_sha256": "ea28b3e0afd959dbebe2e5fe8ae0ec059243929d4a7dd8c25e39c61541e09b00",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.03
+    ],
+    "triangles": 1398,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "perforate",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "perforate.svg",
+    "source_sha256": "9f68acd16d2779535eb1ba4ac2846cfd7de0456e6bff8d115383494089e83e95",
+    "dimensions_mm": [
+      45.0,
+      37.229,
+      18.457
+    ],
+    "triangles": 1412,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "pipe",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "pipe.svg",
+    "source_sha256": "b7f5e07424bf2d497e7b4eec5720f182c0b7b34f3189db62d39592d7e652c05f",
+    "dimensions_mm": [
+      45.0,
+      43.537,
+      15.075
+    ],
+    "triangles": 420,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "placeholder",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "placeholder.svg",
+    "source_sha256": "d23d4a8bdf472e80f5763b3d6ce403f818ce1a8b7425ab952e114439e9079361",
+    "dimensions_mm": [
+      45.0,
+      44.999,
+      15.072
+    ],
+    "triangles": 384,
+    "part_count": 1,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plane",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane.svg",
+    "source_sha256": "2622129da30f27e0dcfc8a8b3715eac254732fac7ef3fe52243c5b169e29434a",
+    "dimensions_mm": [
+      45.0,
+      42.632,
+      20.132
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plane_along_path",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_along_path.svg",
+    "source_sha256": "6e83c7126a46aa3bad1ee0c39b02fcd372fd86903c5b1b9a088991bba9b8d434",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.183
+    ],
+    "triangles": 644,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      30.914,
+      12.828
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "plane_angle",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_angle.svg",
+    "source_sha256": "a5d18c6d0cf8c0ef3dcdd20ea838fa695ad2aff9c6f1697c9683c35ae30780e0",
+    "dimensions_mm": [
+      45.0,
+      36.255,
+      33.75
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plane_auto",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_auto.svg",
+    "source_sha256": "11912fabfbfdf7c109c8774156285780246e587f69faff6c9d7250e96748aba8",
+    "dimensions_mm": [
+      45.0,
+      34.342,
+      5.921
+    ],
+    "triangles": 188,
+    "part_count": 1,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plane_axis_point",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_axis_point.svg",
+    "source_sha256": "c75169dfad7e426cc2285ee4f1ea286dfe0683859a8e0334ce448181c9d554b0",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.031
+    ],
+    "triangles": 538,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      32.625,
+      18.0
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "plane_midplane",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_midplane.svg",
+    "source_sha256": "9bb3fa8c57a417d2eea0491b5a45ad209084aa77ab22aae88a44e9af99efa223",
+    "dimensions_mm": [
+      39.767,
+      45.0,
+      30.349
+    ],
+    "triangles": 564,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plane_perpendicular",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_perpendicular.svg",
+    "source_sha256": "ef8299d8292612fa0fe98aca3c7155de8139bb037d260422f746906c9d3e7d34",
+    "dimensions_mm": [
+      45.0,
+      37.895,
+      31.974
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plane_square_to_line",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_square_to_line.svg",
+    "source_sha256": "50189964785f0377bcc548e620201e360845d7b540036f02ef6c7c06b8cc2ca0",
+    "dimensions_mm": [
+      38.864,
+      45.0,
+      29.659
+    ],
+    "triangles": 216,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plane_tangent",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_tangent.svg",
+    "source_sha256": "de0ae4c30d154442bb4b5007abd4e946b7db0b9ec82426360499023881e6a32a",
+    "dimensions_mm": [
+      41.029,
+      45.0,
+      39.706
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plane_three_points",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_three_points.svg",
+    "source_sha256": "38a78aac440a7f7d41e2bfbeaa302e91299cd094e99645cf18574308d86ca212",
+    "dimensions_mm": [
+      45.0,
+      34.196,
+      11.918
+    ],
+    "triangles": 548,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plane_two_edges",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "plane_two_edges.svg",
+    "source_sha256": "1ccb151cbfee50c601485e29b8b746c4996a2f5277c4160f492ac2c81a3026ee",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.918
+    ],
+    "triangles": 432,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      32.625,
+      13.613
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "plastic_assign",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "plastic_assign.svg",
+    "source_sha256": "0cd57929194b5014d31290a3dd11839208fa216494d5f406bc3550fc9b6126e9",
+    "dimensions_mm": [
+      45.0,
+      39.938,
+      33.75
+    ],
+    "triangles": 676,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "plastic_rule",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "plastic_rule.svg",
+    "source_sha256": "4a6f748daafbb225c38fcc7a9d46ccefc989fbcc6570d682699fad48a2d8126f",
+    "dimensions_mm": [
+      45.0,
+      39.938,
+      37.125
+    ],
+    "triangles": 740,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "play",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "play.svg",
+    "source_sha256": "827ef6ff692ef5ab1c243a1c9d58d1c6e0426617180c90e39853162202337145",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      24.609
+    ],
+    "triangles": 204,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "point",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "point.svg",
+    "source_sha256": "f181920595a92a23c9d09cd530bacdeda11d3c8e4469f04784162274115902c0",
+    "dimensions_mm": [
+      45.0,
+      36.796,
+      25.685
+    ],
+    "triangles": 176,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "point_along_path",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "point_along_path.svg",
+    "source_sha256": "f60305db8f7d657d8c440be09b0d2e81713c88b8db016e7caca82ca5ee821639",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      27.336
+    ],
+    "triangles": 576,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      30.914,
+      23.658
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "point_center",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "point_center.svg",
+    "source_sha256": "192321230296830cfaf053eac4b4f2b20f67f41389f4f7d2cdf71fd573742f44",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      34.125
+    ],
+    "triangles": 504,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "point_edge_plane",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "point_edge_plane.svg",
+    "source_sha256": "cfbaf11f1ed47fd9e9a1eb09b164e020c918c71408e061461c3e537b8c8e1b68",
+    "dimensions_mm": [
+      45.0,
+      42.632,
+      37.658
+    ],
+    "triangles": 480,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "point_three_planes",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "point_three_planes.svg",
+    "source_sha256": "239fbcff48bb280464dbf953634b72b84bd34ce57125aa9f6602b2f7e6d9e708",
+    "dimensions_mm": [
+      45.0,
+      42.632,
+      37.658
+    ],
+    "triangles": 480,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "point_two_edges",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "point_two_edges.svg",
+    "source_sha256": "824f4952916c7859b553d15b4d8024eb5250434220d8457e9f4454d7e7a2e28f",
+    "dimensions_mm": [
+      45.0,
+      36.796,
+      25.685
+    ],
+    "triangles": 176,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "point_vertex",
+    "family": "05_construction",
+    "method": "construction geometry",
+    "source_svg": "point_vertex.svg",
+    "source_sha256": "f9c4af6b7d0f176217610073de70f1c7101ca9d7ae0b01695c3e428b4c1aef1c",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      35.722
+    ],
+    "triangles": 308,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/05_construction.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "polygon",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "polygon.svg",
+    "source_sha256": "d7bef1b347f3fc248e62fde19f32acb712824531ae89cdc8945efdcdcebb831b",
+    "dimensions_mm": [
+      45.0,
+      44.919,
+      15.889
+    ],
+    "triangles": 672,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "polygon_circumscribed",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "polygon_circumscribed.svg",
+    "source_sha256": "906932d9aeddc5400e4ad24abdb2daa4fc9314803c27cbb1986486a73f762072",
+    "dimensions_mm": [
+      42.671,
+      45.0,
+      19.836
+    ],
+    "triangles": 424,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "polygon_edge",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "polygon_edge.svg",
+    "source_sha256": "a0ec8a465aad94643bf5f25494dea86a73250512f79b8551cedad519c4401bed",
+    "dimensions_mm": [
+      45.0,
+      42.572,
+      19.79
+    ],
+    "triangles": 404,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "presspull",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "presspull.svg",
+    "source_sha256": "e3aea51f47ccf77da49afa87dc55b1c9db17dfc3f3492784692a94285e5d0c3b",
+    "dimensions_mm": [
+      45.0,
+      42.188,
+      33.75
+    ],
+    "triangles": 500,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "print_face",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "print_face.svg",
+    "source_sha256": "48d164050439b1337d68398ab6630f4bf968c5a63ba943bdebdcd7f6d7a373a5",
+    "dimensions_mm": [
+      45.0,
+      42.632,
+      38.487
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "project",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "project.svg",
+    "source_sha256": "1b9164469b4676c3d67930e758505a9937a57665be483dea7c3de49d50a67128",
+    "dimensions_mm": [
+      45.0,
+      42.685,
+      23.36
+    ],
+    "triangles": 568,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "project_surface",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "project_surface.svg",
+    "source_sha256": "be9e3da72114e34da60d4df7a96a53a67273cd47d9b875baae80511774291b44",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.8
+    ],
+    "triangles": 1320,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      25.932,
+      22.02
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "rack_pinion",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "rack_pinion.svg",
+    "source_sha256": "53f181ba73e4e0a63eeabec813185d709edc3466b1f2c328d6aa9cfb55203a43",
+    "dimensions_mm": [
+      45.0,
+      41.585,
+      16.877
+    ],
+    "triangles": 1398,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "reach",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "reach.svg",
+    "source_sha256": "0aeeabaac266a4789b6dda6271ad817dc93bfbafaa6d7c525467e36f7600cf22",
+    "dimensions_mm": [
+      42.941,
+      45.0,
+      24.598
+    ],
+    "triangles": 1012,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "rect",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "rect.svg",
+    "source_sha256": "23d821f78cf1c035ef6db242af91d6dbdee75d62404c89a2787b99c3d022035d",
+    "dimensions_mm": [
+      45.0,
+      34.37,
+      18.514
+    ],
+    "triangles": 348,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "rect3",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "rect3.svg",
+    "source_sha256": "023189b3a19b52f0ceab7d035b688300223e163eaa3a5be75b2ff21e0b6c481f",
+    "dimensions_mm": [
+      45.0,
+      40.026,
+      17.289
+    ],
+    "triangles": 468,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "rect_center",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "rect_center.svg",
+    "source_sha256": "ba2b3965ab2c89b66be80b75dc3b35d95fc88bee41fabb6c8a7d1290be137b3e",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      23.758
+    ],
+    "triangles": 536,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      29.81,
+      19.842
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "rect_edge_center",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "rect_edge_center.svg",
+    "source_sha256": "80be3e378bdf6c2edb2875c5e44af99b9416b401668ed035963c3e586b105049",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.513
+    ],
+    "triangles": 536,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      31.358,
+      18.514
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "rect_rounded",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "rect_rounded.svg",
+    "source_sha256": "be6cfa6bf8fcfa7f40b667fec7b9f4edf1177bcdc95c442f3a997df34036e9dd",
+    "dimensions_mm": [
+      45.0,
+      34.37,
+      18.514
+    ],
+    "triangles": 464,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "refold",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "refold.svg",
+    "source_sha256": "6e9510c87f2ffb170988c9d0610eea92c31a3f910bc7de21e3634b284cad8518",
+    "dimensions_mm": [
+      45.0,
+      36.318,
+      36.775
+    ],
+    "triangles": 748,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "rename",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "rename.svg",
+    "source_sha256": "376127482f32849cbb6b520daf4c6ef082f5e230ff0fd30ce9f962b408997732",
+    "dimensions_mm": [
+      45.0,
+      42.474,
+      27.666
+    ],
+    "triangles": 388,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_all_shots",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_all_shots.svg",
+    "source_sha256": "2b6280a3e2a332967cfd4ff54c031c76075d1904337b5c78a43cad12d2b7ba41",
+    "dimensions_mm": [
+      45.0,
+      42.608,
+      20.724
+    ],
+    "triangles": 1258,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_appearance",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_appearance.svg",
+    "source_sha256": "d065904608cf14050c1ba5eb24416db5ebac509d5e1e6fdb60d7fe72edc524d1",
+    "dimensions_mm": [
+      43.916,
+      45.0,
+      36.867
+    ],
+    "triangles": 412,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_aspect_frame",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_aspect_frame.svg",
+    "source_sha256": "d9068bba18cfec26cfb718bce28d14519c71c37d9753f4d6364ccb955525ce0f",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      26.606
+    ],
+    "triangles": 480,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      32.848,
+      22.88
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "render_backdrop",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_backdrop.svg",
+    "source_sha256": "1be7c44e4a2b275555f5d98e12d4943782ec5adc3da1d9a96d684183c0f2765e",
+    "dimensions_mm": [
+      45.0,
+      43.313,
+      39.938
+    ],
+    "triangles": 520,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_cancel",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_cancel.svg",
+    "source_sha256": "1766605f523546180a725e65fcd431b55389a431b2b97382c08eabedc1ebc516",
+    "dimensions_mm": [
+      45.0,
+      40.398,
+      28.125
+    ],
+    "triangles": 652,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_check",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_check.svg",
+    "source_sha256": "de7760ecffae87ee0f9091ddfd054de410f4843ca7645c74f3b551a4c4ee31f5",
+    "dimensions_mm": [
+      45.0,
+      40.398,
+      29.148
+    ],
+    "triangles": 644,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_compare",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_compare.svg",
+    "source_sha256": "e0532b7e81960027e4ef29085b41c5c3acbad9a38e1362a9fc774d030aa0baba",
+    "dimensions_mm": [
+      45.0,
+      40.334,
+      24.014
+    ],
+    "triangles": 844,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_copy_look",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_copy_look.svg",
+    "source_sha256": "4a3a05d00fbf8a3619b21a8286ff2a1d4db262294fb5353e195c564e5378ab19",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      20.563
+    ],
+    "triangles": 1148,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_environment",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_environment.svg",
+    "source_sha256": "55ea0ea80b20c7c49abd135c5101e020d35e89bdcc284268dd1ef12778176ca8",
+    "dimensions_mm": [
+      45.0,
+      42.673,
+      29.429
+    ],
+    "triangles": 800,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_execute",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_execute.svg",
+    "source_sha256": "49ccde773969e50f3de1caeff5167059b01bf39397f5b56a53a6bf9203a0feb7",
+    "dimensions_mm": [
+      45.0,
+      40.398,
+      28.125
+    ],
+    "triangles": 560,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_export_image",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_export_image.svg",
+    "source_sha256": "3a70b45307ca15af7fbf95e9ec30215fb388cc1e12327318b68c32d62f1edf7f",
+    "dimensions_mm": [
+      45.0,
+      38.612,
+      25.895
+    ],
+    "triangles": 750,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_exposure",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_exposure.svg",
+    "source_sha256": "22b254bde0909eb962d8d6ce8e656ca17dec007fbdc76984142ee7b642a5bb3a",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      21.774
+    ],
+    "triangles": 792,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_fit_product",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_fit_product.svg",
+    "source_sha256": "95a2dd57ea5ca5e8924f25ce8871b9fec56d913c2098a1ad1c0d20daea85f3d8",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      24.643
+    ],
+    "triangles": 940,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_frame_guides",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_frame_guides.svg",
+    "source_sha256": "ddb43aed12305d32e39fbef021a275a4a919e8d4971642bf03408108177cf85f",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.275
+    ],
+    "triangles": 872,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      31.154,
+      18.26
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "render_from_material",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_from_material.svg",
+    "source_sha256": "907b99902c96c2cfe535240549c182852439d609b4f1d70a0cb914a83584b94e",
+    "dimensions_mm": [
+      43.916,
+      45.0,
+      40.12
+    ],
+    "triangles": 744,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_ground",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_ground.svg",
+    "source_sha256": "03b1fd20ba94e43c9e0cb285285e064e49011755045b7a338eba5ba1bb62f967",
+    "dimensions_mm": [
+      45.0,
+      36.563,
+      33.75
+    ],
+    "triangles": 520,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_image",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_image.svg",
+    "source_sha256": "0e64de1f1194db5247e20971fdc7e18b662789cd2fb356024eeefc2b066f57d9",
+    "dimensions_mm": [
+      45.0,
+      35.402,
+      21.001
+    ],
+    "triangles": 668,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_lens",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_lens.svg",
+    "source_sha256": "bc6c6e5e610df2ff880f5d68afced9e7a2720791a444f4419a8f74ccdb9d59d8",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      20.25
+    ],
+    "triangles": 768,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_library",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_library.svg",
+    "source_sha256": "d8d71c18a4faa116ed0dd212b0ad884770fa428eb8a9f1030d9e238abd124e4b",
+    "dimensions_mm": [
+      45.0,
+      34.535,
+      20.93
+    ],
+    "triangles": 548,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_light_area",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_light_area.svg",
+    "source_sha256": "ec8cc8aaf901d7bc8a01d4505b831232ded841c0a06fa4e904599f6a37fe4566",
+    "dimensions_mm": [
+      41.538,
+      45.0,
+      12.692
+    ],
+    "triangles": 404,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_light_by_highlight",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_light_by_highlight.svg",
+    "source_sha256": "df8f89fa63beaf5a8c8deaa9bcf9b3bcaeeb151d10ea17c691a5e1cd683f5f3d",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      33.875
+    ],
+    "triangles": 1044,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "untiled_dimensions_mm": [
+      29.577,
+      45.0,
+      30.634
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "render_light_point",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_light_point.svg",
+    "source_sha256": "86156a31f5ffa5a37ebef2241917ea5f564bb6c0dd5f04f52c72703628c55ecb",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      32.885
+    ],
+    "triangles": 788,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "untiled_dimensions_mm": [
+      29.577,
+      45.0,
+      29.577
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "render_light_spot",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_light_spot.svg",
+    "source_sha256": "a38e9af616a5533aae8ef237eb1b44e5c9979b3248c0f537c96a63793deb5369",
+    "dimensions_mm": [
+      38.25,
+      45.0,
+      38.25
+    ],
+    "triangles": 432,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_lighting_presets",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_lighting_presets.svg",
+    "source_sha256": "6e43a47e309383f4ee1e4844425b809fe1fdf03258630fa5c148763fdacb7b4b",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      21.875
+    ],
+    "triangles": 644,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_output_size",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_output_size.svg",
+    "source_sha256": "b24659d5f021e27e6f99b60cf4a5bf0961c154f53cba52d71bbc876dd2ec5791",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      29.376
+    ],
+    "triangles": 616,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      32.143,
+      25.835
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "render_paint",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_paint.svg",
+    "source_sha256": "1cc83e5687fd87629535bab20e3fe9a661540c36dbce2815d9898c1c5bc4bd5f",
+    "dimensions_mm": [
+      39.032,
+      45.0,
+      16.971
+    ],
+    "triangles": 596,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_pick_up",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_pick_up.svg",
+    "source_sha256": "3e490bd1b5b5ba18ed187d56cee5996340ca4ea9905821f43037bf669a7179c6",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      20.604
+    ],
+    "triangles": 504,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "untiled_dimensions_mm": [
+      32.033,
+      45.0,
+      16.477
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "render_quality",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_quality.svg",
+    "source_sha256": "3a19cb6db0aecfffbb911d90e264f689214c94b712793a42280a6971a6ecdbaf",
+    "dimensions_mm": [
+      45.0,
+      42.353,
+      23.162
+    ],
+    "triangles": 596,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_replace_all",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_replace_all.svg",
+    "source_sha256": "9d0b995dfec9edd8e222fcbf03f9c3a5c1e5810132d132bb2298b41c23c01b0c",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      28.929
+    ],
+    "triangles": 668,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_results",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_results.svg",
+    "source_sha256": "f199bc070aaf360ca616db0599db6a31adb5106c57f085cfee743ac4719eedbc",
+    "dimensions_mm": [
+      45.0,
+      40.356,
+      20.323
+    ],
+    "triangles": 824,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_same_look",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_same_look.svg",
+    "source_sha256": "2153d3b5cf19b1e6e48e4f0a9137dfa8867c7406006a3d247a1a6588af8165eb",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      23.092
+    ],
+    "triangles": 1164,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_scene",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_scene.svg",
+    "source_sha256": "b6b69037b0aa7dd3d0dd3f4e86a0c650888747b5f8ceaf1bc731ae23549ee955",
+    "dimensions_mm": [
+      35.946,
+      45.0,
+      24.145
+    ],
+    "triangles": 344,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_shot",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_shot.svg",
+    "source_sha256": "170426601e9a67be0979c18b5206aa9bb245f59e313a66083e811a4338c03aad",
+    "dimensions_mm": [
+      45.0,
+      40.385,
+      42.115
+    ],
+    "triangles": 988,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_shots_strip",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_shots_strip.svg",
+    "source_sha256": "9af0e881448346e16a5416f3930ecf572187d8966abe6add6ca3d29a1bcdeb6e",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      24.25
+    ],
+    "triangles": 724,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      20.172,
+      20.366
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "render_solo_light",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_solo_light.svg",
+    "source_sha256": "897948db343783b74b943bcdd9671de082a0bb9d47b93f3bb5cb8d81603317c1",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      32.885
+    ],
+    "triangles": 788,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "untiled_dimensions_mm": [
+      29.577,
+      45.0,
+      29.577
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "render_sun",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_sun.svg",
+    "source_sha256": "da223ca56ba19a705a2797a31222f8311add49ad22f3fc2f997f4f9d352c97fb",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      28.636
+    ],
+    "triangles": 584,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_transparent_background",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_transparent_background.svg",
+    "source_sha256": "39fbd7b111c210f1670e2e2219c0b7aa6f9b3919db5a2ad8f9a81e37ff904765",
+    "dimensions_mm": [
+      45.0,
+      42.75,
+      35.438
+    ],
+    "triangles": 752,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "render_update_shot",
+    "family": "08_render",
+    "method": "render tool model",
+    "source_svg": "render_update_shot.svg",
+    "source_sha256": "9a4098a2ddfeadba2be0f167841ad284566e7ace3874e3fe65b2ff2c6f6b7b27",
+    "dimensions_mm": [
+      45.0,
+      42.211,
+      39.994
+    ],
+    "triangles": 1028,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/08_render.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "reorder",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "reorder.svg",
+    "source_sha256": "a60c725ed59674e92327f5ddaf85a84a487dc06714087af27311cfd69296105c",
+    "dimensions_mm": [
+      45.0,
+      44.53,
+      28.475
+    ],
+    "triangles": 852,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "replace_face",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "replace_face.svg",
+    "source_sha256": "5b43d05fed11495756607f0aa731801436f2b3b821ee3c9da41f0dc7351e098a",
+    "dimensions_mm": [
+      45.0,
+      42.632,
+      36.711
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "rest",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "rest.svg",
+    "source_sha256": "8b2292256e5d60ba972e07b1111307e3476b317338c18f3c47e13477befb290a",
+    "dimensions_mm": [
+      45.0,
+      38.077,
+      22.269
+    ],
+    "triangles": 280,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "restore",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "restore.svg",
+    "source_sha256": "cec0c5167360c51f6ed1fadc78762e14622c41a9be63bd6d2cca0c0ec2df2a9d",
+    "dimensions_mm": [
+      45.0,
+      35.916,
+      26.327
+    ],
+    "triangles": 808,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "reverse_normal",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "reverse_normal.svg",
+    "source_sha256": "eee517c0f736c3d21f9c73caab336e484aeabcb400af5bd9133301c2ed5c72ea",
+    "dimensions_mm": [
+      45.0,
+      42.733,
+      25.699
+    ],
+    "triangles": 308,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "revert",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "revert.svg",
+    "source_sha256": "556c87b85f327ffd5572bc648ad5c54d98032762497c4ab3fe667ee0cfa93826",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.714
+    ],
+    "triangles": 844,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "revolve",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "revolve.svg",
+    "source_sha256": "1e72c32e4ceea8b015dbc6bf07494a3c123a45cd28b50111c2efb2e5374567cb",
+    "dimensions_mm": [
+      40.047,
+      45.0,
+      35.818
+    ],
+    "triangles": 1040,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "rib",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "rib.svg",
+    "source_sha256": "b3ad336f51d7383460f7ef1020ec6a855eb887284f66805ba254af6d22c1d084",
+    "dimensions_mm": [
+      45.0,
+      39.938,
+      33.75
+    ],
+    "triangles": 556,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "rigid_group",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "rigid_group.svg",
+    "source_sha256": "76ee11c2a0fe65f606261292a86e81596c3a33cb686f7cad5935c7fdf0d9059d",
+    "dimensions_mm": [
+      43.929,
+      45.0,
+      34.72
+    ],
+    "triangles": 404,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "rollback",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "rollback.svg",
+    "source_sha256": "c151207f8f516ab2f1f451b7d27fa7f1b2cf26512284679d8937183aec730e02",
+    "dimensions_mm": [
+      45.0,
+      34.858,
+      29.506
+    ],
+    "triangles": 752,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "rotate_member",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "rotate_member.svg",
+    "source_sha256": "340a64ef09a39b4936c73913ecc6366b0b0c180e76482237de0939223acb9526",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      31.198
+    ],
+    "triangles": 1008,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      28.776,
+      27.778
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "ruled",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "ruled.svg",
+    "source_sha256": "89b26e4644536c9182d7b3846865a8d1a7fc8f504cd1da3f06edad1646e96742",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      24.643
+    ],
+    "triangles": 1318,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      27.647,
+      45.0,
+      20.786
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "scale",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "scale.svg",
+    "source_sha256": "21b2348215903ff214d5a5de1fd9747199fc0d9ba414376c693c76aa72c1741e",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      45.0
+    ],
+    "triangles": 428,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "screw",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "screw.svg",
+    "source_sha256": "8976c59322e289fb57635e84b3d14d65da7447bac0b7d23e310d3fa095a568d9",
+    "dimensions_mm": [
+      35.357,
+      45.0,
+      30.62
+    ],
+    "triangles": 656,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "section",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "section.svg",
+    "source_sha256": "acd3b3f64542f2b46a3fd2ff00c8bf752503d58a0fbc696d77f46b84fdad07f7",
+    "dimensions_mm": [
+      45.0,
+      42.632,
+      37.895
+    ],
+    "triangles": 572,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "select",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "select.svg",
+    "source_sha256": "2002484f2e0929028250706c4b92c23081cd40fefa7178aa7680b17c58ab5a26",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      20.446
+    ],
+    "triangles": 380,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      29.353,
+      45.0,
+      16.31
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "sheet",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "sheet.svg",
+    "source_sha256": "cf5aef473fcc8efc32c97b764bbf582ba1f097838091e3b781e55329852318e3",
+    "dimensions_mm": [
+      42.632,
+      42.632,
+      45.0
+    ],
+    "triangles": 352,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sheet_rules",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "sheet_rules.svg",
+    "source_sha256": "142fbac8bb633148fa6fb0facf320e85396a54379260bb526345b9e0927d6038",
+    "dimensions_mm": [
+      45.0,
+      40.725,
+      33.75
+    ],
+    "triangles": 312,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sheet_tab",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "sheet_tab.svg",
+    "source_sha256": "e22dc7beb8d5ac85000412f4d6e99f5b7e93d9ff1d71557a2faadf51396f007f",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      42.476
+    ],
+    "triangles": 564,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      9.231,
+      39.808
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "shell",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "shell.svg",
+    "source_sha256": "ded6c2c8d42fbdc4883a98e0616ed736c2a9d60df1e09fe0971bc93e7145e793",
+    "dimensions_mm": [
+      45.0,
+      43.875,
+      45.0
+    ],
+    "triangles": 1012,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "silhouette",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "silhouette.svg",
+    "source_sha256": "389d623f53373a40c4b4600366d7fbbf24cc26b2289beecc3e8edd89aaa7f3e4",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      45.0
+    ],
+    "triangles": 428,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sketch",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "sketch.svg",
+    "source_sha256": "9423ec646bc923d916951677230b0bd9d87a82fe382cdd56507ee4d8f036a85b",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      18.351
+    ],
+    "triangles": 652,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sketch_chamfer",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "sketch_chamfer.svg",
+    "source_sha256": "199a86af17aa3be910b88d7fbd2b378434e7249571f511162ce49188cb32d2c8",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.94
+    ],
+    "triangles": 384,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sketch_chamfer_angle",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "sketch_chamfer_angle.svg",
+    "source_sha256": "ac4393a8adf36ab12dc9ff222a31276e1419d1441731f4c31fbfc5fad228c5f5",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.94
+    ],
+    "triangles": 456,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sketch_chamfer_two_distances",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "sketch_chamfer_two_distances.svg",
+    "source_sha256": "74c2b327d084e07d014fa8a9798b78030ed8e97f7de3e79ed5ff7b7ed5f6ffea",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.94
+    ],
+    "triangles": 662,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sketch_fillet",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "sketch_fillet.svg",
+    "source_sha256": "7ef044c48b6b697562da4c4373e5c9caf2f07f7f6b513cbad9e1b30ad264e3b9",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.94
+    ],
+    "triangles": 436,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sketch_mirror",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "sketch_mirror.svg",
+    "source_sha256": "f45d25ba34c1f296b8c76dc85edaa79a342738bde831303523628a3b6ebe3336",
+    "dimensions_mm": [
+      45.0,
+      40.197,
+      23.216
+    ],
+    "triangles": 1400,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "slot",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "slot.svg",
+    "source_sha256": "7b0a6f6fb572a097e2fdfcc4a6adb3279d77d62f3267f37d1ee221f7b5969c9c",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.791
+    ],
+    "triangles": 760,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      22.86,
+      18.81
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "slot_center",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "slot_center.svg",
+    "source_sha256": "ac90f0043554e45630677c36fc7236c61d318bafcd7c110f53e48d064dee0a5c",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.791
+    ],
+    "triangles": 760,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      22.86,
+      18.81
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "slot_overall",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "slot_overall.svg",
+    "source_sha256": "9a9d9558d269f270975de40f41433f0ecf0c763d5ab1c99872c9f83762b25025",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      20.679
+    ],
+    "triangles": 760,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      20.123,
+      16.558
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "snap",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "snap.svg",
+    "source_sha256": "5e9ffeb4d880b8710556d1cc1e24cc88eec381db05a1722886e5aba35df4e738",
+    "dimensions_mm": [
+      42.83,
+      45.0,
+      19.29
+    ],
+    "triangles": 1036,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "snap_fit",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "snap_fit.svg",
+    "source_sha256": "482819daaae1710aa6a1817a89c9f4bc34af186d0271e277b81307d0b22a131a",
+    "dimensions_mm": [
+      45.0,
+      39.375,
+      33.75
+    ],
+    "triangles": 456,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sphere",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "sphere.svg",
+    "source_sha256": "567d789c0e4f09277860540fb0d64dff7b4a09ded66b79e7b855779098cbcc50",
+    "dimensions_mm": [
+      44.75,
+      45.0,
+      44.75
+    ],
+    "triangles": 428,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "spline",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "spline.svg",
+    "source_sha256": "9e1d4688eeae621e954e21ab7cefbc4233eee8e9973803bfba358209e66e0124",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      17.96
+    ],
+    "triangles": 824,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      26.463,
+      13.658
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "spline_cv",
+    "family": "04_sketch_geometry",
+    "method": "desktop sketch sculpture",
+    "source_svg": "spline_cv.svg",
+    "source_sha256": "e9b9ed3699188946b313d714323029ee70f20213878b748f912912595208bdf3",
+    "dimensions_mm": [
+      45.0,
+      41.715,
+      22.787
+    ],
+    "triangles": 748,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/04_sketch_geometry.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "split_body",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "split_body.svg",
+    "source_sha256": "fa690c450991b38be5109afdba5d233ea849ac1382984e554b4413fc66bf75dc",
+    "dimensions_mm": [
+      45.0,
+      41.538,
+      30.0
+    ],
+    "triangles": 548,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "split_face",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "split_face.svg",
+    "source_sha256": "77aadf334f1df9c3a11bc687f538663a39518dd426dd6d5775101945dd2d21fd",
+    "dimensions_mm": [
+      45.0,
+      42.632,
+      37.303
+    ],
+    "triangles": 360,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "spun",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "spun.svg",
+    "source_sha256": "98eb0c06f3f569f66b0fee9fae0fa32c8e8f469b0a6955e677ad9328b72488aa",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      26.692
+    ],
+    "triangles": 544,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "untiled_dimensions_mm": [
+      31.636,
+      45.0,
+      22.971
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "star",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "star.svg",
+    "source_sha256": "0dcb0db1e7746522a5ff77885ae7ae584c0fa48d89ac84739822f02bc7133c4d",
+    "dimensions_mm": [
+      45.0,
+      42.792,
+      15.844
+    ],
+    "triangles": 436,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "status_error",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "status_error.svg",
+    "source_sha256": "e8317ad79b1e4187f3939a2b29608d410b93fd1bdbc84fa2390ea18b8a7dc984",
+    "dimensions_mm": [
+      45.0,
+      44.925,
+      25.971
+    ],
+    "triangles": 662,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "status_recovery",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "status_recovery.svg",
+    "source_sha256": "bbeeb4f7f4c280b0ea8aff029d31cd18a49ed034017e604a6dd7e570501c065b",
+    "dimensions_mm": [
+      45.0,
+      44.957,
+      28.108
+    ],
+    "triangles": 476,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "status_warning",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "status_warning.svg",
+    "source_sha256": "88616adf9f7f72518de983eb5c69ac8e42b10e2d60336cc964cc5fd6c24bf157",
+    "dimensions_mm": [
+      45.0,
+      40.344,
+      25.237
+    ],
+    "triangles": 276,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "stitch",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "stitch.svg",
+    "source_sha256": "88bf7c3316c994ba3b7c93ad9befabba9d8e64d0f93ec2c3a9494ac1cc40cc27",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.796
+    ],
+    "triangles": 1320,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      27.256,
+      22.016
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "surface",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "surface.svg",
+    "source_sha256": "f6efd0979fb798bdd8fe02e950d671ae288bade2c7406c6e94c374adee3475e7",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.886
+    ],
+    "triangles": 1320,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      26.073,
+      22.111
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "svg",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "svg.svg",
+    "source_sha256": "2a77762e2080895fc3d7316c78374b4625ae592c9a1cf5257dc81062608e351c",
+    "dimensions_mm": [
+      34.041,
+      45.0,
+      24.427
+    ],
+    "triangles": 694,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "sweep",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "sweep.svg",
+    "source_sha256": "6b6632de7abb96b97cb3ec9caa5ca4c6b394f7110c9437b18acde7d40eaf569b",
+    "dimensions_mm": [
+      45.0,
+      35.245,
+      13.526
+    ],
+    "triangles": 392,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "text",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "text.svg",
+    "source_sha256": "95b49d2c191e6734f13c1c13fa8725202d40700777df7ca2e6985f9576f4ca42",
+    "dimensions_mm": [
+      45.0,
+      38.609,
+      13.58
+    ],
+    "triangles": 144,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "thicken",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "thicken.svg",
+    "source_sha256": "a63b563abca99abf817bc6131ede7a3ec2b4c1d88bdd9365561bd5ce9659d153",
+    "dimensions_mm": [
+      35.294,
+      45.0,
+      24.706
+    ],
+    "triangles": 1004,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "thread",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "thread.svg",
+    "source_sha256": "0e58bc8586eeb13e344e2cae63dd88ff628723ce78cfe07b9503d3a49af50040",
+    "dimensions_mm": [
+      39.778,
+      45.0,
+      38.302
+    ],
+    "triangles": 564,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "timeline_1d",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "timeline_1d.svg",
+    "source_sha256": "8fe14649e60a5b1ad2bb1baff59c43d214966f234f854d8ed5f2d1f33c6b4232",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      24.932
+    ],
+    "triangles": 620,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      8.839,
+      21.094
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "timeline_2d",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "timeline_2d.svg",
+    "source_sha256": "78c1ac8847acf626e46c055b88029c48db41672ea0278b586bd15367aab579a4",
+    "dimensions_mm": [
+      45.0,
+      43.393,
+      21.094
+    ],
+    "triangles": 1392,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "timeline_play",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "timeline_play.svg",
+    "source_sha256": "e8f94cbfea13733496c2f0b8cd9ea002ee82727ab4f2cdbd2a667090b778a88c",
+    "dimensions_mm": [
+      43.676,
+      41.939,
+      45.0
+    ],
+    "triangles": 268,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "timeline_stop",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "timeline_stop.svg",
+    "source_sha256": "6814d6c0f43b798467aa0a900c029aff4f7b5976baed2c3337e5bb70599776e4",
+    "dimensions_mm": [
+      44.328,
+      37.612,
+      45.0
+    ],
+    "triangles": 376,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "torus",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "torus.svg",
+    "source_sha256": "f286e5e8633394f05a824e797b652d47d27d59361f57262f43396aa3dd500f6b",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      22.5
+    ],
+    "triangles": 768,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "trace",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "trace.svg",
+    "source_sha256": "325c943ea96f9d4907942c9e9b5a12f07539e9a4d782407d3b668ea2058308fa",
+    "dimensions_mm": [
+      41.894,
+      45.0,
+      27.469
+    ],
+    "triangles": 568,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "trim",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "trim.svg",
+    "source_sha256": "76442081351b20478755d6f7d254ea7a53d89ae3ab6dc591d2476b9adb52bfb5",
+    "dimensions_mm": [
+      45.0,
+      39.6,
+      24.975
+    ],
+    "triangles": 140,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "unfold",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "unfold.svg",
+    "source_sha256": "35ac89f657348cdbc8535d7d108c0af827791865de219d60647546a53f4e6276",
+    "dimensions_mm": [
+      45.0,
+      37.298,
+      39.808
+    ],
+    "triangles": 596,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "unstitch",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "unstitch.svg",
+    "source_sha256": "74e805b6303f08471dcaa13dfcfd27921dccad46508cc6b7fcc67523b58abc3c",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.639
+    ],
+    "triangles": 756,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      27.347,
+      21.849
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "untrim",
+    "family": "03_surfaces",
+    "method": "desktop surface sculpture",
+    "source_svg": "untrim.svg",
+    "source_sha256": "bf86fbc3fc354e4503a843ccfbc4a0f236d43fc2d5a061220aa526be779d52a6",
+    "dimensions_mm": [
+      45.0,
+      45.0,
+      25.589
+    ],
+    "triangles": 552,
+    "part_count": 4,
+    "fill_exception": false,
+    "source_blend": "source/03_surfaces.blend",
+    "untiled_dimensions_mm": [
+      45.0,
+      27.293,
+      21.795
+    ],
+    "desktop_symbol_tile": true
+  },
+  {
+    "id": "update",
+    "family": "09_utilities_and_assembly",
+    "method": "desktop utility model",
+    "source_svg": "update.svg",
+    "source_sha256": "4820638b2b671b9e07e3ca801111b12fe380c0a002f873ca1af10050e13c1ce2",
+    "dimensions_mm": [
+      44.035,
+      45.0,
+      28.37
+    ],
+    "triangles": 1400,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/09_utilities_and_assembly.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "web",
+    "family": "02_sheet_and_frame",
+    "method": "folded or machined form",
+    "source_svg": "web.svg",
+    "source_sha256": "ced2bb91da321e259f07554a9dc152792157a64dacb25338791692d8c63671b6",
+    "dimensions_mm": [
+      45.0,
+      39.938,
+      33.75
+    ],
+    "triangles": 744,
+    "part_count": 2,
+    "fill_exception": false,
+    "source_blend": "source/02_sheet_and_frame.blend",
+    "desktop_symbol_tile": false
+  },
+  {
+    "id": "zebra",
+    "family": "01_solids",
+    "method": "solid model",
+    "source_svg": "zebra.svg",
+    "source_sha256": "c186f6612490b1e966c129402ed555836f9124fa6aef608f7cdd70b5c252fc4b",
+    "dimensions_mm": [
+      45.0,
+      40.33,
+      44.431
+    ],
+    "triangles": 1224,
+    "part_count": 3,
+    "fill_exception": false,
+    "source_blend": "source/01_solids.blend",
+    "desktop_symbol_tile": false
+  }
+]

@@ -646,6 +646,28 @@ pub(crate) fn page_row_at(at: egui::Pos2) -> bool {
     })
 }
 
+/// The Preferences window's page `index` (as [`PAGES`] names them): its icon, label and group,
+/// how it draws and what Restore Defaults does on it. The headset's Options window
+/// (`vr_options`) draws the same pages through it.
+pub(crate) fn host_page(index: usize) -> Option<&'static prefs_window::HostPage<SolveApp>> {
+    match WINDOW_PAGES.get(index)? {
+        prefs_window::Page::Host(page) => Some(page),
+    }
+}
+
+/// What the Preferences window does once its pages drew, for the settings the app takes up only
+/// then: the graphics read at start are written out, and the view turns to a new up axis.
+/// `before` is the preferences as they were before the pages drew. The headset's Options window
+/// (`vr_options`) does it too.
+pub(crate) fn settings_edited(app: &mut SolveApp, before: &Prefs) {
+    if StartupGraphics::of(&app.preferences) != StartupGraphics::of(before) {
+        save_graphics(app);
+    }
+    if app.preferences.up_axis != before.up_axis {
+        up_axis_changed(app);
+    }
+}
+
 /// A page as the window draws it.
 fn page_draw<const PAGE: usize>(ui: &mut egui::Ui, app: &mut SolveApp) {
     draw_page(app, ui, PAGE, &Tokens::get());
@@ -2603,7 +2625,11 @@ fn theme_action(app: &mut SolveApp, ui: &mut egui::Ui, action: Option<&str>, act
         }),
         #[cfg(not(target_arch = "wasm32"))]
         Some("paste") => {
+            #[cfg(not(target_os = "android"))]
             let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+            // The headset app (Android) has no system clipboard to read, so a paste finds no theme.
+            #[cfg(target_os = "android")]
+            let text = String::new();
             if looks_like_theme(&text) {
                 import_theme_text(app, Ok(text));
             } else {
@@ -3473,12 +3499,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             }
         }
         crate::space_mouse_calibration::show(app, ctx);
-        if StartupGraphics::of(&app.preferences) != StartupGraphics::of(&before) {
-            save_graphics(app);
-        }
-        if app.preferences.up_axis != before.up_axis {
-            up_axis_changed(app);
-        }
+        settings_edited(app, &before);
         if std::mem::take(&mut app.prefs_window.panel_restore_retry) {
             prefs_window::close(app, true);
         }

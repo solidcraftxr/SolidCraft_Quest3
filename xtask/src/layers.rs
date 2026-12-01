@@ -110,6 +110,11 @@ pub const TABLE: &[(&str, Class)] = &[
     // apps and tooling
     ("solidcraft", Class::Exempt),
     ("cli", Class::Exempt),
+    // the headset on its own (a standalone headset's Android app, and the same on a computer's VR)
+    ("headset", Class::Exempt),
+    // the VR interface both of those run: the headset's frames, the belt, menus, windows and
+    // pointers (app code, moved out of apps/solidcraft so the headset app shares it)
+    ("vr-ui", Class::Exempt),
     ("web", Class::Exempt),
     // the UI kit's component gallery (docs.solidcraft.io/kit/), desktop and browser
     ("ui-kit-gallery", Class::Exempt),

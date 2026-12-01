@@ -1030,12 +1030,28 @@ pub fn finish(app: &mut SolveApp) {
 
 /// Rubber-band preview of the shape being drawn.
 pub(crate) fn paint_preview_curve(
-    mut sketch: solidcraft_engine::sketch::Sketch,
+    sketch: solidcraft_engine::sketch::Sketch,
     plane: &solidcore_record::Plane,
     painter: &egui::Painter,
     proj: &Proj,
     stroke: Stroke,
     mode: u8,
+) {
+    preview_curve_paths(sketch, plane, Some((proj, painter.ctx().pixels_per_point())), mode, &mut |points, mode| {
+        paint_sketch_path(points, mode, painter, proj, stroke);
+    });
+}
+
+/// The paths of a preview's curves drawn in line `mode` (each with its own mode), as
+/// [`paint_preview_curve`] paints them: sampled for the view `proj` (at `ppp`) and cut to it, or
+/// with no view (`None`) whole, each piece at a fixed share of its own size
+/// (`sketch_display::curve_whole`).
+fn preview_curve_paths(
+    mut sketch: solidcraft_engine::sketch::Sketch,
+    plane: &solidcore_record::Plane,
+    view: Option<(&Proj, f32)>,
+    mode: u8,
+    path: &mut dyn FnMut(&[solidcore_record::Vec3], u8),
 ) {
     for curve in &mut sketch.curves {
         let line = matches!(curve.kind, solidcraft_engine::sketch::CurveKind::Line { .. });
@@ -1044,8 +1060,16 @@ pub(crate) fn paint_preview_curve(
         curve.construction |= mode != 0 && !curve.centerline;
     }
     let mut budget = solidcraft_engine::render::SamplingBudget::new(4096, 65_536);
+    let mut whole_budget = crate::sketch_display::WHOLE_VERTICES;
     for index in 0..sketch.curves.len() {
-        paint_curve(&sketch, index, plane, painter, proj, stroke, &mut budget);
+        let mode = sketch.curves.get(index).map_or(0, |c| if c.centerline { 2 } else { u8::from(c.construction) });
+        let parts = match view {
+            Some((proj, ppp)) => crate::sketch_display::curve_with_budget(&sketch, index, plane, proj, ppp, &mut budget).parts,
+            None => crate::sketch_display::curve_whole(&sketch, index, plane, None, &mut whole_budget),
+        };
+        for part in parts {
+            path(&part, mode);
+        }
     }
     crate::scenario::publish_count("tool_preview_curves", sketch.curves.len() as f64);
 }
@@ -1349,13 +1373,73 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
         }
     }
     let Some(hover) = t.hover.as_ref() else { return };
+    let segment = preview_paths(app, t, &ss.plane, hover, proj, painter.ctx().pixels_per_point(), &mut |points, mode| {
+        paint_sketch_path(points, mode, painter, proj, stroke);
+    });
+    // Horizontal/vertical inference marker.
+    if let Some((last, h)) = segment
+        && let Some(horizontal) = crate::sketch_dims::axis_aligned(last, h)
+        && let Some(m) = to((last + h) * 0.5)
+    {
+        let g = if horizontal { egui::vec2(0.0, -12.0) } else { egui::vec2(12.0, 0.0) };
+        painter.text(
+            m + g,
+            egui::Align2::CENTER_CENTER,
+            if horizontal { "H" } else { "V" },
+            egui::FontId::proportional(solidcraft_theme::Tokens::get().font_micro),
+            tk.sketch_accent,
+        );
+    }
+}
+
+/// The running tool's preview, the shape its next click makes with the pointer at `hover` on
+/// `plane`: each path in the design's coordinates with its line mode, handed to `path`. `proj`
+/// and `ppp` set how finely curves are sampled. What [`preview`] paints in the window, and what a
+/// headset draws in the room (`vr_point`). The Line tool's straight segment from its last point to
+/// the pointer (sketch coordinates), when it drew one: its horizontal or vertical marker goes there.
+pub(crate) fn preview_paths(
+    app: &SolveApp,
+    t: &Tool,
+    plane: &solidcore_record::Plane,
+    hover: &(Vec2, Option<String>),
+    proj: &Proj,
+    ppp: f32,
+    path: &mut dyn FnMut(&[solidcore_record::Vec3], u8),
+) -> Option<(Vec2, Vec2)> {
+    sampled_preview_paths(app, t, plane, hover, Some((proj, ppp)), path)
+}
+
+/// [`preview_paths`] whole, whatever any view sees of it: its curves (a circle, an arc, a
+/// polygon's circle, a slot's caps) sampled at a fixed share of their own size and not cut to a
+/// view. For a headset, whose stand-in camera looks only along the ray (`vr_point`): sampled
+/// for that camera, a circle bigger than its view would be drawn only where the camera sees it.
+pub(crate) fn preview_paths_whole(
+    app: &SolveApp,
+    t: &Tool,
+    plane: &solidcore_record::Plane,
+    hover: &(Vec2, Option<String>),
+    path: &mut dyn FnMut(&[solidcore_record::Vec3], u8),
+) -> Option<(Vec2, Vec2)> {
+    sampled_preview_paths(app, t, plane, hover, None, path)
+}
+
+/// [`preview_paths`] with its curves sampled for `view`, or whole (`None`).
+fn sampled_preview_paths(
+    app: &SolveApp,
+    t: &Tool,
+    plane: &solidcore_record::Plane,
+    hover: &(Vec2, Option<String>),
+    view: Option<(&Proj, f32)>,
+    path: &mut dyn FnMut(&[solidcore_record::Vec3], u8),
+) -> Option<(Vec2, Vec2)> {
+    let mode = crate::sketch_palette::mode(app);
     let h = crate::sketch_dims::shown(app, t, hover);
     if let Some(corners) = polygon_outline(t, h, crate::sketch_dims::locked_value(app, t, "Sides").unwrap_or(6.0)) {
-        let outline: Vec<_> = corners.iter().map(|c| ss.plane.to_world(*c)).collect();
-        paint_sketch_path(&outline, crate::sketch_palette::mode(app), painter, proj, stroke);
+        let outline: Vec<_> = corners.iter().map(|c| plane.to_world(*c)).collect();
+        path(&outline, mode);
         crate::scenario::publish_count("polygon_preview_edges", (corners.len() - 1) as f64);
         if t.cmd == "sketch.polygon.edge" {
-            return;
+            return None;
         }
     }
 
@@ -1366,29 +1450,15 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
         crate::sketch_dims::locked_value(app, t, "Rho"),
         crate::sketch_dims::locked_value(app, t, "Width"),
     ) {
-        paint_preview_curve(curve, &ss.plane, painter, proj, stroke, crate::sketch_palette::mode(app));
-        return;
+        preview_curve_paths(curve, plane, view, mode, path);
+        return None;
     }
     let pts: Vec<Vec2> = t.pts.iter().map(|p| p.0).collect();
-    let line = |a: Vec2, b: Vec2| {
-        paint_sketch_path(&[ss.plane.to_world(a), ss.plane.to_world(b)], crate::sketch_palette::mode(app), painter, proj, stroke);
-    };
+    let mut line = |a: Vec2, b: Vec2| path(&[plane.to_world(a), plane.to_world(b)], mode);
     match (t.cmd, pts.as_slice()) {
         ("sketch.line", [.., last]) => {
             line(*last, h);
-            // Horizontal/vertical inference marker.
-            if let Some(horizontal) = crate::sketch_dims::axis_aligned(*last, h)
-                && let Some(m) = to((*last + h) * 0.5)
-            {
-                let g = if horizontal { egui::vec2(0.0, -12.0) } else { egui::vec2(12.0, 0.0) };
-                painter.text(
-                    m + g,
-                    egui::Align2::CENTER_CENTER,
-                    if horizontal { "H" } else { "V" },
-                    egui::FontId::proportional(solidcraft_theme::Tokens::get().font_micro),
-                    tk.sketch_accent,
-                );
-            }
+            return Some((*last, h));
         }
         ("sketch.rectangle.two_point", [a]) => {
             let (b, c) = (Vec2::new(h.x, a.y), Vec2::new(a.x, h.y));
@@ -1399,8 +1469,8 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
         }
         ("sketch.rectangle.rounded", [a]) => {
             let r = crate::sketch_dims::rounded_radius(app, t, *a, h);
-            let outline: Vec<_> = rounded_outline(*a, h, r).into_iter().map(|q| ss.plane.to_world(q)).collect();
-            paint_sketch_path(&outline, crate::sketch_palette::mode(app), painter, proj, stroke);
+            let outline: Vec<_> = rounded_outline(*a, h, r).into_iter().map(|q| plane.to_world(q)).collect();
+            path(&outline, mode);
         }
         ("sketch.rectangle.edge_center", [a]) => {
             let e = edge_end(*a, &(h, t.hover.as_ref().and_then(|x| x.1.clone())));
@@ -1429,6 +1499,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
         }
         _ => {}
     }
+    None
 }
 
 /// The end of the anchored edge for the second click `p`: within a couple of degrees of a sketch

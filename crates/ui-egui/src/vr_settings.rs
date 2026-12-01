@@ -1,11 +1,15 @@
 //! VR settings (Preferences › XR › VR, docs/vr.md): which button does what, and how the grabs, the
-//! menu and the signs behave. Each one applies at once, also while the headset is on: what feels
+//! belt and the signs behave. Each one applies at once, also while the headset is on: what feels
 //! right in VR differs from person to person, so a way of working is tried by changing a setting,
 //! not by a new build. The defaults are what the viewer did before these were settings, but for
 //! the two-hand grab: out of the box both hands turn the model too ([`TwoHands::Equal`], new with
 //! layout 4), where the viewer without settings (`solidcraft_vr::grab::Mode::default`) only
-//! scales and moves it. Settings saved for an older layout take the newer defaults once, when
-//! they are read ([`VrSettings::migrate`]).
+//! scales and moves it, the tool arc on the right A (layout 5), the stick's labels off
+//! (layout 6), Confirm on the right A and Back on the right B (layout 8), no button for Undo and
+//! Redo, which leaves the left X and Y free (layout 9), and Undo on the left Y (layout 10).
+//! Settings saved for an older layout take the newer defaults once, when they are read
+//! ([`VrSettings::migrate`]). Settings of the ring menu, which the headset no longer has (its
+//! button, slots, groups and sizes), are passed over when saved settings are read.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -111,117 +115,213 @@ impl Binding {
         }
         Input::ALL.into_iter().filter(|x| !self.reads(i, *x)).collect()
     }
+
+    /// This binding without the inputs any of `others` has on the same hand: what is left starts
+    /// nothing else.
+    fn free_of(&self, others: &[&Binding]) -> Binding {
+        let free = |i: usize| self.on(i).iter().copied().filter(|x| !others.iter().any(|b| b.reads(i, *x))).collect();
+        Binding { left: free(0), right: free(1) }
+    }
 }
 
 /// The layout of the buttons the defaults are for: saved settings of an older layout get the
 /// buttons (and the stick) of this one once, the rest kept.
-pub const LAYOUT: u32 = 4;
+pub const LAYOUT: u32 = 10;
 
-/// What a ring menu slot does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RingAction {
-    /// Nothing: the slot is left out.
-    Empty,
-    /// Hide what is pointed at or selected, or show it again when it is all hidden.
-    ToggleHide,
-    Hide,
-    Isolate,
-    ShowAll,
-    Explode,
-    Section,
-    PutBack,
-    Undo,
-    Redo,
-    /// The real room around the model, on or off.
-    Passthrough,
-    /// Opens one of [`VrSettings::ring_groups`] (by its place, 0 to 3).
-    Group(u8),
+/// One hand's controller moved by hand on top of where the VR software puts it (its grip): its
+/// model, and what stands around it (the grab sphere, the tool arc's hovered name) with it, about
+/// the grip. The rays stay where the VR software aims them. Missing in settings saved before it,
+/// and out of the box: none.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ControllerFit {
+    /// Moved to the controller's own right (centimetres).
+    pub right_cm: f32,
+    /// Moved along its own up (centimetres).
+    pub up_cm: f32,
+    /// Moved toward where it points (centimetres).
+    pub forward_cm: f32,
+    /// Tilted about its right, its front up (degrees).
+    pub tilt: f32,
+    /// Turned about its up, its front to the left (degrees).
+    pub turn: f32,
+    /// Rolled about its length, its right side up (degrees).
+    pub roll: f32,
+    /// Made this many times as big, about its grip.
+    pub scale: f32,
 }
 
-impl RingAction {
-    /// Every action a slot can hold, groups last ([`GROUPS`] of them).
-    pub fn all() -> Vec<RingAction> {
-        let mut out = vec![
-            RingAction::Empty,
-            RingAction::ToggleHide,
-            RingAction::Hide,
-            RingAction::Isolate,
-            RingAction::ShowAll,
-            RingAction::Explode,
-            RingAction::Section,
-            RingAction::PutBack,
-            RingAction::Undo,
-            RingAction::Redo,
-            RingAction::Passthrough,
-        ];
-        out.extend((0..GROUPS as u8).map(RingAction::Group));
-        out
-    }
+impl ControllerFit {
+    /// No adjustment: where the VR software puts the controller.
+    pub const NONE: ControllerFit = ControllerFit { right_cm: 0.0, up_cm: 0.0, forward_cm: 0.0, tilt: 0.0, turn: 0.0, roll: 0.0, scale: 1.0 };
 
-    /// Its name (a catalogue entry); a group is named by its own name.
-    pub fn words(self) -> &'static str {
-        match self {
-            RingAction::Empty => "prefs.vr.ring_empty",
-            RingAction::ToggleHide => "vr.menu_toggle_hide",
-            RingAction::Hide => "vr.menu_hide",
-            RingAction::Isolate => "vr.menu_isolate",
-            RingAction::ShowAll => "vr.menu_show_all",
-            RingAction::Explode => "vr.menu_explode",
-            RingAction::Section => "vr.menu_section",
-            RingAction::PutBack => "vr.menu_put_back",
-            RingAction::Undo => "vr.menu_undo",
-            RingAction::Redo => "vr.menu_redo",
-            RingAction::Passthrough => "vr.belt_passthrough",
-            RingAction::Group(_) => "prefs.vr.ring_group",
+    /// Every number within its range ([`FIT_OFFSET_CM`], [`FIT_ANGLE`], [`FIT_SCALE`]); one that
+    /// is not a number is none.
+    fn sane(&self) -> ControllerFit {
+        let n = ControllerFit::NONE;
+        ControllerFit {
+            right_cm: within(self.right_cm, FIT_OFFSET_CM, n.right_cm),
+            up_cm: within(self.up_cm, FIT_OFFSET_CM, n.up_cm),
+            forward_cm: within(self.forward_cm, FIT_OFFSET_CM, n.forward_cm),
+            tilt: within(self.tilt, FIT_ANGLE, n.tilt),
+            turn: within(self.turn, FIT_ANGLE, n.turn),
+            roll: within(self.roll, FIT_ANGLE, n.roll),
+            scale: within(self.scale, FIT_SCALE, n.scale),
         }
     }
+}
 
-    /// Its pictogram (an icon name), where one fits.
-    pub fn icon(self) -> Option<&'static str> {
-        Some(match self {
-            RingAction::Empty | RingAction::Group(_) => return None,
-            RingAction::ToggleHide => "eye_off",
-            RingAction::Hide => "eye_off",
-            RingAction::Isolate => "isolate",
-            RingAction::ShowAll => "eye",
-            RingAction::Explode => "explode",
-            RingAction::Section => "section",
-            RingAction::PutBack => "home",
-            RingAction::Undo => "undo",
-            RingAction::Redo => "redo",
-            RingAction::Passthrough => "eye",
-        })
+impl Default for ControllerFit {
+    fn default() -> ControllerFit {
+        ControllerFit::NONE
     }
 }
 
-/// How many groups the ring menu has.
-pub const GROUPS: usize = 4;
+/// How far a controller can be moved by hand each way (centimetres)...
+pub const FIT_OFFSET_CM: std::ops::RangeInclusive<f32> = -10.0..=10.0;
+/// ...turned each way (degrees)...
+pub const FIT_ANGLE: std::ops::RangeInclusive<f32> = -90.0..=90.0;
+/// ...and scaled.
+pub const FIT_SCALE: std::ops::RangeInclusive<f32> = 0.8..=1.2;
 
-/// The most slots a ring holds.
-pub const RING_SLOTS: usize = 8;
+/// The tool arc's tuning (docs/vr.md, "The tool arc"): the headset's arc takes these as its
+/// settings (`solidcraft_vr::tool_arc::Settings`, the same numbers in centimetres and degrees),
+/// live while it is open. Missing in settings saved before them, and out of the box: the arc's
+/// own defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArcTuning {
+    /// How far along the controller's ray the row's middle opens (centimetres).
+    pub forward_cm: f32,
+    /// How far above that point (centimetres).
+    pub up_cm: f32,
+    /// How far the row's facing is turned to the left (degrees).
+    pub angle: f32,
+    /// How curved the row is (0: straight).
+    pub curve: f32,
+    /// How many times the pointer's move along the row the row slides the other way.
+    pub slide: f32,
+    /// How many times the rise past the raise a column slides toward the hand.
+    pub column_slide: f32,
+    /// How far the pointer rises before a column opens (centimetres).
+    pub raise_cm: f32,
+    /// How far the row follows the hand in and out (centimetres).
+    pub follow_cm: f32,
+    /// What share of the controller's turn the row turns with.
+    pub turn_follow: f32,
+    /// How strongly tilting points along a column, and turning along the row (1: a true pointer).
+    pub tilt_gain: f32,
+    pub yaw_gain: f32,
+    /// A tilt or turn that counts for nothing (degrees).
+    pub wobble: f32,
+    /// How strong the tick is (0: none).
+    pub tick: f32,
+}
 
-/// The most characters a group's name or icon keeps (a settings file can hold anything).
-pub const NAME_CHARS: usize = 64;
+impl ArcTuning {
+    /// The arc's own tuning (`tool_arc::Settings::default`, which the headset's tests keep it
+    /// equal to).
+    pub const STOCK: ArcTuning = ArcTuning {
+        forward_cm: 11.0,
+        up_cm: 0.0,
+        angle: 0.0,
+        curve: 0.8,
+        slide: 2.0,
+        column_slide: 2.0,
+        raise_cm: 2.8,
+        follow_cm: 6.0,
+        turn_follow: 0.3,
+        tilt_gain: 1.0,
+        yaw_gain: 1.0,
+        wobble: 0.0,
+        tick: 0.6,
+    };
 
-/// The icons a group can show.
-pub const GROUP_ICONS: [&str; 8] = ["camera", "edit", "eye", "joint", "section", "home", "folder", "explode"];
+    /// Every number within its range ([`ARC_TUNING`]); one that is not a number is the stock one.
+    fn sane(&self) -> ArcTuning {
+        let mut out = *self;
+        let mut stock = ArcTuning::STOCK;
+        for f in ARC_TUNING {
+            let d = *(f.field)(&mut stock);
+            let v = (f.field)(&mut out);
+            *v = within(*v, f.range, d);
+        }
+        out
+    }
+}
 
-/// A ring menu group: its name (a catalogue entry for the built-in ones, or the user's words),
-/// its icon, and the actions its ring holds (groups inside a group are left out).
+/// One number of [`ArcTuning`] as the settings show it: its words' key, the number, its range,
+/// its step and how it is written.
+#[derive(Clone)]
+pub(crate) struct ArcField {
+    pub words: &'static str,
+    pub field: fn(&mut ArcTuning) -> &mut f32,
+    pub range: std::ops::RangeInclusive<f32>,
+    pub step: f64,
+    pub format: fn(f64) -> String,
+}
+
+/// [`ArcTuning`]'s numbers in the order the settings show them.
+pub(crate) const ARC_TUNING: [ArcField; 13] = {
+    const CM: fn(f64) -> String = |v| format!("{v:.1} cm");
+    const DEGREES: fn(f64) -> String = |v| format!("{v:.1}°");
+    const TIMES: fn(f64) -> String = |v| format!("{v:.2}×");
+    const SHARE: fn(f64) -> String = |v| format!("{v:.2}");
+    [
+        ArcField { words: "prefs.vr.arc_forward", field: |t| &mut t.forward_cm, range: 0.0..=50.0, step: 0.5, format: CM },
+        ArcField { words: "prefs.vr.arc_up", field: |t| &mut t.up_cm, range: -30.0..=30.0, step: 0.5, format: CM },
+        ArcField { words: "prefs.vr.arc_angle", field: |t| &mut t.angle, range: -90.0..=90.0, step: 1.0, format: DEGREES },
+        ArcField { words: "prefs.vr.arc_curve", field: |t| &mut t.curve, range: 0.0..=10.0, step: 0.05, format: SHARE },
+        ArcField { words: "prefs.vr.arc_slide", field: |t| &mut t.slide, range: 0.0..=10.0, step: 0.1, format: TIMES },
+        ArcField { words: "prefs.vr.arc_column_slide", field: |t| &mut t.column_slide, range: 0.0..=10.0, step: 0.1, format: TIMES },
+        ArcField { words: "prefs.vr.arc_raise", field: |t| &mut t.raise_cm, range: 0.2..=10.0, step: 0.1, format: CM },
+        ArcField { words: "prefs.vr.arc_follow", field: |t| &mut t.follow_cm, range: 0.0..=30.0, step: 0.5, format: CM },
+        ArcField { words: "prefs.vr.arc_turn_follow", field: |t| &mut t.turn_follow, range: 0.0..=1.0, step: 0.05, format: SHARE },
+        ArcField { words: "prefs.vr.arc_tilt_gain", field: |t| &mut t.tilt_gain, range: 0.0..=5.0, step: 0.05, format: TIMES },
+        ArcField { words: "prefs.vr.arc_yaw_gain", field: |t| &mut t.yaw_gain, range: 0.0..=5.0, step: 0.05, format: TIMES },
+        ArcField { words: "prefs.vr.arc_wobble", field: |t| &mut t.wobble, range: 0.0..=10.0, step: 0.5, format: DEGREES },
+        ArcField { words: "prefs.vr.arc_tick", field: |t| &mut t.tick, range: 0.0..=1.0, step: 0.05, format: SHARE },
+    ]
+};
+
+impl Default for ArcTuning {
+    fn default() -> ArcTuning {
+        ArcTuning::STOCK
+    }
+}
+
+/// The most tool arc layouts kept (one a tab of the tools; a settings file can hold any number).
+pub const ARC_LAYOUTS: usize = 64;
+
+/// The most tools a kept tool arc row holds, and a column of it ([`ArcLayout`]).
+pub const ARC_ROW: usize = 12;
+pub const ARC_COLUMN: usize = 8;
+
+/// The most characters a tab's or a command's id keeps in a kept tool arc layout.
+pub const ID_CHARS: usize = 128;
+
+/// One tool of a kept tool arc row: its command, and the commands in its column above it and
+/// below it, nearest the row first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct RingGroup {
-    pub name: String,
-    pub icon: String,
-    pub items: Vec<RingAction>,
+pub struct ArcLayoutItem {
+    pub id: String,
+    pub up: Vec<String>,
+    pub down: Vec<String>,
 }
 
-impl RingGroup {
-    /// The name to show: a built-in name in the user's language, else as typed.
-    pub fn shown_name(&self) -> String {
-        if self.name.starts_with("vr.") { solidcraft_ui_text::tr(&self.name).to_string() } else { self.name.clone() }
-    }
+/// The tool arc of one tab of the tools as arranged in the headset (docs/vr.md, "The tool arc"):
+/// its row left to right, each tool with its columns, and the tool it opens on when nothing else
+/// says (no tool open, none taken from it yet). A tab without one shows its own tools as the
+/// ribbon has them; a command this version does not offer in the tab is passed over.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArcLayout {
+    /// The tab's id (`MODEL`, `SKETCH`...), or a context's key (`@edges`, `@faces`...:
+    /// `vr_arc_contexts::ArcContext::key`) for the arc that opens on such things.
+    pub tab: String,
+    pub row: Vec<ArcLayoutItem>,
+    pub home: Option<String>,
 }
 
 /// What the stick does pushed left or right (outside a grab that uses it).
@@ -233,30 +333,48 @@ pub enum StickAction {
     UndoRedo,
 }
 
-/// What the ring menu's part actions (Show/Hide, Hide, Isolate) act on.
+/// What the ray lights and Select takes with no tool running (docs/vr.md, "Selecting").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ActsOn {
-    /// The selection while there is one, whatever the ray points at; the part pointed at when
-    /// nothing is selected.
+pub enum SelectFilter {
+    /// The corner, edge, face or sketch profile under the ray: a corner near a corner, an edge
+    /// near an edge, else the face.
     #[default]
-    Selection,
-    /// The part pointed at (with the whole selection when it is in it); the selection when the
-    /// ray points at no part.
-    Pointed,
+    All,
+    /// Corners only.
+    Corners,
+    /// Edges only.
+    Edges,
+    /// Faces and sketch profiles only.
+    Faces,
+    /// Whole parts, as the Browser selects them.
+    Parts,
 }
 
-/// Which stick does what while one hand holds the model.
+impl SelectFilter {
+    /// Its name, as `vr.state` reports it and the settings save it.
+    pub fn name(self) -> &'static str {
+        match self {
+            SelectFilter::All => "all",
+            SelectFilter::Corners => "corners",
+            SelectFilter::Edges => "edges",
+            SelectFilter::Faces => "faces",
+            SelectFilter::Parts => "parts",
+        }
+    }
+}
+
+/// Whether Fillet and Chamfer follow an edge's tangent chain in the headset (docs/vr.md,
+/// "Pulling an edge or a corner round"). The desktop and the commands keep the tool's own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum HoldSticks {
-    /// The right stick moves the model along the holding hand's ray (up and down) and turns it
-    /// about the vertical (left and right); the left stick rolls it (left and right) and tips it
-    /// (up and down).
+pub enum TangentChain {
+    /// By what is picked: one edge follows its tangent chain, more than one (a corner's edges,
+    /// a face) rounds exactly those, until the box is changed by hand.
     #[default]
-    RightMoves,
-    /// The holding hand's stick moves and rolls it, the other hand's turns and tips it.
-    HoldingMoves,
+    Automatic,
+    /// The tool's own box, as on the desktop (ticked).
+    ToolDefault,
 }
 
 /// What both grabs do together.
@@ -272,6 +390,22 @@ pub enum TwoHands {
     /// The hand that grabbed first holds and turns the model as one hand does; the other only
     /// scales it, by its distance to the first.
     Lead,
+}
+
+/// How the model is blurred behind the tool arc and the Browser menu (`arc_blur`, docs/vr.md):
+/// each a different look and cost, to see which is best in the headset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlurMethod {
+    /// Shrunk, then blurred across and then down: the smoothest.
+    Smooth,
+    /// Dual Kawase: taken down to half the size a few times and back up, five reads a pixel going
+    /// down and eight coming up. The one out of the box: it looked best in the headset.
+    #[default]
+    DualKawase,
+    /// Taken down and back up the same way with one read a pixel: the fastest, and the blockiest
+    /// (it can shimmer as the head moves).
+    DownUp,
 }
 
 /// When the scale (1:1, 1:4, 2:1) is shown.
@@ -295,21 +429,170 @@ pub enum BrowserSide {
     Above,
 }
 
+/// Where the belt (the headset's main bar) stands when it is put in front of the user: above the
+/// eyes, its windows hanging down from it, out of the way of a model looked down at; or at the
+/// hips, its windows rising from it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BeltPlace {
+    #[default]
+    Top,
+    Bottom,
+}
+
+impl BeltPlace {
+    /// Its name in `vr.state`.
+    pub fn name(self) -> &'static str {
+        match self {
+            BeltPlace::Top => "top",
+            BeltPlace::Bottom => "bottom",
+        }
+    }
+}
+
+/// The VR interface's accent: the tool arc's 3D icons' accent parts, and its highlights (a lit
+/// bubble of the belt or the tool arc, the arranged arc's outlines and its home dot,
+/// the belt's handle held). [`VrAccent::Theme`] is SolidCraft's own (the theme's accent, as each
+/// tab of the tools accents it), so nothing changes out of the box; the others are the headset's
+/// own, over the theme's. The controllers keep their own paint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VrAccent {
+    #[default]
+    Theme,
+    Orange,
+    Green,
+    Violet,
+    Rose,
+    Teal,
+    /// [`VrSettings::accent_custom`].
+    Custom,
+}
+
+impl VrAccent {
+    /// Every choice, in the page's order.
+    pub const ALL: [VrAccent; 7] =
+        [VrAccent::Theme, VrAccent::Orange, VrAccent::Green, VrAccent::Violet, VrAccent::Rose, VrAccent::Teal, VrAccent::Custom];
+
+    /// Its colour (sRGB), `custom` for [`VrAccent::Custom`]; `None` for the theme's.
+    pub fn colour(self, custom: [u8; 3]) -> Option<[u8; 3]> {
+        match self {
+            VrAccent::Theme => None,
+            // The sculpted icons' own orange.
+            VrAccent::Orange => Some([242, 132, 34]),
+            VrAccent::Green => Some([38, 168, 92]),
+            VrAccent::Violet => Some([132, 92, 238]),
+            VrAccent::Rose => Some([226, 72, 122]),
+            VrAccent::Teal => Some([22, 160, 168]),
+            VrAccent::Custom => Some(custom),
+        }
+    }
+
+    /// Its name's message id on the page.
+    pub fn words(self) -> &'static str {
+        match self {
+            VrAccent::Theme => "prefs.vr.accent_theme",
+            VrAccent::Orange => "prefs.vr.accent_orange",
+            VrAccent::Green => "prefs.vr.accent_green",
+            VrAccent::Violet => "prefs.vr.accent_violet",
+            VrAccent::Rose => "prefs.vr.accent_rose",
+            VrAccent::Teal => "prefs.vr.accent_teal",
+            VrAccent::Custom => "prefs.vr.accent_custom",
+        }
+    }
+}
+
+/// What resolution the eyes are drawn at (Preferences › XR › VR › Display).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolution {
+    /// The size the VR software recommends for the headset.
+    #[default]
+    Recommended,
+    /// This percent of the recommended size on each side ([`RESOLUTION_SCALES`] are offered),
+    /// within the headset's largest and the graphics card's.
+    Scale(u16),
+    /// Lowered while frames take too long, raised again when there is time (from
+    /// [`DYNAMIC_FLOOR`] percent to the recommended size).
+    Dynamic,
+}
+
+/// The fixed scales the page offers besides the recommended size (percent of it, each side).
+pub const RESOLUTION_SCALES: [u16; 4] = [70, 85, 115, 130];
+
+/// The least dynamic resolution draws at (percent of the recommended size, each side).
+pub const DYNAMIC_FLOOR: u16 = 60;
+
+/// The scales a saved [`Resolution::Scale`] is kept within (percent).
+const SCALE_PERCENT: std::ops::RangeInclusive<u16> = 25..=200;
+
+/// The display rates a saved setting is kept within (Hz; 0 is the headset's own).
+const REFRESH_RATE: std::ops::RangeInclusive<f32> = 0.0..=500.0;
+
+impl Resolution {
+    /// The scale to draw at (a share of the recommended size, each side) when it is fixed; `None`
+    /// when dynamic.
+    pub fn fixed(self) -> Option<f32> {
+        match self {
+            Resolution::Recommended => Some(1.0),
+            Resolution::Scale(percent) => Some(f32::from(percent.clamp(*SCALE_PERCENT.start(), *SCALE_PERCENT.end())) / 100.0),
+            Resolution::Dynamic => None,
+        }
+    }
+
+    /// The most this setting draws at: the eyes' pictures are made this big (at least the
+    /// recommended size), so a change within it needs no new pictures.
+    pub fn most(self) -> f32 {
+        self.fixed().unwrap_or(1.0).max(1.0)
+    }
+
+    /// Its name in `vr.state`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Resolution::Recommended => "recommended",
+            Resolution::Scale(_) => "scale",
+            Resolution::Dynamic => "dynamic",
+        }
+    }
+}
+
+/// What the running headset's display offers, for the Display settings: the host fills it in
+/// while a VR session is open (`Services::vr_display`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VrDisplay {
+    /// The pixels of an eye at each scale the page offers (percent, 100 the recommended size),
+    /// within the headset's and the graphics card's limits.
+    pub sizes: Vec<(u16, [u32; 2])>,
+    /// The pixels an eye is drawn at now.
+    pub eye: [u32; 2],
+    /// The display rates the headset offers (Hz); empty where it offers no choice.
+    pub rates: Vec<f32>,
+    /// The rate it runs at now (Hz).
+    pub rate: Option<f32>,
+}
+
 /// Every VR setting. Read one setting at a time ([`VrSettings::from_saved`]): one a newer
-/// version wrote that this one cannot read takes its default, and the others stay as saved.
-/// Read settings are always bounded (as many ring slots, groups and inputs as there can be,
-/// names of at most [`NAME_CHARS`]) and of the current layout.
+/// version wrote that this one cannot read takes its default, and the others stay as saved, and
+/// one this version no longer has (the ring menu's) is passed over. Read settings are always
+/// bounded (each input once a hand, as many tool arc layouts as there can be) and of the current
+/// layout.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, remote = "Self")]
 pub struct VrSettings {
-    /// Selects, as soon as it is pressed; when [`VrSettings::menu`] has no inputs, it selects when
-    /// let go quickly and opens the menu when held.
+    /// Selects, as soon as it is pressed; held, it does nothing more.
     pub select: Binding,
     /// Holds the model.
     pub grab: Binding,
-    /// Opens the ring menu at once while held (letting go takes the item under the hand); no
-    /// inputs: holding Select does, after [`VrSettings::hold_time`].
-    pub menu: Binding,
+    /// Holds the tool arc open (the tab's tools in a row in front of the hand); letting go starts
+    /// the one under it.
+    pub tool_arc: Binding,
+    /// Runs OK in the open tool's dialog, as the dialog's own OK does (docs/vr.md, "Confirm and
+    /// Back"). While no dialog with an OK is open the press is left to what else its input does:
+    /// out of the box the tool arc, on the same button.
+    pub confirm: Binding,
+    /// Goes back a step: cancels the open dialog, else stops the running tool as Esc does, else
+    /// undoes the last step.
+    pub back: Binding,
     /// Puts the model back in front.
     pub put_back: Binding,
     /// Takes the section into the hand, or puts it away.
@@ -320,17 +603,17 @@ pub struct VrSettings {
     #[serde(default)]
     pub layout: u32,
     /// The real room is seen around the model, where the headset can show it (the VR software
-    /// offers an alpha-blended view).
+    /// offers an alpha-blended view, or Meta's passthrough). The "pull the headset off" gesture
+    /// turns it on and off too.
     pub passthrough: bool,
-    /// The ring menu's first ring, slot by slot.
-    pub ring: Vec<RingAction>,
-    /// The ring menu's groups ([`GROUPS`]).
-    pub ring_groups: Vec<RingGroup>,
-    /// What the ring menu's part actions act on.
-    pub acts_on: ActsOn,
     /// The belt: groups of what manages the designs and the room, at the hips.
     pub belt: bool,
-    /// How far below the eyes the belt is (metres).
+    /// Where the belt stands ([`BeltPlace`]); missing in settings saved before it: the top.
+    pub belt_place: BeltPlace,
+    /// The belt is locked where it stands: no hand moves it (docs/vr.md, "The belt"); its lock
+    /// beside its handle turns this on and off. Missing in settings saved before it: unlocked.
+    pub belt_locked: bool,
+    /// How far below the eyes the belt is at the bottom (metres).
     pub belt_drop: f32,
     /// How far in front of the body the belt is (metres).
     pub belt_distance: f32,
@@ -351,27 +634,15 @@ pub struct VrSettings {
     /// How much lighter the sky is toward the horizon (0 to 1).
     pub horizon: f32,
     pub stick: StickAction,
-    /// While one hand holds the model, its stick pulls it closer or pushes it away, and the other
-    /// hand's stick turns it.
-    pub hold_stick: bool,
-    /// Which stick does what while one hand holds the model.
-    pub hold_sticks: HoldSticks,
     pub two_hands: TwoHands,
     pub snap_real_size: bool,
     pub scale_readout: ScaleReadout,
-    /// How long Select is held before the menu opens (seconds).
-    pub hold_time: f32,
-    /// How far the menu's items stand from the hand (metres).
-    pub menu_size: f32,
-    /// How tall a menu item's bubble is (metres).
+    /// How tall a belt bubble is (metres). Saved under the name it had when the ring menu's
+    /// bubbles shared it.
     pub menu_bubble: f32,
-    /// How much bigger the item under the hand is.
-    pub menu_grow: f32,
-    /// How long the hand stays on "More…" before its ring opens (seconds; 0: at once).
-    pub section_wait: f32,
     /// A factor on every sign's size.
     pub sign_size: f32,
-    /// How visible a slot that cannot be taken, or a ring the hand has gone past, stays (0 to 1).
+    /// How visible a belt item or a tool that cannot be taken stays (0 to 1).
     pub fade: f32,
     /// The stick's jobs written beside it.
     pub stick_labels: bool,
@@ -389,10 +660,69 @@ pub struct VrSettings {
     pub first_size: f32,
     /// ...and this far below the eyes (metres).
     pub first_drop: f32,
-    /// How fast the stick pulls or pushes a held model (metres a second, at full push).
+    /// How fast the stick pulls or pushes a held belt or window (metres a second, at full push).
     pub push_speed: f32,
-    /// How fast the stick turns a held model (degrees a second, at full push).
-    pub turn_speed: f32,
+    /// The tool arc as arranged in the headset, one layout per tab of the tools (at most
+    /// [`ARC_LAYOUTS`]); a tab without one shows its own tools. Missing in settings saved before
+    /// the arc could be arranged.
+    pub tool_arcs: Vec<ArcLayout>,
+    /// While the tool arc shows, the model is blurred in a band round its cards and its icons
+    /// are drawn over the model there, never half inside it (docs/vr.md); missing in settings
+    /// saved before it: on.
+    pub arc_blur: bool,
+    /// How that blur is made ([`BlurMethod`]); missing in settings saved before it: Dual Kawase.
+    pub arc_blur_method: BlurMethod,
+    /// The tool arc's tuning ([`ArcTuning`]); missing in settings saved before it: the arc's own.
+    pub arc_tuning: ArcTuning,
+    /// While the tool arc is open, how it picks is drawn and read out at it (docs/vr.md, "The
+    /// pick's workings"); missing in settings saved before it: off.
+    pub arc_workings: bool,
+    /// What resolution the eyes are drawn at.
+    pub resolution: Resolution,
+    /// The display rate asked of the headset (Hz, one it offers); 0: the headset's own.
+    pub refresh_rate: f32,
+    /// A small sign low in view shows the frames a second, the frame work and the late frames.
+    pub show_frame_rate: bool,
+    /// What the app draws is confined to a narrower field of view round straight ahead, as a
+    /// headset or glasses with a smaller display would show it (outside it: the real room where
+    /// passthrough is on, else black); missing in settings saved before it: off.
+    pub narrow_fov: bool,
+    /// That field of view across (degrees, [`NARROW_FOV`]); missing: 70.
+    pub narrow_fov_across: f32,
+    /// That field of view up and down (degrees, [`NARROW_FOV`]; at the top of the range, or wider
+    /// than the headset's own, no limit); missing: no limit.
+    pub narrow_fov_high: f32,
+    /// The VR interface's accent ([`VrAccent`]); missing in settings saved before it.
+    pub accent: VrAccent,
+    /// The colour of [`VrAccent::Custom`] (sRGB).
+    pub accent_custom: [u8; 3],
+    /// Each hand's controller moved by hand ([`ControllerFit`]), left first; missing in settings
+    /// saved before it: none.
+    pub controllers: [ControllerFit; 2],
+    /// How opaque both controllers' bodies (their shells) are, all the time (1: solid, down to
+    /// [`CONTROLLER_OPACITY`]'s start); holding the model or the tool arc, or the open Browser
+    /// menu, makes the shell clearer still. Missing in settings saved before it: solid.
+    pub controller_body: f32,
+    /// How opaque both controllers' buttons, trigger, grip and stick are, all the time (1:
+    /// solid). Missing in settings saved before it: solid.
+    pub controller_buttons: f32,
+    /// Select held on a number in a window and the hand moved left or right changes the number
+    /// (docs/vr.md, "Changing a number by moving the hand"); missing in settings saved before it:
+    /// on.
+    pub number_scrub: bool,
+    /// A running tool's values stand on the model as handles to take hold of and pull (docs/vr.md,
+    /// "Handles on the model"); missing in settings saved before it: on.
+    pub handles: bool,
+    /// What the ray lights and Select takes with no tool running ([`SelectFilter`]); missing in
+    /// settings saved before it: all.
+    pub select_filter: SelectFilter,
+    /// How far off the ray it still takes a corner or an edge, as a factor on the ray's own reach
+    /// (docs/vr.md, "Selecting": 1 is 0.92° for an edge and 1.07° for a corner); missing in
+    /// settings saved before it: 1.
+    pub select_reach: f32,
+    /// Whether Fillet and Chamfer in the headset follow an edge's tangent chain by how many edges
+    /// are picked ([`TangentChain`]); missing in settings saved before it: automatic.
+    pub tangent_chain: TangentChain,
 }
 
 /// Saved as the derived form ([`VrSettings`] is `remote = "Self"` so that its reading can be
@@ -457,38 +787,27 @@ impl Default for VrSettings {
     fn default() -> Self {
         VrSettings {
             // For a controller with a trigger, a grip, a stick and two buttons (most have that):
-            // the trigger selects, the grip grabs, the right hand's upper button opens the ring
-            // menu (the menu button too, where a controller has one for apps), the left hand's two
-            // buttons undo and redo. The stick is left to what the hands are doing.
+            // the trigger selects, the grip grabs, the right hand's lower button confirms the
+            // open dialog and otherwise holds the tool arc, its upper one goes back (cancels the
+            // dialog, else stops the tool; it undoes nothing). The left Y undoes; the left X has
+            // no action (a drawing and the sketch's Dimension read it), and Redo has no button of
+            // its own (the belt has it). The left menu button is the Browser menu's own, no
+            // setting's; the right one has no action. The stick is left to what the hands are
+            // doing.
             select: Binding::of(&[Input::Trigger], &[Input::Trigger]),
             grab: Binding::of(&[Input::Grip], &[Input::Grip]),
-            menu: Binding::of(&[Input::Menu], &[Input::Secondary, Input::Menu]),
+            tool_arc: Binding::of(&[], &[Input::Primary]),
+            confirm: Binding::of(&[], &[Input::Primary]),
+            back: Binding::of(&[], &[Input::Secondary]),
             put_back: Binding::default(),
             section: Binding::default(),
-            undo: Binding::of(&[Input::Primary], &[]),
-            redo: Binding::of(&[Input::Secondary], &[]),
+            undo: Binding::of(&[Input::Secondary], &[]),
+            redo: Binding::default(),
             layout: LAYOUT,
-            ring: vec![
-                RingAction::ToggleHide,
-                RingAction::Isolate,
-                RingAction::ShowAll,
-                RingAction::Section,
-                RingAction::Group(0),
-                RingAction::Group(1),
-            ],
-            acts_on: ActsOn::Selection,
-            ring_groups: vec![
-                RingGroup {
-                    name: "vr.group_view".into(),
-                    icon: "camera".into(),
-                    items: vec![RingAction::PutBack, RingAction::Explode, RingAction::Passthrough],
-                },
-                RingGroup { name: "vr.group_edit".into(), icon: "edit".into(), items: vec![RingAction::Undo, RingAction::Redo] },
-                RingGroup::default(),
-                RingGroup::default(),
-            ],
             passthrough: false,
             belt: true,
+            belt_place: BeltPlace::Top,
+            belt_locked: false,
             belt_drop: 0.4,
             belt_distance: 0.35,
             belt_curve: 0.6,
@@ -500,19 +819,13 @@ impl Default for VrSettings {
             grid_reach: 16.0,
             horizon: 0.35,
             stick: StickAction::Nothing,
-            hold_stick: true,
             two_hands: TwoHands::Equal,
-            hold_sticks: HoldSticks::RightMoves,
             snap_real_size: true,
             scale_readout: ScaleReadout::WhileScaling,
-            hold_time: 0.35,
-            menu_size: 0.09,
             menu_bubble: 0.045,
-            menu_grow: 1.3,
-            section_wait: 0.0,
             sign_size: 1.0,
             fade: 0.2,
-            stick_labels: true,
+            stick_labels: false,
             stick_label_gap: 0.03,
             stick_label_lift: 0.01,
             ray_length: 3.0,
@@ -521,19 +834,35 @@ impl Default for VrSettings {
             first_size: 0.4,
             first_drop: 0.3,
             push_speed: 1.0,
-            turn_speed: 90.0,
+            tool_arcs: Vec::new(),
+            arc_blur: true,
+            arc_blur_method: BlurMethod::DualKawase,
+            arc_tuning: ArcTuning::STOCK,
+            arc_workings: false,
+            resolution: Resolution::Recommended,
+            refresh_rate: 0.0,
+            show_frame_rate: false,
+            narrow_fov: false,
+            narrow_fov_across: 70.0,
+            narrow_fov_high: *NARROW_FOV.end(),
+            accent: VrAccent::Theme,
+            accent_custom: [242, 132, 34],
+            controllers: [ControllerFit::NONE; 2],
+            controller_body: 1.0,
+            controller_buttons: 1.0,
+            number_scrub: true,
+            handles: true,
+            select_filter: SelectFilter::All,
+            select_reach: 1.0,
+            tangent_chain: TangentChain::Automatic,
         }
     }
 }
 
 /// The ranges the numbers are kept in (a settings file can hold anything).
-const HOLD_TIME: std::ops::RangeInclusive<f32> = 0.1..=2.0;
-const MENU_SIZE: std::ops::RangeInclusive<f32> = 0.04..=0.3;
 const MENU_BUBBLE: std::ops::RangeInclusive<f32> = 0.015..=0.15;
 const LABEL_GAP: std::ops::RangeInclusive<f32> = 0.0..=0.15;
 const LABEL_LIFT: std::ops::RangeInclusive<f32> = -0.05..=0.1;
-const MENU_GROW: std::ops::RangeInclusive<f32> = 1.0..=2.0;
-const SECTION_WAIT: std::ops::RangeInclusive<f32> = 0.0..=2.0;
 const SIGN_SIZE: std::ops::RangeInclusive<f32> = 0.3..=3.0;
 const FADE: std::ops::RangeInclusive<f32> = 0.05..=1.0;
 const BELT_CURVE: std::ops::RangeInclusive<f32> = 0.2..=5.0;
@@ -549,7 +878,14 @@ const FIRST_DROP: std::ops::RangeInclusive<f32> = -1.0..=1.5;
 const PUSH_SPEED: std::ops::RangeInclusive<f32> = 0.05..=5.0;
 const BELT_DROP: std::ops::RangeInclusive<f32> = 0.2..=1.2;
 const BELT_DISTANCE: std::ops::RangeInclusive<f32> = 0.1..=1.0;
-const TURN_SPEED: std::ops::RangeInclusive<f32> = 5.0..=360.0;
+const SELECT_REACH: std::ops::RangeInclusive<f32> = 0.5..=3.0;
+/// The narrower field of view's angles (degrees); the top of the range is wider than any
+/// headset's own up and down, so it is no limit there.
+pub const NARROW_FOV: std::ops::RangeInclusive<f32> = 30.0..=120.0;
+
+/// How see-through a controller's body or buttons can be made (opacity): never all the way, so a
+/// controller cannot vanish from the hand.
+pub const CONTROLLER_OPACITY: std::ops::RangeInclusive<f32> = 0.05..=1.0;
 
 /// `v` within `range`; a value that is not a number is the default `d`.
 fn within(v: f32, range: std::ops::RangeInclusive<f32>, d: f32) -> f32 {
@@ -576,22 +912,68 @@ impl VrSettings {
         if self.layout < 2 {
             self.select = d.select;
             self.grab = d.grab;
-            self.menu = d.menu;
             self.put_back = d.put_back;
             self.section = d.section;
             self.undo = d.undo;
             self.redo = d.redo;
             self.stick = d.stick;
-            self.hold_stick = d.hold_stick;
+        }
+        // Layout 5: the tool arc, on the right A where no other action has it (an old layout
+        // may have put Undo there), so no input starts two things.
+        if self.layout < 5 {
+            let others = [&self.select, &self.grab, &self.put_back, &self.section, &self.undo, &self.redo];
+            let mut arc = self.tool_arc.clone();
+            for i in 0..2 {
+                if let Some(list) = arc.on_mut(i) {
+                    list.retain(|x| !others.iter().any(|b| b.reads(i, *x)));
+                }
+            }
+            self.tool_arc = arc;
+        }
+        // Layout 6: the stick's labels off (they crowd the controllers); the setting stays, to
+        // turn them back on.
+        if self.layout < 6 {
+            self.stick_labels = d.stick_labels;
+        }
+        // Layout 7: a column of the tool arc opens after twice the rise; a rise saved at the
+        // first default takes the new one, a rise the user tuned is kept.
+        if self.layout < 7 && (self.arc_tuning.raise_cm - 1.4).abs() < 1e-3 {
+            self.arc_tuning.raise_cm = d.arc_tuning.raise_cm;
+        }
+        // Layout 8: Confirm and Back (docs/vr.md). They keep only the inputs no other action has
+        // on that hand, so no input starts two things (the ring menu, which had the right B
+        // then, is gone, and its saved inputs with it). Confirm may share with the tool arc: its
+        // press opens the arc only while no dialog waits for OK.
+        if self.layout < 8 {
+            let others = [&self.select, &self.grab, &self.put_back, &self.section, &self.undo, &self.redo];
+            self.confirm = self.confirm.free_of(&others);
+            let taken = [&self.tool_arc, &self.confirm];
+            self.back = self.back.free_of(&others).free_of(&taken);
+        }
+        // Layout 9: the left X and Y are left free. Undo leaves the left A/X and Redo the left
+        // B/Y where that hand still had the old default (that input alone; a left hand whose
+        // inputs the user changed keeps them). The belt's Edit has Undo and Redo.
+        if self.layout < 9 {
+            if self.undo.left == [Input::Primary] {
+                self.undo.left.clear();
+            }
+            if self.redo.left == [Input::Secondary] {
+                self.redo.left.clear();
+            }
+        }
+        // Layout 10: the left Y undoes, and Back no longer does. Undo gets the left Y only where
+        // no action has that button on the left hand yet (one the user bound there keeps it).
+        if self.layout < 10 {
+            let all = [&self.select, &self.grab, &self.tool_arc, &self.confirm, &self.back, &self.put_back, &self.section, &self.undo, &self.redo];
+            if !all.iter().any(|b| b.reads(0, Input::Secondary)) {
+                self.undo.left.push(Input::Secondary);
+            }
         }
         self.layout = self.layout.max(LAYOUT);
     }
 
     /// Every list cut to what the settings can hold, in place: each input at most once on each
-    /// hand of an action (at most the six there are), at most [`RING_SLOTS`] ring slots without
-    /// empty ones or groups that do not exist, exactly [`GROUPS`] groups of at most
-    /// [`RING_SLOTS`] actions (no empty slots, no groups inside a group), and names and icons of
-    /// at most [`NAME_CHARS`] characters.
+    /// hand of an action (at most the six there are), and the tool arc's layouts as below.
     fn bound(&mut self) {
         let once = |list: &mut Vec<Input>| {
             let mut out = Vec::new();
@@ -602,26 +984,48 @@ impl VrSettings {
             }
             *list = out;
         };
-        for b in [&mut self.select, &mut self.grab, &mut self.menu, &mut self.put_back, &mut self.section, &mut self.undo, &mut self.redo] {
+        for b in [
+            &mut self.select,
+            &mut self.grab,
+            &mut self.tool_arc,
+            &mut self.confirm,
+            &mut self.back,
+            &mut self.put_back,
+            &mut self.section,
+            &mut self.undo,
+            &mut self.redo,
+        ] {
             once(&mut b.left);
             once(&mut b.right);
         }
-        let ring = |list: &mut Vec<RingAction>, keep: &dyn Fn(RingAction) -> bool| {
-            let kept: Vec<RingAction> = list.iter().copied().filter(|a| keep(*a)).take(RING_SLOTS).collect();
-            *list = kept;
-        };
-        ring(&mut self.ring, &|a| a != RingAction::Empty && !matches!(a, RingAction::Group(g) if usize::from(g) >= GROUPS));
-        self.ring_groups.truncate(GROUPS);
-        self.ring_groups.resize_with(GROUPS, RingGroup::default);
-        let cut = |text: &mut String| {
-            if let Some((at, _)) = text.char_indices().nth(NAME_CHARS) {
+        // The tool arc's layouts: one a tab (the first kept), at most as many as there can be, rows
+        // and columns as long as the arc shows, ids of at most ID_CHARS characters.
+        let id = |text: &mut String| {
+            if let Some((at, _)) = text.char_indices().nth(ID_CHARS) {
                 text.truncate(at);
             }
         };
-        for group in &mut self.ring_groups {
-            ring(&mut group.items, &|a| !matches!(a, RingAction::Empty | RingAction::Group(_)));
-            cut(&mut group.name);
-            cut(&mut group.icon);
+        let mut tabs: Vec<String> = Vec::new();
+        self.tool_arcs.retain_mut(|layout| {
+            id(&mut layout.tab);
+            let first = !tabs.contains(&layout.tab) && tabs.len() < ARC_LAYOUTS;
+            if first {
+                tabs.push(layout.tab.clone());
+            }
+            first
+        });
+        for layout in &mut self.tool_arcs {
+            layout.row.truncate(ARC_ROW);
+            for item in &mut layout.row {
+                id(&mut item.id);
+                for column in [&mut item.up, &mut item.down] {
+                    column.truncate(ARC_COLUMN);
+                    column.iter_mut().for_each(id);
+                }
+            }
+            if let Some(home) = layout.home.as_mut() {
+                id(home);
+            }
         }
     }
 
@@ -635,11 +1039,7 @@ impl VrSettings {
         VrSettings {
             belt_drop: within(self.belt_drop, BELT_DROP, d.belt_drop),
             belt_distance: within(self.belt_distance, BELT_DISTANCE, d.belt_distance),
-            hold_time: within(self.hold_time, HOLD_TIME, d.hold_time),
-            menu_size: within(self.menu_size, MENU_SIZE, d.menu_size),
             menu_bubble: within(self.menu_bubble, MENU_BUBBLE, d.menu_bubble),
-            menu_grow: within(self.menu_grow, MENU_GROW, d.menu_grow),
-            section_wait: within(self.section_wait, SECTION_WAIT, d.section_wait),
             sign_size: within(self.sign_size, SIGN_SIZE, d.sign_size),
             fade: within(self.fade, FADE, d.fade),
             belt_curve: within(self.belt_curve, BELT_CURVE, d.belt_curve),
@@ -656,20 +1056,33 @@ impl VrSettings {
             first_size: within(self.first_size, FIRST_SIZE, d.first_size),
             first_drop: within(self.first_drop, FIRST_DROP, d.first_drop),
             push_speed: within(self.push_speed, PUSH_SPEED, d.push_speed),
-            turn_speed: within(self.turn_speed, TURN_SPEED, d.turn_speed),
+            select_reach: within(self.select_reach, SELECT_REACH, d.select_reach),
+            resolution: match self.resolution {
+                Resolution::Scale(p) => Resolution::Scale(p.clamp(*SCALE_PERCENT.start(), *SCALE_PERCENT.end())),
+                other => other,
+            },
+            refresh_rate: within(self.refresh_rate, REFRESH_RATE, d.refresh_rate),
+            narrow_fov_across: within(self.narrow_fov_across, NARROW_FOV, d.narrow_fov_across),
+            narrow_fov_high: within(self.narrow_fov_high, NARROW_FOV, d.narrow_fov_high),
+            controllers: self.controllers.map(|c| c.sane()),
+            controller_body: within(self.controller_body, CONTROLLER_OPACITY, d.controller_body),
+            controller_buttons: within(self.controller_buttons, CONTROLLER_OPACITY, d.controller_buttons),
+            arc_tuning: self.arc_tuning.sane(),
             ..out
         }
     }
 }
 
 /// The VR settings on Preferences › XR, in sections: the buttons (one table, the hands side by
-/// side), the ring menu, the stick and holding, the belt and the Browser, the look, and the
-/// timing and placement. Every one applies at once.
+/// side), selecting, the tool arc, the display, the stick and holding, the belt and the Browser,
+/// the look, the controllers, and the placement. Every one applies at once.
 pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let tr = |k: &str| solidcraft_ui_text::tr(k).to_string();
     // Older layouts were migrated when the settings were read (`VrSettings::from_saved`).
     ui_kit::settings_section(ui, "vr_buttons", &tr("prefs.vr.sec_buttons"), |ui| buttons(app, ui));
-    ui_kit::settings_section(ui, "vr_ring", &tr("prefs.vr.sec_ring"), |ui| ring_settings(app, ui));
+    ui_kit::settings_section(ui, "vr_select", &tr("prefs.vr.sec_select"), |ui| select_settings(&mut app.preferences.vr, ui));
+    ui_kit::settings_section(ui, "vr_tool_arc", &tr("prefs.vr.tool_arc"), |ui| arc_layouts(app, ui));
+    ui_kit::settings_section(ui, "vr_display", &tr("prefs.vr.sec_display"), |ui| display_settings(app, ui));
     let s = &mut app.preferences.vr;
     // Numbers in fields: they are seldom changed, and only while VR is worked out.
     let number = |ui: &mut egui::Ui, words: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, step: f64| {
@@ -683,15 +1096,6 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             &mut s.stick,
             &[StickAction::Nothing, StickAction::UndoRedo],
         );
-        ui_kit::checkbox(ui, &tr("prefs.vr.hold_stick"), &mut s.hold_stick);
-        choose(
-            ui,
-            &tr("prefs.vr.hold_sticks"),
-            "vr_hold_sticks",
-            &[tr("prefs.vr.hold_sticks_right"), tr("prefs.vr.hold_sticks_holding")],
-            &mut s.hold_sticks,
-            &[HoldSticks::RightMoves, HoldSticks::HoldingMoves],
-        );
         ui_kit::checkbox(ui, &tr("prefs.vr.stick_labels"), &mut s.stick_labels);
         choose(
             ui,
@@ -703,22 +1107,50 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         );
         ui_kit::checkbox(ui, &tr("prefs.vr.snap_real_size"), &mut s.snap_real_size);
         number(ui, "prefs.vr.push_speed", &mut s.push_speed, PUSH_SPEED, 0.05);
-        number(ui, "prefs.vr.turn_speed", &mut s.turn_speed, TURN_SPEED, 5.0);
+        // A running tool's values as handles on the model, pulled by hand (docs/vr.md).
+        ui_kit::checkbox(ui, &tr("prefs.vr.handles"), &mut s.handles);
+        ui_kit::text(ui, &tr("prefs.vr.handles_hint"), ui_kit::Text::Hint("vr_handles"));
+        // Fillet and Chamfer in the headset: Tangent Chain by how many edges are picked.
+        segments(
+            ui,
+            &tr("prefs.vr.tangent_chain"),
+            &[tr("prefs.vr.tangent_chain_auto"), tr("prefs.vr.tangent_chain_tool")],
+            &mut s.tangent_chain,
+            &[TangentChain::Automatic, TangentChain::ToolDefault],
+        );
+        ui_kit::text(ui, &tr("prefs.vr.tangent_chain_hint"), ui_kit::Text::Hint("vr_tangent_chain"));
     });
     ui_kit::settings_section(ui, "vr_belt", &tr("prefs.vr.sec_belt"), |ui| {
         ui_kit::checkbox(ui, &tr("prefs.vr.belt"), &mut s.belt);
-        number(ui, "prefs.vr.belt_drop", &mut s.belt_drop, BELT_DROP, 0.05);
+        ui_kit::checkbox(ui, &tr("prefs.vr.belt_locked"), &mut s.belt_locked);
+        segments(
+            ui,
+            &tr("prefs.vr.belt_place"),
+            &[tr("prefs.vr.belt_place_top"), tr("prefs.vr.belt_place_bottom")],
+            &mut s.belt_place,
+            &[BeltPlace::Top, BeltPlace::Bottom],
+        );
+        // At the top the belt stands at a set angle above the eyes; the drop is the bottom's.
+        let top = s.belt_place == BeltPlace::Top;
+        if !top {
+            number(ui, "prefs.vr.belt_drop", &mut s.belt_drop, BELT_DROP, 0.05);
+        }
         number(ui, "prefs.vr.belt_distance", &mut s.belt_distance, BELT_DISTANCE, 0.05);
         number(ui, "prefs.vr.belt_curve", &mut s.belt_curve, BELT_CURVE, 0.05);
+        // The middle choice is the side toward the view: above a bottom belt, below a top one.
+        let middle = if top { "prefs.vr.side_below" } else { "prefs.vr.side_above" };
         segments(
             ui,
             &tr("prefs.vr.browser_side"),
-            &[tr("prefs.vr.side_left"), tr("prefs.vr.side_right"), tr("prefs.vr.side_above")],
+            &[tr("prefs.vr.side_left"), tr("prefs.vr.side_right"), tr(middle)],
             &mut s.browser_side,
             &[BrowserSide::Left, BrowserSide::Right, BrowserSide::Above],
         );
         number(ui, "prefs.vr.browser_height", &mut s.browser_height, BROWSER_HEIGHT, 0.01);
         number(ui, "prefs.vr.browser_width", &mut s.browser_width, BROWSER_WIDTH, 10.0);
+        // The numbers in the windows, changed by moving the hand (docs/vr.md).
+        ui_kit::checkbox(ui, &tr("prefs.vr.number_scrub"), &mut s.number_scrub);
+        ui_kit::text(ui, &tr("prefs.vr.number_scrub_hint"), ui_kit::Text::Hint("vr_number_scrub"));
     });
     ui_kit::settings_section(ui, "vr_look", &tr("prefs.vr.sec_look"), |ui| {
         ui_kit::checkbox(ui, &tr("prefs.vr.passthrough"), &mut s.passthrough);
@@ -735,23 +1167,219 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         );
         number(ui, "prefs.vr.sign_size", &mut s.sign_size, SIGN_SIZE, 0.1);
         number(ui, "prefs.vr.fade", &mut s.fade, FADE, 0.05);
-        number(ui, "prefs.vr.menu_size", &mut s.menu_size, MENU_SIZE, 0.01);
         number(ui, "prefs.vr.menu_bubble", &mut s.menu_bubble, MENU_BUBBLE, 0.005);
-        number(ui, "prefs.vr.menu_grow", &mut s.menu_grow, MENU_GROW, 0.05);
         number(ui, "prefs.vr.ray_length", &mut s.ray_length, RAY_LENGTH, 0.1);
         number(ui, "prefs.vr.stick_label_gap", &mut s.stick_label_gap, LABEL_GAP, 0.005);
         number(ui, "prefs.vr.stick_label_lift", &mut s.stick_label_lift, LABEL_LIFT, 0.005);
         number(ui, "prefs.vr.haptics", &mut s.haptics, HAPTICS, 0.1);
+        accent(ui, s);
+    });
+    // Controller inputs… while a VR session runs: the headset shows them in its Options window.
+    let mut inputs = false;
+    let vr_running = app.services.vr_connected;
+    ui_kit::settings_section(ui, "vr_controllers", &tr("prefs.vr.sec_controllers"), |ui| {
+        if vr_running {
+            let open = ui_kit::button(ui, tr("vr.inputs_open"), ui_kit::Button::Normal);
+            crate::scenario::publish_target("prefs:vr_controller_inputs", open.rect);
+            inputs = open.clicked();
+        }
+        // Both controllers see-through all the time, the body and the buttons apart (applied
+        // at once in the headset, as the slider moves).
+        let percent: fn(f64) -> String = |v| format!("{:.0}%", v * 100.0);
+        for (words, value) in [("prefs.vr.controller_body", &mut s.controller_body), ("prefs.vr.controller_buttons", &mut s.controller_buttons)] {
+            ui_kit::row(ui, &tr(words), |ui| {
+                ui_kit::slider(ui, value, CONTROLLER_OPACITY, ui_kit::Slider { step: Some(0.05), format: percent, ..Default::default() })
+            });
+        }
+        ui_kit::text(ui, &tr("prefs.vr.controller_opacity_hint"), ui_kit::Text::Hint("vr_controller_opacity"));
+        controller_fits(ui, &mut s.controllers);
     });
     ui_kit::settings_section(ui, "vr_place", &tr("prefs.vr.sec_place"), |ui| {
-        number(ui, "prefs.vr.hold_time", &mut s.hold_time, HOLD_TIME, 0.05);
-        number(ui, "prefs.vr.section_wait", &mut s.section_wait, SECTION_WAIT, 0.05);
         number(ui, "prefs.vr.first_distance", &mut s.first_distance, FIRST_DISTANCE, 0.05);
         number(ui, "prefs.vr.first_size", &mut s.first_size, FIRST_SIZE, 0.05);
         number(ui, "prefs.vr.first_drop", &mut s.first_drop, FIRST_DROP, 0.05);
     });
     if ui_kit::button(ui, tr("prefs.vr.defaults"), ui_kit::Button::Normal).clicked() {
         *s = VrSettings::default();
+    }
+    if inputs {
+        app.services.vr_controller_inputs.open = true;
+    }
+}
+
+/// Each hand's controller moved by hand ([`ControllerFit`]): for the left and then the right,
+/// sliders for where it is moved, how it is turned and how big it is (applied at once in the
+/// headset), and a Reset that puts that hand back where the VR software has it.
+fn controller_fits(ui: &mut egui::Ui, fits: &mut [ControllerFit; 2]) {
+    let tr = |k: &str| solidcraft_ui_text::tr(k).to_string();
+    ui_kit::text(ui, &tr("prefs.vr.controllers_hint"), ui_kit::Text::Hint("vr_controllers"));
+    let slider = |ui: &mut egui::Ui, words: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, step: f64, format: fn(f64) -> String| {
+        ui_kit::row(ui, &tr(words), |ui| ui_kit::slider(ui, value, range, ui_kit::Slider { step: Some(step), format, ..Default::default() }));
+    };
+    let cm: fn(f64) -> String = |v| format!("{v:+.1} cm");
+    let degrees: fn(f64) -> String = |v| format!("{v:+.1}°");
+    let hands = [("prefs.vr.controller_left", "vr_controller_left"), ("prefs.vr.controller_right", "vr_controller_right")];
+    for (fit, (heading, id)) in fits.iter_mut().zip(hands) {
+        ui_kit::text(ui, &tr(heading), ui_kit::Text::Heading(id));
+        slider(ui, "prefs.vr.fit_right", &mut fit.right_cm, FIT_OFFSET_CM, 0.1, cm);
+        slider(ui, "prefs.vr.fit_up", &mut fit.up_cm, FIT_OFFSET_CM, 0.1, cm);
+        slider(ui, "prefs.vr.fit_forward", &mut fit.forward_cm, FIT_OFFSET_CM, 0.1, cm);
+        slider(ui, "prefs.vr.fit_tilt", &mut fit.tilt, FIT_ANGLE, 0.5, degrees);
+        slider(ui, "prefs.vr.fit_turn", &mut fit.turn, FIT_ANGLE, 0.5, degrees);
+        slider(ui, "prefs.vr.fit_roll", &mut fit.roll, FIT_ANGLE, 0.5, degrees);
+        slider(ui, "prefs.vr.fit_scale", &mut fit.scale, FIT_SCALE, 0.01, |v| format!("{v:.2}×"));
+        let reset = ui_kit::button(ui, tr("prefs.vr.fit_reset"), ui_kit::Button::Enabled(*fit != ControllerFit::NONE));
+        crate::scenario::publish_target(&format!("prefs:{id}_reset"), reset.rect);
+        if reset.clicked() {
+            *fit = ControllerFit::NONE;
+        }
+    }
+}
+
+/// The VR accent: its choices in a list, SolidCraft's own (the theme's) first, and a colour
+/// field for the custom one, shown while it is chosen.
+fn accent(ui: &mut egui::Ui, s: &mut VrSettings) {
+    let tr = |k: &str| solidcraft_ui_text::tr(k).to_string();
+    let names: Vec<String> = VrAccent::ALL.iter().map(|a| tr(a.words())).collect();
+    choose(ui, &tr("prefs.vr.accent"), "vr_accent", &names, &mut s.accent, &VrAccent::ALL);
+    if s.accent == VrAccent::Custom {
+        ui_kit::row(ui, &tr("prefs.vr.accent_custom_colour"), |ui| ui_kit::color_field(ui, &mut s.accent_custom));
+    }
+    ui_kit::text(ui, &tr("prefs.vr.accent_hint"), ui_kit::Text::Hint("vr_accent"));
+}
+
+/// The headset's display: the eyes' render resolution (each choice with the pixels it draws, where
+/// a headset is connected), the display rate among those it offers, and the frame-rate counter.
+fn display_settings(app: &mut SolveApp, ui: &mut egui::Ui) {
+    let tr = |k: &str| solidcraft_ui_text::tr(k).to_string();
+    let shown = app.services.vr_display.clone();
+    let s = &mut app.preferences.vr;
+    let pixels = |percent: u16| {
+        let size = shown.as_ref().and_then(|d| d.sizes.iter().find(|(p, _)| *p == percent).map(|(_, size)| *size));
+        size.map_or(String::new(), |[w, h]| format!(" ({w} × {h})"))
+    };
+    let mut values = vec![Resolution::Recommended];
+    values.extend(RESOLUTION_SCALES.map(Resolution::Scale));
+    if let Resolution::Scale(p) = s.resolution
+        && !RESOLUTION_SCALES.contains(&p)
+    {
+        values.push(s.resolution);
+    }
+    values.push(Resolution::Dynamic);
+    let names: Vec<String> = values
+        .iter()
+        .map(|v| match v {
+            Resolution::Recommended => format!("{}{}", tr("prefs.vr.resolution_recommended"), pixels(100)),
+            Resolution::Scale(p) => format!("{p}%{}", pixels(*p)),
+            Resolution::Dynamic => format!("{} ({DYNAMIC_FLOOR}–100%)", tr("prefs.vr.resolution_dynamic")),
+        })
+        .collect();
+    choose(ui, &tr("prefs.vr.resolution"), "vr_resolution", &names, &mut s.resolution, &values);
+    ui_kit::text(ui, &tr("prefs.vr.resolution_hint"), ui_kit::Text::Hint("vr_resolution_hint"));
+    if let Some(d) = &shown {
+        let [w, h] = d.eye;
+        let now = solidcraft_ui_text::format("prefs.vr.resolution_now", &[("width", &w.to_string()), ("height", &h.to_string())]);
+        ui_kit::text(ui, &now, ui_kit::Text::Hint("vr_resolution_now"));
+    }
+    // The rates the headset offers, and a saved one it does not (another headset's), so the
+    // choice shows as it is.
+    let mut rates: Vec<f32> = vec![0.0];
+    rates.extend(shown.as_ref().map(|d| d.rates.clone()).unwrap_or_default());
+    if s.refresh_rate > 0.0 && !rates.iter().any(|r| (r - s.refresh_rate).abs() <= 0.5) {
+        rates.push(s.refresh_rate);
+    }
+    let hz = |r: f32| solidcraft_ui_text::format("prefs.vr.refresh_hz", &[("rate", &format!("{}", (r * 10.0).round() / 10.0))]);
+    let names: Vec<String> = rates.iter().map(|r| if *r > 0.0 { hz(*r) } else { tr("prefs.vr.refresh_default") }).collect();
+    let mut chosen = rates.iter().copied().find(|r| (r - s.refresh_rate).abs() <= 0.5).unwrap_or(0.0);
+    choose(ui, &tr("prefs.vr.refresh_rate"), "vr_refresh_rate", &names, &mut chosen, &rates);
+    s.refresh_rate = chosen;
+    match &shown {
+        Some(d) if d.rates.is_empty() => {
+            ui_kit::text(ui, &tr("prefs.vr.refresh_none"), ui_kit::Text::Hint("vr_refresh_none"));
+        }
+        Some(VrDisplay { rate: Some(rate), .. }) => {
+            let now = solidcraft_ui_text::format("prefs.vr.refresh_now", &[("rate", &format!("{}", (rate * 10.0).round() / 10.0))]);
+            ui_kit::text(ui, &now, ui_kit::Text::Hint("vr_refresh_now"));
+        }
+        _ => {}
+    }
+    ui_kit::checkbox(ui, &tr("prefs.vr.show_frame_rate"), &mut s.show_frame_rate);
+    // A narrower field of view, to see how the interface looks on a smaller display (applied
+    // from the next frame).
+    ui_kit::checkbox(ui, &tr("prefs.vr.narrow_fov"), &mut s.narrow_fov);
+    if s.narrow_fov {
+        let degrees: fn(f64) -> String = |v| format!("{v:.0}°");
+        let no_limit: fn(f64) -> String = |v| if v >= f64::from(*NARROW_FOV.end()) { solidcraft_ui_text::tr("prefs.vr.narrow_fov_no_limit").to_string() } else { format!("{v:.0}°") };
+        for (words, value, format) in [("prefs.vr.narrow_fov_across", &mut s.narrow_fov_across, degrees), ("prefs.vr.narrow_fov_high", &mut s.narrow_fov_high, no_limit)] {
+            ui_kit::row(ui, &tr(words), |ui| ui_kit::slider(ui, value, NARROW_FOV, ui_kit::Slider { step: Some(1.0), format, ..Default::default() }));
+        }
+    }
+    ui_kit::text(ui, &tr("prefs.vr.narrow_fov_hint"), ui_kit::Text::Hint("vr_narrow_fov"));
+}
+
+/// The tool arc's tuning: "Show the pick's workings", a slider for each of its numbers
+/// ([`ARC_TUNING`]; the headset's open arc takes them at once) and a Reset to the arc's own.
+fn arc_tuning(ui: &mut egui::Ui, s: &mut VrSettings) {
+    let tr = |k: &str| solidcraft_ui_text::tr(k).to_string();
+    ui_kit::checkbox(ui, &tr("prefs.vr.arc_workings"), &mut s.arc_workings);
+    ui_kit::text(ui, &tr("prefs.vr.arc_workings_hint"), ui_kit::Text::Hint("vr_arc_workings"));
+    ui_kit::text(ui, &tr("prefs.vr.arc_tuning"), ui_kit::Text::Heading("vr_arc_tuning"));
+    for f in ARC_TUNING {
+        let value = (f.field)(&mut s.arc_tuning);
+        ui_kit::row(ui, &tr(f.words), |ui| {
+            ui_kit::slider(ui, value, f.range.clone(), ui_kit::Slider { step: Some(f.step), format: f.format, ..Default::default() })
+        });
+    }
+    let reset = ui_kit::button(ui, tr("prefs.vr.arc_tuning_reset"), ui_kit::Button::Enabled(s.arc_tuning != ArcTuning::STOCK));
+    crate::scenario::publish_target("prefs:vr_arc_tuning_reset", reset.rect);
+    if reset.clicked() {
+        s.arc_tuning = ArcTuning::STOCK;
+    }
+}
+
+/// The tool arc: whether the model behind it is blurred, then as arranged in the headset: how it
+/// is arranged there, which tabs have a layout of their own, and "Reset tool arc layouts", after
+/// which every tab shows its own tools again.
+fn arc_layouts(app: &mut SolveApp, ui: &mut egui::Ui) {
+    let tr = |k: &str| solidcraft_ui_text::tr(k).to_string();
+    ui_kit::checkbox(ui, &tr("prefs.vr.arc_blur"), &mut app.preferences.vr.arc_blur);
+    ui_kit::text(ui, &tr("prefs.vr.arc_blur_hint"), ui_kit::Text::Hint("vr_arc_blur"));
+    segments(
+        ui,
+        &tr("prefs.vr.arc_blur_method"),
+        &[tr("prefs.vr.arc_blur_method_smooth"), tr("prefs.vr.arc_blur_method_dual_kawase"), tr("prefs.vr.arc_blur_method_down_up")],
+        &mut app.preferences.vr.arc_blur_method,
+        &[BlurMethod::Smooth, BlurMethod::DualKawase, BlurMethod::DownUp],
+    );
+    arc_tuning(ui, &mut app.preferences.vr);
+    ui_kit::text(ui, &tr("prefs.vr.arc_layouts_hint"), ui_kit::Text::Hint("vr_arc_layouts"));
+    use crate::vr_arc_contexts::ArcContext;
+    let kept = &app.preferences.vr.tool_arcs;
+    let tabs: Vec<String> =
+        kept.iter().filter(|l| ArcContext::of_key(&l.tab).is_none()).map(|l| app.tr_label(&crate::workspace::tab_name(&l.tab)).to_string()).collect();
+    let contexts: Vec<String> = kept.iter().filter_map(|l| ArcContext::of_key(&l.tab)).map(|c| tr(c.words())).collect();
+    let words = if tabs.is_empty() {
+        tr("prefs.vr.arc_layouts_none")
+    } else {
+        solidcraft_ui_text::format("prefs.vr.arc_layouts_some", &[("tabs", &tabs.join(", "))])
+    };
+    ui_kit::text(ui, &words, ui_kit::Text::Hint("vr_arc_layouts_kept"));
+    let response = ui_kit::button(ui, tr("prefs.vr.arc_layouts_reset"), ui_kit::Button::Enabled(!tabs.is_empty()));
+    crate::scenario::publish_target("prefs:vr_arc_layouts_reset", response.rect);
+    if response.clicked() {
+        crate::vr_tools::reset_arc_layouts(app);
+    }
+    // The contexts' arcs (on an edge, a face...), arranged apart from the tabs'.
+    let words = if contexts.is_empty() {
+        tr("prefs.vr.arc_contexts_none")
+    } else {
+        solidcraft_ui_text::format("prefs.vr.arc_contexts_some", &[("contexts", &contexts.join(", "))])
+    };
+    ui_kit::text(ui, &words, ui_kit::Text::Hint("vr_arc_contexts_kept"));
+    let response = ui_kit::button(ui, tr("prefs.vr.arc_contexts_reset"), ui_kit::Button::Enabled(!contexts.is_empty()));
+    crate::scenario::publish_target("prefs:vr_arc_contexts_reset", response.rect);
+    if response.clicked() {
+        crate::vr_arc_contexts::reset_layouts(app);
     }
 }
 
@@ -760,10 +1388,12 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
 fn buttons(app: &mut SolveApp, ui: &mut egui::Ui) {
     let tr = |k: &str| solidcraft_ui_text::tr(k).to_string();
     ui_kit::text(ui, &tr("prefs.vr.inputs"), ui_kit::Text::Hint("vr_inputs"));
-    let actions: [(&str, &str, fn(&mut VrSettings) -> &mut Binding); 7] = [
+    let actions: [(&str, &str, fn(&mut VrSettings) -> &mut Binding); 9] = [
         ("select", "prefs.vr.select", |s| &mut s.select),
         ("grab", "prefs.vr.grab", |s| &mut s.grab),
-        ("menu", "prefs.vr.menu", |s| &mut s.menu),
+        ("tool_arc", "prefs.vr.tool_arc", |s| &mut s.tool_arc),
+        ("confirm", "prefs.vr.confirm", |s| &mut s.confirm),
+        ("back", "prefs.vr.back", |s| &mut s.back),
         ("undo", "prefs.vr.undo", |s| &mut s.undo),
         ("redo", "prefs.vr.redo", |s| &mut s.redo),
         ("put_back", "prefs.vr.put_back", |s| &mut s.put_back),
@@ -807,137 +1437,29 @@ fn buttons(app: &mut SolveApp, ui: &mut egui::Ui) {
             });
         });
     }
-    if app.preferences.vr.menu.is_empty() {
-        ui_kit::text(ui, &tr("prefs.vr.menu_by_select"), ui_kit::Text::Hint("vr_menu_by_select"));
-    }
+    // What Confirm and Back do, and how Confirm shares a button with the tool arc (docs/vr.md).
+    ui_kit::text(ui, &tr("prefs.vr.confirm_back_hint"), ui_kit::Text::Hint("vr_confirm_back"));
 }
 
-/// Where a row of a ring's slot choosers ends that begins at item `start` of `shown` (the choosers,
-/// then the "+"): as many as fit `width` with `gap` between them, at least one. `widths` are the
-/// items' widths as last drawn, in the same order; one not drawn yet counts as a quarter of the row.
-pub(crate) fn row_end(widths: &[f32], start: usize, shown: usize, width: f32, gap: f32) -> usize {
-    let width = if width.is_finite() { width.max(0.0) } else { 0.0 };
-    let unknown = width / 4.0;
-    let mut used = 0.0;
-    let mut end = start;
-    while end < shown {
-        let w = widths.get(end).copied().filter(|w| w.is_finite() && *w > 0.0).unwrap_or(unknown);
-        let next = used + w + if end > start { gap } else { 0.0 };
-        if end > start && next > width {
-            break;
-        }
-        used = next;
-        end += 1;
-    }
-    end.max((start + 1).min(shown))
-}
-
-/// The ring menu's layout: the first ring's slots, then each group's name, pictogram and slots,
-/// each slot a small chooser, four a row (an empty choice takes it out), "+" adding one.
-fn ring_settings(app: &mut SolveApp, ui: &mut egui::Ui) {
+/// Selecting with no tool running: what the ray lights and Select takes ([`SelectFilter`]), and
+/// how far off the ray a corner or an edge is still taken (a factor on the ray's own reach).
+fn select_settings(s: &mut VrSettings, ui: &mut egui::Ui) {
     let tr = |k: &str| solidcraft_ui_text::tr(k).to_string();
-    ui_kit::text(ui, &tr("prefs.vr.ring"), ui_kit::Text::Hint("vr_ring"));
-    let s = &mut app.preferences.vr;
     segments(
         ui,
-        &tr("prefs.vr.acts_on"),
-        &[tr("prefs.vr.acts_on_selection"), tr("prefs.vr.acts_on_pointed")],
-        &mut s.acts_on,
-        &[ActsOn::Selection, ActsOn::Pointed],
+        &tr("prefs.vr.select_filter"),
+        &[
+            tr("prefs.vr.select_all"),
+            tr("prefs.vr.select_corners"),
+            tr("prefs.vr.select_edges"),
+            tr("prefs.vr.select_faces"),
+            tr("prefs.vr.select_parts"),
+        ],
+        &mut s.select_filter,
+        &[SelectFilter::All, SelectFilter::Corners, SelectFilter::Edges, SelectFilter::Faces, SelectFilter::Parts],
     );
-    while s.ring_groups.len() < GROUPS {
-        s.ring_groups.push(RingGroup::default());
-    }
-    let group_names: Vec<String> = s.ring_groups.iter().map(|g| if g.name.is_empty() { String::new() } else { g.shown_name() }).collect();
-    let name_of = |a: RingAction| match a {
-        RingAction::Group(g) => {
-            let name = group_names.get(usize::from(g)).cloned().unwrap_or_default();
-            format!("{} ▸", if name.is_empty() { format!("{} {}", tr("prefs.vr.ring_group"), g + 1) } else { name })
-        }
-        RingAction::Empty => tr("prefs.vr.remove_slot"),
-        other => tr(other.words()),
-    };
-    // A ring's slots as choosers, as many a row as fit (a form row holds one line: what does not
-    // fit goes on the next), and "+" after the last while there is room for another; the first
-    // row carries `label`. The widths are the ones measured the frame before.
-    let slots = |ui: &mut egui::Ui, label: &str, id: &str, list: &mut Vec<RingAction>, choices: &[RingAction]| {
-        let mut out: Vec<RingAction> = Vec::new();
-        let mut add = false;
-        let room = list.len() < RING_SLOTS;
-        // The choosers' widths, then the "+"'s.
-        let widths_id = ui.scope_id().with((id, "slot_widths"));
-        let known: Vec<f32> = ui.ctx().data(|d| d.get_temp(widths_id)).unwrap_or_default();
-        let mut measured = vec![0.0_f32; list.len() + 1];
-        let shown = list.len() + usize::from(room);
-        let mut start = 0;
-        // Each row takes one item at least, so this ends within `shown` rows.
-        for r in 0..shown.max(1) {
-            let gap = ui.spacing().item_spacing.x;
-            let end = ui_kit::row(ui, if r == 0 { label } else { "" }, |ui| {
-                ui.horizontal(|ui| {
-                    let end = row_end(&known, start, shown, ui.available_width(), gap);
-                    for (k, slot) in list.iter().enumerate().skip(start).take(end.saturating_sub(start)) {
-                        let mut chosen = *slot;
-                        let response = ui_kit::compact_dropdown_menu(ui, format!("{id}_{k}"), &name_of(*slot), |ui| {
-                            for choice in choices.iter().copied().chain([RingAction::Empty]) {
-                                if ui_kit::list_picker(ui, &format!("{id}_{k}_{choice:?}"), &name_of(choice), choice == *slot).clicked() {
-                                    chosen = choice;
-                                }
-                            }
-                        });
-                        if let Some(w) = measured.get_mut(k) {
-                            *w = response.rect.width();
-                        }
-                        if chosen != RingAction::Empty {
-                            out.push(chosen);
-                        }
-                    }
-                    if room && end >= shown {
-                        let response = ui_kit::icon_action(ui, &tr("prefs.vr.add_slot"), "plus", true, false);
-                        if let Some(w) = measured.last_mut() {
-                            *w = response.rect.width();
-                        }
-                        add = response.clicked();
-                    }
-                    end
-                })
-                .inner
-            });
-            start = end;
-            if start >= shown {
-                break;
-            }
-        }
-        ui.ctx().data_mut(|d| d.insert_temp(widths_id, measured));
-        if add && out.len() < RING_SLOTS {
-            let next = choices.iter().copied().find(|c| !out.contains(c)).unwrap_or(RingAction::ShowAll);
-            out.push(next);
-        }
-        *list = out;
-    };
-    let all = RingAction::all();
-    let actions: Vec<RingAction> = all.iter().copied().filter(|a| !matches!(a, RingAction::Group(_))).collect();
-    slots(ui, &tr("prefs.vr.ring_first"), "vr_ring", &mut s.ring, &all);
-    for g in 0..GROUPS {
-        let label = format!("{} {}", tr("prefs.vr.ring_group"), g + 1);
-        let group = &mut s.ring_groups[g];
-        ui_kit::row(ui, &label, |ui| {
-            ui.horizontal(|ui| {
-                let mut name = group.shown_name();
-                let width = solidcraft_theme::Tokens::get().form_label_width * 2.2;
-                ui_kit::settings_control_width(ui, width, |ui| {
-                    if ui_kit::text_field(ui, &mut name, &tr("prefs.vr.group_name")).0 {
-                        group.name = name.chars().take(NAME_CHARS).collect();
-                    }
-                });
-                let icons: Vec<(&str, &str)> = GROUP_ICONS.iter().map(|i| (*i, *i)).collect();
-                let mut at = GROUP_ICONS.iter().position(|i| *i == group.icon).unwrap_or(0);
-                ui_kit::settings_control_width(ui, width, |ui| ui_kit::dropdown_icons(ui, &format!("vr_ring_icon_{g}"), &mut at, &icons));
-                group.icon = GROUP_ICONS[at.min(GROUP_ICONS.len() - 1)].to_string();
-            });
-        });
-        slots(ui, "", &format!("vr_ring_group_{g}"), &mut group.items, &actions);
-    }
+    ui_kit::row(ui, &tr("prefs.vr.select_reach"), |ui| ui_kit::settings_number(ui, &mut s.select_reach, SELECT_REACH, 0.1));
+    ui_kit::text(ui, &tr("prefs.vr.select_hint"), ui_kit::Text::Hint("vr_select"));
 }
 
 /// A row of segments choosing `value` among `values`, named by `names`.

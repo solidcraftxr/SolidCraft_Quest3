@@ -1,0 +1,25 @@
+{
+  "en": {
+    "prefs.vr.arc_angle": "Row facing turn",
+    "prefs.vr.arc_column_slide": "Column slide",
+    "prefs.vr.arc_curve": "Row curve",
+    "prefs.vr.arc_follow": "Follow in and out",
+    "prefs.vr.arc_forward": "Row distance along the ray",
+    "prefs.vr.arc_raise": "Rise to open a column",
+    "prefs.vr.arc_slide": "Row slide",
+    "prefs.vr.arc_tick": "Tick strength",
+    "prefs.vr.arc_tilt_gain": "Tilt gain",
+    "prefs.vr.arc_tuning": "Tool arc tuning",
+    "prefs.vr.arc_tuning_reset": "Reset tool arc tuning",
+    "prefs.vr.arc_turn_follow": "Row turns with the controller",
+    "prefs.vr.arc_up": "Row height above the ray",
+    "prefs.vr.arc_wobble": "Wobble left out",
+    "prefs.vr.arc_workings": "Show the pick's workings",
+    "prefs.vr.arc_workings_hint": "While the tool arc is open, the headset draws how it picks: the controller's own ray in grey, the pointer, each item's pick box (the one the hand is on in the accent), where the hand holds on it between two, the row's middle with its forward and right, and the numbers beside the arc.",
+    "prefs.vr.arc_yaw_gain": "Turn gain",
+    "vr.arc_workings_column_none": "no column",
+    "vr.arc_workings_cross": "Distance {distance} cm · crossing {crossing} cm · rise {rise} cm",
+    "vr.arc_workings_place": "Slide {shift} cm · place {place} · column {level}",
+    "vr.arc_workings_turn": "Turn {turn}° ({turn_past}° counted) · tilt {tilt}° ({tilt_past}° counted)"
+  }
+}

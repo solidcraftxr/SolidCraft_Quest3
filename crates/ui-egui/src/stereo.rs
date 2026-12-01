@@ -44,6 +44,17 @@ pub struct Stereo {
     /// A host draws the design view for a headset: the view leaves its [`Source`] each frame.
     pub on: bool,
     source: Option<Source>,
+    /// A headset's ray points into the design (`vr_point`): it has the design view's pointer and
+    /// hover, as the mouse has them otherwise.
+    pub(crate) pointing: bool,
+    /// The headset's own section while its ray picks (`vr_point`): the planes that cut the model
+    /// in the headset, in place of the design view's own, so the ray passes what the eyes do not
+    /// see. `None` outside the ray's picks, and while the headset shows the view's section.
+    pub(crate) cut: Option<Vec<solidcraft_engine::SectionPlane>>,
+    /// What a headset's grab sphere is on (`vr_point::touch`): lit beside the pointer's hover, in
+    /// a colour of its own, so the two show at once. `None` on a desktop, and while the sphere is
+    /// on nothing.
+    pub(crate) touch: Option<crate::viewport::Hit>,
 }
 
 impl Stereo {

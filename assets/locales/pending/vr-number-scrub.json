@@ -1,0 +1,38 @@
+{
+  "en": {
+    "prefs.vr.number_scrub": "Change numbers by moving the hand",
+    "prefs.vr.number_scrub_hint": "Hold the trigger on a number in a window and move the hand left or right. Hold the other hand's stick forward for steps ten times bigger, back for ten times smaller; hold the other hand's trigger to snap to the steps.",
+    "vr.scrub_fine": "Finer steps",
+    "vr.scrub_formula": "A formula: type to change it",
+    "vr.scrub_large": "Bigger steps",
+    "vr.scrub_readout": "{value} · {step}",
+    "vr.scrub_readout_snap": "{value} · {step} · snap"
+  },
+  "de": {
+    "prefs.vr.number_scrub": "Zahlen durch Bewegen der Hand ändern",
+    "prefs.vr.number_scrub_hint": "Den Trigger auf einer Zahl in einem Fenster halten und die Hand nach links oder rechts bewegen. Den Stick der anderen Hand nach vorn halten für zehnmal größere Schritte, nach hinten für zehnmal kleinere; den Trigger der anderen Hand halten, um auf die Schritte einzurasten.",
+    "vr.scrub_fine": "Feinere Schritte",
+    "vr.scrub_formula": "Eine Formel: zum Ändern tippen",
+    "vr.scrub_large": "Größere Schritte",
+    "vr.scrub_readout": "{value} · {step}",
+    "vr.scrub_readout_snap": "{value} · {step} · Raster"
+  },
+  "ja": {
+    "prefs.vr.number_scrub": "手を動かして数値を変更",
+    "prefs.vr.number_scrub_hint": "ウィンドウ内の数値でトリガーを押したまま、手を左右に動かします。もう一方の手のスティックを前に倒すとステップが10倍、後ろに倒すと10分の1になります。もう一方の手のトリガーを押すとステップにスナップします。",
+    "vr.scrub_fine": "細かいステップ",
+    "vr.scrub_formula": "数式です：入力して変更してください",
+    "vr.scrub_large": "大きいステップ",
+    "vr.scrub_readout": "{value} · {step}",
+    "vr.scrub_readout_snap": "{value} · {step} · スナップ"
+  },
+  "zh": {
+    "prefs.vr.number_scrub": "移动手来更改数值",
+    "prefs.vr.number_scrub_hint": "在窗口中的数值上按住扳机，然后向左或向右移动手。将另一只手的摇杆向前推住，步长变为十倍；向后拉住，变为十分之一；按住另一只手的扳机可吸附到步长。",
+    "vr.scrub_fine": "更细的步长",
+    "vr.scrub_formula": "这是公式：请输入以更改",
+    "vr.scrub_large": "更大的步长",
+    "vr.scrub_readout": "{value} · {step}",
+    "vr.scrub_readout_snap": "{value} · {step} · 吸附"
+  }
+}

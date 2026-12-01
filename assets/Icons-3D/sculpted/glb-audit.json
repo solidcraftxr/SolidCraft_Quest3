@@ -1,0 +1,6243 @@
+{
+  "parts_checked": 891,
+  "errors": [],
+  "parts": [
+    {
+      "file": "accessibility_shape_accent.glb",
+      "triangles": 92,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.1303357849894634e-07
+    },
+    {
+      "file": "accessibility_shape_light.glb",
+      "triangles": 356,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3360710212300322e-05
+    },
+    {
+      "file": "activate_shape_accent.glb",
+      "triangles": 312,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.118640578574825e-06
+    },
+    {
+      "file": "activate_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0989160559453023e-05
+    },
+    {
+      "file": "agent_chat_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.304177799596143e-07
+    },
+    {
+      "file": "agent_chat_shape_light.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5789238142847e-05
+    },
+    {
+      "file": "airfoil_shape_accent.glb",
+      "triangles": 580,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.104402442935821e-07
+    },
+    {
+      "file": "airfoil_shape_light.glb",
+      "triangles": 648,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.28216200435328e-06
+    },
+    {
+      "file": "align_shape_accent.glb",
+      "triangles": 244,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.545884953573254e-06
+    },
+    {
+      "file": "align_shape_light.glb",
+      "triangles": 424,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.986960793949936e-06
+    },
+    {
+      "file": "appearance_shape_accent.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.099185975023219e-06
+    },
+    {
+      "file": "appearance_shape_light.glb",
+      "triangles": 960,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.313945949386167e-05
+    },
+    {
+      "file": "arc3_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0077749697498484e-07
+    },
+    {
+      "file": "arc3_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563450084452e-05
+    },
+    {
+      "file": "arc3_shape_mid.glb",
+      "triangles": 140,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2855604590310656e-06
+    },
+    {
+      "file": "arc_center_shape_accent.glb",
+      "triangles": 540,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.407464412818518e-06
+    },
+    {
+      "file": "arc_center_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130565269511061e-05
+    },
+    {
+      "file": "arc_center_shape_mid.glb",
+      "triangles": 50,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.813259119545338e-07
+    },
+    {
+      "file": "arc_slot_center_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.3653616038766087e-07
+    },
+    {
+      "file": "arc_slot_center_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562103758774e-05
+    },
+    {
+      "file": "arc_slot_center_shape_mid.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.097968185192978e-06
+    },
+    {
+      "file": "arc_slot_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4001164845276546e-07
+    },
+    {
+      "file": "arc_slot_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056126291548e-05
+    },
+    {
+      "file": "arc_slot_shape_mid.glb",
+      "triangles": 296,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.632772057900991e-06
+    },
+    {
+      "file": "arc_tangent_shape_accent.glb",
+      "triangles": 368,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2601251565804357e-06
+    },
+    {
+      "file": "arc_tangent_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130565269511065e-05
+    },
+    {
+      "file": "arc_tangent_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.862649554546626e-07
+    },
+    {
+      "file": "as_built_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2898575662865825e-06
+    },
+    {
+      "file": "as_built_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591925176488e-05
+    },
+    {
+      "file": "as_built_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591493454874e-05
+    },
+    {
+      "file": "auto_constrain_shape_light.glb",
+      "triangles": 516,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.011600461369673e-06
+    },
+    {
+      "file": "axis_edge_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4807407274983962e-06
+    },
+    {
+      "file": "axis_edge_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.501990432123915e-05
+    },
+    {
+      "file": "axis_normal_to_face_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0437419857008808e-06
+    },
+    {
+      "file": "axis_normal_to_face_shape_light.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.006254740257195e-06
+    },
+    {
+      "file": "axis_shape_accent.glb",
+      "triangles": 432,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.309847367961167e-06
+    },
+    {
+      "file": "axis_shape_light.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5395166324306555e-07
+    },
+    {
+      "file": "axis_through_cylinder_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.600165994478937e-07
+    },
+    {
+      "file": "axis_through_cylinder_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563523248303e-05
+    },
+    {
+      "file": "axis_through_cylinder_shape_mid.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4316261037522281e-05
+    },
+    {
+      "file": "axis_two_planes_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0437419857008808e-06
+    },
+    {
+      "file": "axis_two_planes_shape_light.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.844394889286997e-06
+    },
+    {
+      "file": "axis_two_planes_shape_mid.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.847481575796578e-06
+    },
+    {
+      "file": "axis_two_points_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4201411139276302e-06
+    },
+    {
+      "file": "axis_two_points_shape_light.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.969152037049717e-07
+    },
+    {
+      "file": "bendtable_shape_accent.glb",
+      "triangles": 152,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.171291718281867e-06
+    },
+    {
+      "file": "bendtable_shape_dark.glb",
+      "triangles": 412,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.773398634792173e-06
+    },
+    {
+      "file": "bendtable_shape_light.glb",
+      "triangles": 328,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4959963967469828e-05
+    },
+    {
+      "file": "blend_shape_accent.glb",
+      "triangles": 388,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0572631648014675e-06
+    },
+    {
+      "file": "blend_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561419380552e-05
+    },
+    {
+      "file": "blend_shape_mid.glb",
+      "triangles": 56,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.910621570816531e-07
+    },
+    {
+      "file": "blend_surface_shape_accent.glb",
+      "triangles": 64,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.815905364583723e-07
+    },
+    {
+      "file": "blend_surface_shape_dark.glb",
+      "triangles": 128,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.060926240951517e-07
+    },
+    {
+      "file": "blend_surface_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130565085733237e-05
+    },
+    {
+      "file": "blend_surface_shape_mid.glb",
+      "triangles": 940,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.263907194543625e-06
+    },
+    {
+      "file": "body_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.892317033872697e-05
+    },
+    {
+      "file": "boss_shape_accent.glb",
+      "triangles": 220,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1640019187108688e-05
+    },
+    {
+      "file": "boss_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2419470579038809e-05
+    },
+    {
+      "file": "boundary_fill_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4263260775528852e-05
+    },
+    {
+      "file": "boundary_fill_shape_light.glb",
+      "triangles": 368,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4077135485675856e-05
+    },
+    {
+      "file": "boundary_fill_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.884610797508641e-06
+    },
+    {
+      "file": "boundary_shape_accent.glb",
+      "triangles": 960,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.0266373622391447e-06
+    },
+    {
+      "file": "boundary_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130564120712943e-05
+    },
+    {
+      "file": "boundary_shape_mid.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.400311423140896e-06
+    },
+    {
+      "file": "bounding_solid_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.117374653925419e-06
+    },
+    {
+      "file": "bounding_solid_shape_light.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2091911289580498e-05
+    },
+    {
+      "file": "box_shape_accent.glb",
+      "triangles": 336,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.160514608247678e-06
+    },
+    {
+      "file": "box_shape_glass.glb",
+      "triangles": 992,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.8075140934434677e-05
+    },
+    {
+      "file": "break_shape_accent.glb",
+      "triangles": 324,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.514646434920953e-07
+    },
+    {
+      "file": "break_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563192956067e-05
+    },
+    {
+      "file": "break_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.6031526899788546e-07
+    },
+    {
+      "file": "c_coincident_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561216971023e-05
+    },
+    {
+      "file": "c_coincident_shape_mid.glb",
+      "triangles": 256,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.7509821181616314e-06
+    },
+    {
+      "file": "c_collinear_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.409558835164468e-07
+    },
+    {
+      "file": "c_collinear_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.409559107548623e-07
+    },
+    {
+      "file": "c_concentric_shape_accent.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.167860436909771e-06
+    },
+    {
+      "file": "c_concentric_shape_light.glb",
+      "triangles": 268,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.791600429045798e-06
+    },
+    {
+      "file": "c_equal_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.54833542137131e-06
+    },
+    {
+      "file": "c_equal_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562103758774e-05
+    },
+    {
+      "file": "c_equal_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.548335421371311e-06
+    },
+    {
+      "file": "c_fix_shape_accent.glb",
+      "triangles": 216,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.771316535048721e-06
+    },
+    {
+      "file": "c_fix_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130559240985975e-05
+    },
+    {
+      "file": "c_fix_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.370201860467264e-07
+    },
+    {
+      "file": "c_horizontal_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9510702144027248e-06
+    },
+    {
+      "file": "c_horizontal_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056121697102e-05
+    },
+    {
+      "file": "c_hv_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5121798196177736e-06
+    },
+    {
+      "file": "c_hv_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6633969256206613e-06
+    },
+    {
+      "file": "c_midpoint_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.567959660078001e-07
+    },
+    {
+      "file": "c_midpoint_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056508573324e-05
+    },
+    {
+      "file": "c_midpoint_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4822825977975589e-06
+    },
+    {
+      "file": "c_parallel_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.326530345946029e-06
+    },
+    {
+      "file": "c_parallel_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.326530345946029e-06
+    },
+    {
+      "file": "c_perpendicular_shape_accent.glb",
+      "triangles": 60,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.334321317796004e-06
+    },
+    {
+      "file": "c_perpendicular_shape_light.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0105549282800751e-06
+    },
+    {
+      "file": "c_pierce_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.841437531398901e-07
+    },
+    {
+      "file": "c_pierce_shape_light.glb",
+      "triangles": 1130,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.9398094939639563e-06
+    },
+    {
+      "file": "c_polygon_shape_accent.glb",
+      "triangles": 96,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.048434609330985e-06
+    },
+    {
+      "file": "c_polygon_shape_light.glb",
+      "triangles": 146,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.677588118630615e-07
+    },
+    {
+      "file": "c_smooth_shape_accent.glb",
+      "triangles": 76,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2864452570973624e-06
+    },
+    {
+      "file": "c_smooth_shape_light.glb",
+      "triangles": 202,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3635804329373401e-06
+    },
+    {
+      "file": "c_symmetry_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.33012705219182e-07
+    },
+    {
+      "file": "c_symmetry_shape_light.glb",
+      "triangles": 112,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.208668195301829e-07
+    },
+    {
+      "file": "c_tangent_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.8709141222283035e-06
+    },
+    {
+      "file": "c_tangent_shape_light.glb",
+      "triangles": 268,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.820843942652664e-06
+    },
+    {
+      "file": "c_vertical_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9510702144027248e-06
+    },
+    {
+      "file": "c_vertical_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056121697102e-05
+    },
+    {
+      "file": "cam_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.302327523011025e-07
+    },
+    {
+      "file": "cam_shape_light.glb",
+      "triangles": 756,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.050693559856665e-06
+    },
+    {
+      "file": "camera_shape_accent.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.52048220091834e-06
+    },
+    {
+      "file": "camera_shape_dark.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.4802677260992096e-07
+    },
+    {
+      "file": "camera_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.964891746613902e-05
+    },
+    {
+      "file": "canvas_shape_accent.glb",
+      "triangles": 400,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.884948372381558e-06
+    },
+    {
+      "file": "canvas_shape_dark.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.772639696917348e-06
+    },
+    {
+      "file": "canvas_shape_light.glb",
+      "triangles": 200,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0190946333137614e-05
+    },
+    {
+      "file": "capture_shape_accent.glb",
+      "triangles": 656,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.443633923679819e-06
+    },
+    {
+      "file": "capture_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.27774297320599e-05
+    },
+    {
+      "file": "center_of_mass_shape_accent.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.293598457057064e-06
+    },
+    {
+      "file": "center_of_mass_shape_dark.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.603213110018247e-07
+    },
+    {
+      "file": "center_of_mass_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.766231121435541e-05
+    },
+    {
+      "file": "centerline_shape_accent.glb",
+      "triangles": 336,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.259057805084126e-06
+    },
+    {
+      "file": "centerline_shape_light.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3653157980876599e-07
+    },
+    {
+      "file": "chain_shape_accent.glb",
+      "triangles": 512,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.090029158916337e-06
+    },
+    {
+      "file": "chain_shape_light.glb",
+      "triangles": 512,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.10450343914185e-06
+    },
+    {
+      "file": "chamfer_shape_accent.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.708405862171503e-06
+    },
+    {
+      "file": "chamfer_shape_light.glb",
+      "triangles": 136,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.0497335832129164e-05
+    },
+    {
+      "file": "checkpoint_shape_accent.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1539458329086027e-05
+    },
+    {
+      "file": "checkpoint_shape_dark.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4276189883968796e-06
+    },
+    {
+      "file": "checkpoint_shape_light.glb",
+      "triangles": 196,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.229207026765947e-06
+    },
+    {
+      "file": "circle2_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.343864419547672e-07
+    },
+    {
+      "file": "circle2_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.8341198006439412e-05
+    },
+    {
+      "file": "circle3_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.7800705714376955e-07
+    },
+    {
+      "file": "circle3_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.215157247942675e-05
+    },
+    {
+      "file": "circle_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.043943264026265e-07
+    },
+    {
+      "file": "circle_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.6756688202244323e-05
+    },
+    {
+      "file": "circle_tt_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6977369280696664e-07
+    },
+    {
+      "file": "circle_tt_shape_light.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4472110036732228e-05
+    },
+    {
+      "file": "circle_ttt_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.203054514574633e-07
+    },
+    {
+      "file": "circle_ttt_shape_light.glb",
+      "triangles": 260,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.097015171747997e-06
+    },
+    {
+      "file": "coil_shape_accent.glb",
+      "triangles": 268,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.464579630116965e-06
+    },
+    {
+      "file": "coil_shape_light.glb",
+      "triangles": 908,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.626028901780109e-06
+    },
+    {
+      "file": "collision_auto_shape_accent.glb",
+      "triangles": 220,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7728814879277032e-06
+    },
+    {
+      "file": "collision_auto_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.778690968660669e-05
+    },
+    {
+      "file": "colored_components_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.928005717453567e-06
+    },
+    {
+      "file": "colored_components_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.02580730720781e-06
+    },
+    {
+      "file": "colored_components_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6162027839958226e-05
+    },
+    {
+      "file": "combine_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.220379153120613e-06
+    },
+    {
+      "file": "combine_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591502876386e-05
+    },
+    {
+      "file": "combine_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591502876386e-05
+    },
+    {
+      "file": "compare_shape_accent.glb",
+      "triangles": 1074,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.091462754204929e-06
+    },
+    {
+      "file": "compare_shape_light.glb",
+      "triangles": 324,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5606652402932695e-05
+    },
+    {
+      "file": "component_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.246189203051134e-06
+    },
+    {
+      "file": "component_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.649237882034212e-05
+    },
+    {
+      "file": "compute_shape_accent.glb",
+      "triangles": 308,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.712142142545192e-06
+    },
+    {
+      "file": "compute_shape_light.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9848131469985596e-06
+    },
+    {
+      "file": "cone_shape_light.glb",
+      "triangles": 126,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9917364113298028e-05
+    },
+    {
+      "file": "configuration_table_shape_accent.glb",
+      "triangles": 164,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.1858547547669e-06
+    },
+    {
+      "file": "configuration_table_shape_dark.glb",
+      "triangles": 412,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.7733986179337675e-06
+    },
+    {
+      "file": "configuration_table_shape_light.glb",
+      "triangles": 454,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4960011139225354e-05
+    },
+    {
+      "file": "conic_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.199388212791876e-07
+    },
+    {
+      "file": "conic_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561588960548e-05
+    },
+    {
+      "file": "conic_shape_mid.glb",
+      "triangles": 140,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0554802055078193e-06
+    },
+    {
+      "file": "constrain_shape_accent.glb",
+      "triangles": 220,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7413516248433831e-06
+    },
+    {
+      "file": "constrain_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9043396060203304e-05
+    },
+    {
+      "file": "constrainer_shape_accent.glb",
+      "triangles": 296,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1627310278408855e-06
+    },
+    {
+      "file": "constrainer_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7055482518895037e-05
+    },
+    {
+      "file": "constraint_angle_shape_accent.glb",
+      "triangles": 324,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.07423060049556e-07
+    },
+    {
+      "file": "constraint_angle_shape_light.glb",
+      "triangles": 348,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.774778009773076e-05
+    },
+    {
+      "file": "constraint_concentric_shape_accent.glb",
+      "triangles": 92,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6956671406118997e-06
+    },
+    {
+      "file": "constraint_concentric_shape_light.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4605332168618842e-05
+    },
+    {
+      "file": "constraint_distance_shape_accent.glb",
+      "triangles": 418,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0053058980178088e-06
+    },
+    {
+      "file": "constraint_distance_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.1466093179210578e-05
+    },
+    {
+      "file": "constraint_flush_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.058525779191906e-06
+    },
+    {
+      "file": "constraint_flush_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.8401999248560565e-05
+    },
+    {
+      "file": "constraint_insert_shape_accent.glb",
+      "triangles": 312,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5808718796235805e-06
+    },
+    {
+      "file": "constraint_insert_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130559278249389e-05
+    },
+    {
+      "file": "constraint_insert_shape_mid.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.161621691153599e-06
+    },
+    {
+      "file": "constraint_mate_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.296724325284249e-06
+    },
+    {
+      "file": "constraint_mate_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130557661138962e-05
+    },
+    {
+      "file": "constraint_mate_shape_mid.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.173324436780494e-05
+    },
+    {
+      "file": "constraint_point_on_axis_shape_accent.glb",
+      "triangles": 142,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.634422183799687e-06
+    },
+    {
+      "file": "constraint_point_on_axis_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130564993844328e-05
+    },
+    {
+      "file": "constraint_point_on_axis_shape_mid.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5484352832665255e-05
+    },
+    {
+      "file": "constraint_tangent_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3816690311768944e-06
+    },
+    {
+      "file": "constraint_tangent_shape_light.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.353085796474881e-05
+    },
+    {
+      "file": "constraint_tangent_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.789127652858586e-06
+    },
+    {
+      "file": "construction_line_angle_shape_accent.glb",
+      "triangles": 168,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5656545591730625e-06
+    },
+    {
+      "file": "construction_line_angle_shape_light.glb",
+      "triangles": 76,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.615009199333196e-06
+    },
+    {
+      "file": "construction_line_bisector_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.8577388616851625e-06
+    },
+    {
+      "file": "construction_line_bisector_shape_light.glb",
+      "triangles": 180,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.1751859883994566e-06
+    },
+    {
+      "file": "construction_line_horizontal_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2486846808251682e-06
+    },
+    {
+      "file": "construction_line_horizontal_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563895965997e-05
+    },
+    {
+      "file": "construction_line_horizontal_shape_mid.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.958908713565527e-08
+    },
+    {
+      "file": "construction_line_parallel_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2467135695079816e-06
+    },
+    {
+      "file": "construction_line_parallel_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2467137456070692e-06
+    },
+    {
+      "file": "construction_line_perpendicular_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5154410583335783e-06
+    },
+    {
+      "file": "construction_line_perpendicular_shape_light.glb",
+      "triangles": 88,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.000787903333321e-06
+    },
+    {
+      "file": "construction_line_shape_accent.glb",
+      "triangles": 186,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7516317131723225e-06
+    },
+    {
+      "file": "construction_line_shape_light.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0243864661601536e-07
+    },
+    {
+      "file": "construction_line_tangent_at_shape_accent.glb",
+      "triangles": 178,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6097051330842452e-06
+    },
+    {
+      "file": "construction_line_tangent_at_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.119819608893219e-06
+    },
+    {
+      "file": "construction_line_tangent_external_shape_accent.glb",
+      "triangles": 186,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.599989669741104e-06
+    },
+    {
+      "file": "construction_line_tangent_external_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2914814454627213e-06
+    },
+    {
+      "file": "construction_line_tangent_two_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.037180333825076e-06
+    },
+    {
+      "file": "construction_line_tangent_two_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561290228226e-05
+    },
+    {
+      "file": "construction_line_tangent_two_shape_mid.glb",
+      "triangles": 768,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2912381508343527e-06
+    },
+    {
+      "file": "construction_line_vertical_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2486846808251682e-06
+    },
+    {
+      "file": "construction_line_vertical_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563895965997e-05
+    },
+    {
+      "file": "construction_line_vertical_shape_mid.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.958908713565527e-08
+    },
+    {
+      "file": "construction_shape_accent.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.848955274534902e-07
+    },
+    {
+      "file": "construction_shape_light.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.820270712525789e-08
+    },
+    {
+      "file": "contact_all_shape_accent.glb",
+      "triangles": 100,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.952181029644937e-07
+    },
+    {
+      "file": "contact_all_shape_light.glb",
+      "triangles": 564,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.636336629089295e-05
+    },
+    {
+      "file": "contact_new_shape_accent.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.327473289190701e-07
+    },
+    {
+      "file": "contact_new_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1220084272864333e-05
+    },
+    {
+      "file": "contact_new_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1220084848708598e-05
+    },
+    {
+      "file": "contact_off_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5054665727807682e-06
+    },
+    {
+      "file": "contact_off_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591080576282e-05
+    },
+    {
+      "file": "contact_off_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.162559199660937e-05
+    },
+    {
+      "file": "contact_sets_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.220379153120613e-06
+    },
+    {
+      "file": "contact_sets_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591502876386e-05
+    },
+    {
+      "file": "contact_sets_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591502876386e-05
+    },
+    {
+      "file": "convert_sheet_shape_accent.glb",
+      "triangles": 408,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.642546654714811e-06
+    },
+    {
+      "file": "convert_sheet_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1613707008689251e-05
+    },
+    {
+      "file": "copy_shape_accent.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.352844384553858e-07
+    },
+    {
+      "file": "copy_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.1462907218196334e-05
+    },
+    {
+      "file": "curvature_comb_shape_accent.glb",
+      "triangles": 140,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5019956113306737e-06
+    },
+    {
+      "file": "curvature_comb_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2894005528081518e-06
+    },
+    {
+      "file": "curvature_map_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.22367746494081e-07
+    },
+    {
+      "file": "curvature_map_shape_light.glb",
+      "triangles": 390,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.458798397372205e-05
+    },
+    {
+      "file": "cut_shape_accent.glb",
+      "triangles": 768,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.981117909033739e-06
+    },
+    {
+      "file": "cut_shape_dark.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.224170740807155e-07
+    },
+    {
+      "file": "cut_shape_light.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4264709760681464e-09
+    },
+    {
+      "file": "cylinder_shape_light.glb",
+      "triangles": 252,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.669990330588506e-05
+    },
+    {
+      "file": "decal_shape_accent.glb",
+      "triangles": 164,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.881429874619803e-07
+    },
+    {
+      "file": "decal_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0191013953571747e-05
+    },
+    {
+      "file": "decal_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5496710621071117e-06
+    },
+    {
+      "file": "delete_face_shape_accent.glb",
+      "triangles": 524,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.112061639412711e-06
+    },
+    {
+      "file": "delete_face_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.770072710201053e-05
+    },
+    {
+      "file": "delete_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.91266743586315e-06
+    },
+    {
+      "file": "delete_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.9098171271610746e-05
+    },
+    {
+      "file": "dimension_shape_accent.glb",
+      "triangles": 228,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.396948683882169e-06
+    },
+    {
+      "file": "dimension_shape_light.glb",
+      "triangles": 56,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4866782574135927e-06
+    },
+    {
+      "file": "dome_shape_light.glb",
+      "triangles": 766,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.360208053388587e-05
+    },
+    {
+      "file": "dots_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563737283983e-05
+    },
+    {
+      "file": "dots_shape_mid.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.501807493605098e-07
+    },
+    {
+      "file": "draft_analysis_shape_accent.glb",
+      "triangles": 1292,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0147061367893354e-06
+    },
+    {
+      "file": "draft_analysis_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.483191977213336e-05
+    },
+    {
+      "file": "draft_shape_accent.glb",
+      "triangles": 48,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.769174264952154e-07
+    },
+    {
+      "file": "draft_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.4459298119044454e-05
+    },
+    {
+      "file": "drawing_align_annotations_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2912639191442621e-06
+    },
+    {
+      "file": "drawing_align_annotations_shape_light.glb",
+      "triangles": 588,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.53172630709201e-06
+    },
+    {
+      "file": "drawing_align_views_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2912636202175665e-06
+    },
+    {
+      "file": "drawing_align_views_shape_light.glb",
+      "triangles": 400,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1138461749546645e-05
+    },
+    {
+      "file": "drawing_auto_balloon_shape_accent.glb",
+      "triangles": 1276,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.529548868916e-06
+    },
+    {
+      "file": "drawing_auto_balloon_shape_light.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.167934361358948e-06
+    },
+    {
+      "file": "drawing_balloon_shape_accent.glb",
+      "triangles": 272,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.074830085915515e-06
+    },
+    {
+      "file": "drawing_balloon_shape_light.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.573560578990876e-06
+    },
+    {
+      "file": "drawing_base_view_shape_accent.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.616052892146844e-06
+    },
+    {
+      "file": "drawing_base_view_shape_light.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.7930976246615843e-05
+    },
+    {
+      "file": "drawing_centre_mark_shape_accent.glb",
+      "triangles": 200,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9016305873749006e-06
+    },
+    {
+      "file": "drawing_centre_mark_shape_light.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1106013415280753e-05
+    },
+    {
+      "file": "drawing_chamfer_note_shape_accent.glb",
+      "triangles": 104,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9680532982468864e-06
+    },
+    {
+      "file": "drawing_chamfer_note_shape_light.glb",
+      "triangles": 136,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.126055041618499e-05
+    },
+    {
+      "file": "drawing_check_shape_accent.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0759507056907704e-06
+    },
+    {
+      "file": "drawing_check_shape_dark.glb",
+      "triangles": 56,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.888208280872892e-07
+    },
+    {
+      "file": "drawing_check_shape_light.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.524367275974397e-05
+    },
+    {
+      "file": "drawing_datum_shape_accent.glb",
+      "triangles": 308,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.26304873299167e-06
+    },
+    {
+      "file": "drawing_datum_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2912639918048278e-06
+    },
+    {
+      "file": "drawing_detail_view_shape_accent.glb",
+      "triangles": 176,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.012719933337182e-06
+    },
+    {
+      "file": "drawing_detail_view_shape_dark.glb",
+      "triangles": 60,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.1153760118005377e-07
+    },
+    {
+      "file": "drawing_detail_view_shape_light.glb",
+      "triangles": 280,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.095558400643669e-05
+    },
+    {
+      "file": "drawing_dimension_chain_shape_accent.glb",
+      "triangles": 552,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.519859757843007e-06
+    },
+    {
+      "file": "drawing_dimension_chain_shape_light.glb",
+      "triangles": 84,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4523312875514338e-06
+    },
+    {
+      "file": "drawing_dimension_shape_accent.glb",
+      "triangles": 228,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5972881330443123e-06
+    },
+    {
+      "file": "drawing_dimension_shape_light.glb",
+      "triangles": 244,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.580182395473233e-05
+    },
+    {
+      "file": "drawing_dimension_suggest_shape_accent.glb",
+      "triangles": 184,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3209275442256363e-06
+    },
+    {
+      "file": "drawing_dimension_suggest_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130565269511065e-05
+    },
+    {
+      "file": "drawing_dimension_suggest_shape_mid.glb",
+      "triangles": 92,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.8589150263760826e-06
+    },
+    {
+      "file": "drawing_dimension_tidy_shape_accent.glb",
+      "triangles": 304,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.42503509234434e-06
+    },
+    {
+      "file": "drawing_dimension_tidy_shape_light.glb",
+      "triangles": 56,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.7402535778386506e-06
+    },
+    {
+      "file": "drawing_edit_table_shape_accent.glb",
+      "triangles": 220,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.568472717717029e-07
+    },
+    {
+      "file": "drawing_edit_table_shape_dark.glb",
+      "triangles": 660,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.244824099126076e-06
+    },
+    {
+      "file": "drawing_edit_table_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9705706273311684e-05
+    },
+    {
+      "file": "drawing_gdt_shape_accent.glb",
+      "triangles": 290,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.363175892097795e-06
+    },
+    {
+      "file": "drawing_gdt_shape_dark.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.902140537906757e-07
+    },
+    {
+      "file": "drawing_gdt_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563155692654e-05
+    },
+    {
+      "file": "drawing_gdt_shape_mid.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.797167264410123e-05
+    },
+    {
+      "file": "drawing_hatch_shape_accent.glb",
+      "triangles": 112,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.7224404857096097e-06
+    },
+    {
+      "file": "drawing_hatch_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563155692654e-05
+    },
+    {
+      "file": "drawing_hatch_shape_mid.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.797167291684607e-05
+    },
+    {
+      "file": "drawing_hole_callout_shape_accent.glb",
+      "triangles": 344,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.792894580784814e-06
+    },
+    {
+      "file": "drawing_hole_callout_shape_dark.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.834835496183452e-07
+    },
+    {
+      "file": "drawing_hole_callout_shape_light.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.33542386690215e-06
+    },
+    {
+      "file": "drawing_image_shape_accent.glb",
+      "triangles": 256,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.4098024255108965e-06
+    },
+    {
+      "file": "drawing_image_shape_light.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.6517640689865365e-05
+    },
+    {
+      "file": "drawing_issue_revision_shape_accent.glb",
+      "triangles": 82,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.258585227350534e-06
+    },
+    {
+      "file": "drawing_issue_revision_shape_dark.glb",
+      "triangles": 56,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.006829265758081e-07
+    },
+    {
+      "file": "drawing_issue_revision_shape_light.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0436064588181248e-05
+    },
+    {
+      "file": "drawing_leader_shape_accent.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9500340094593294e-06
+    },
+    {
+      "file": "drawing_leader_shape_light.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.468988600693168e-06
+    },
+    {
+      "file": "drawing_model_dimensions_shape_accent.glb",
+      "triangles": 304,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.232383825346177e-06
+    },
+    {
+      "file": "drawing_model_dimensions_shape_light.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4327606799648592e-05
+    },
+    {
+      "file": "drawing_note_shape_accent.glb",
+      "triangles": 84,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.828216679761558e-06
+    },
+    {
+      "file": "drawing_note_shape_light.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.603590080642993e-05
+    },
+    {
+      "file": "drawing_parts_list_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.636910511321866e-07
+    },
+    {
+      "file": "drawing_parts_list_shape_dark.glb",
+      "triangles": 176,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4763228654162745e-06
+    },
+    {
+      "file": "drawing_parts_list_shape_light.glb",
+      "triangles": 248,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.030064869781883e-05
+    },
+    {
+      "file": "drawing_parts_renumber_shape_accent.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2789756465129724e-06
+    },
+    {
+      "file": "drawing_parts_renumber_shape_dark.glb",
+      "triangles": 84,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.803090749191247e-07
+    },
+    {
+      "file": "drawing_parts_renumber_shape_light.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.000395612798877e-05
+    },
+    {
+      "file": "drawing_print_shape_accent.glb",
+      "triangles": 176,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.075833063721824e-07
+    },
+    {
+      "file": "drawing_print_shape_light.glb",
+      "triangles": 644,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.456603662851482e-05
+    },
+    {
+      "file": "drawing_projected_view_shape_accent.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.296529188288739e-06
+    },
+    {
+      "file": "drawing_projected_view_shape_dark.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.9542634836432743e-07
+    },
+    {
+      "file": "drawing_projected_view_shape_light.glb",
+      "triangles": 276,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.451263137703592e-06
+    },
+    {
+      "file": "drawing_replace_model_shape_accent.glb",
+      "triangles": 308,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.571096870982995e-07
+    },
+    {
+      "file": "drawing_replace_model_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2125889145354035e-05
+    },
+    {
+      "file": "drawing_resources_shape_accent.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4314091802809816e-06
+    },
+    {
+      "file": "drawing_resources_shape_light.glb",
+      "triangles": 404,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.0257057865862877e-05
+    },
+    {
+      "file": "drawing_revision_shape_accent.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.547011818412238e-06
+    },
+    {
+      "file": "drawing_revision_shape_dark.glb",
+      "triangles": 56,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.586523707396182e-07
+    },
+    {
+      "file": "drawing_revision_shape_light.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5243672066672064e-05
+    },
+    {
+      "file": "drawing_revision_table_shape_accent.glb",
+      "triangles": 160,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.108685628999786e-06
+    },
+    {
+      "file": "drawing_revision_table_shape_dark.glb",
+      "triangles": 176,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.47632238881835e-06
+    },
+    {
+      "file": "drawing_revision_table_shape_light.glb",
+      "triangles": 248,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.030064955896666e-05
+    },
+    {
+      "file": "drawing_revision_tag_shape_accent.glb",
+      "triangles": 148,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.032925497707802e-06
+    },
+    {
+      "file": "drawing_revision_tag_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7438768251018518e-05
+    },
+    {
+      "file": "drawing_section_view_shape_accent.glb",
+      "triangles": 168,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.134318121733098e-06
+    },
+    {
+      "file": "drawing_section_view_shape_light.glb",
+      "triangles": 220,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.8961315332877194e-05
+    },
+    {
+      "file": "drawing_sheet_sketch_shape_accent.glb",
+      "triangles": 1196,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2177707062663233e-06
+    },
+    {
+      "file": "drawing_sheet_sketch_shape_light.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.029288843737989e-05
+    },
+    {
+      "file": "drawing_space_annotations_shape_accent.glb",
+      "triangles": 456,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.414210281175586e-06
+    },
+    {
+      "file": "drawing_space_annotations_shape_light.glb",
+      "triangles": 588,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1280790536822753e-05
+    },
+    {
+      "file": "drawing_surface_texture_shape_accent.glb",
+      "triangles": 140,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4964316426153404e-06
+    },
+    {
+      "file": "drawing_surface_texture_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6500839319330686e-06
+    },
+    {
+      "file": "drawing_update_shape_accent.glb",
+      "triangles": 250,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.1028645544401397e-06
+    },
+    {
+      "file": "drawing_update_shape_light.glb",
+      "triangles": 256,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4051190290342153e-05
+    },
+    {
+      "file": "drawing_view_auxiliary_shape_accent.glb",
+      "triangles": 142,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1161571156574015e-06
+    },
+    {
+      "file": "drawing_view_auxiliary_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.8102881202149695e-06
+    },
+    {
+      "file": "drawing_view_break_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6067623348683076e-06
+    },
+    {
+      "file": "drawing_view_break_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562917289335e-05
+    },
+    {
+      "file": "drawing_view_break_shape_mid.glb",
+      "triangles": 312,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1288918451209576e-05
+    },
+    {
+      "file": "drawing_view_copy_to_sheet_shape_accent.glb",
+      "triangles": 216,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.5065327303221543e-06
+    },
+    {
+      "file": "drawing_view_copy_to_sheet_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2034191634465135e-05
+    },
+    {
+      "file": "drawing_view_draft_shape_accent.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.921797235073271e-06
+    },
+    {
+      "file": "drawing_view_draft_shape_light.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.029289144658676e-05
+    },
+    {
+      "file": "drawing_view_flat_pattern_shape_accent.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.549372856883316e-07
+    },
+    {
+      "file": "drawing_view_flat_pattern_shape_light.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.1714430165926347e-05
+    },
+    {
+      "file": "drawing_view_move_to_sheet_shape_accent.glb",
+      "triangles": 84,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.263473596419502e-06
+    },
+    {
+      "file": "drawing_view_move_to_sheet_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2034192245126552e-05
+    },
+    {
+      "file": "drawing_view_pictorial_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1138355427762523e-06
+    },
+    {
+      "file": "drawing_view_pictorial_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3704158946520294e-05
+    },
+    {
+      "file": "drawing_view_pictorial_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2506993684863746e-05
+    },
+    {
+      "file": "drawing_weld_shape_accent.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.244857538809592e-06
+    },
+    {
+      "file": "drawing_weld_shape_light.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2216115863440078e-06
+    },
+    {
+      "file": "drive_shape_accent.glb",
+      "triangles": 892,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.8059405285172463e-06
+    },
+    {
+      "file": "drive_shape_dark.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9470017456430183e-07
+    },
+    {
+      "file": "drive_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.696613944933674e-06
+    },
+    {
+      "file": "dxf_shape_accent.glb",
+      "triangles": 168,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3840400970138412e-06
+    },
+    {
+      "file": "dxf_shape_dark.glb",
+      "triangles": 148,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5758328999887822e-06
+    },
+    {
+      "file": "dxf_shape_light.glb",
+      "triangles": 136,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.745868041406556e-05
+    },
+    {
+      "file": "edge_continuity_shape_accent.glb",
+      "triangles": 92,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.408521234525159e-07
+    },
+    {
+      "file": "edge_continuity_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.3308796285070275e-05
+    },
+    {
+      "file": "edit_shape_accent.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.434027473861603e-07
+    },
+    {
+      "file": "edit_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561667193085e-05
+    },
+    {
+      "file": "edit_shape_mid.glb",
+      "triangles": 1088,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.402646494183378e-06
+    },
+    {
+      "file": "ellipse_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9432445290381093e-07
+    },
+    {
+      "file": "ellipse_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562103758779e-05
+    },
+    {
+      "file": "ellipse_shape_mid.glb",
+      "triangles": 236,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0479191082112936e-05
+    },
+    {
+      "file": "emboss_shape_accent.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.3047432666765876e-06
+    },
+    {
+      "file": "emboss_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.223812236963136e-05
+    },
+    {
+      "file": "end_cap_inward_shape_accent.glb",
+      "triangles": 350,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.582557578577545e-06
+    },
+    {
+      "file": "end_cap_inward_shape_light.glb",
+      "triangles": 560,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.322864167693866e-06
+    },
+    {
+      "file": "end_cap_inward_shape_mid.glb",
+      "triangles": 486,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.356547324812718e-07
+    },
+    {
+      "file": "end_cap_outward_shape_accent.glb",
+      "triangles": 408,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.4999059930278638e-06
+    },
+    {
+      "file": "end_cap_outward_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130564212601856e-05
+    },
+    {
+      "file": "end_cap_outward_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.74825667324695e-05
+    },
+    {
+      "file": "end_cap_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.117921813326028e-06
+    },
+    {
+      "file": "end_cap_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.088086828628179e-05
+    },
+    {
+      "file": "environment_map_shape_accent.glb",
+      "triangles": 142,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0595524598981494e-05
+    },
+    {
+      "file": "environment_map_shape_light.glb",
+      "triangles": 190,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7423685781605266e-05
+    },
+    {
+      "file": "environment_map_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.787764326412481e-05
+    },
+    {
+      "file": "equation_curve_shape_accent.glb",
+      "triangles": 432,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.919455625100502e-06
+    },
+    {
+      "file": "equation_curve_shape_light.glb",
+      "triangles": 88,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.398271107933962e-06
+    },
+    {
+      "file": "explode_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.409344402653592e-06
+    },
+    {
+      "file": "explode_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.34911570721715e-05
+    },
+    {
+      "file": "export_shape_accent.glb",
+      "triangles": 220,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1496752093164932e-06
+    },
+    {
+      "file": "export_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056147400605e-05
+    },
+    {
+      "file": "export_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.609151228063146e-05
+    },
+    {
+      "file": "extend_shape_accent.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5492238562105722e-06
+    },
+    {
+      "file": "extend_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563192956067e-05
+    },
+    {
+      "file": "extend_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.753939581354337e-07
+    },
+    {
+      "file": "extrude_shape_accent.glb",
+      "triangles": 504,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.7981317266266336e-06
+    },
+    {
+      "file": "extrude_shape_light.glb",
+      "triangles": 284,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7523170934851033e-05
+    },
+    {
+      "file": "fastener_shape_accent.glb",
+      "triangles": 440,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.612635166589644e-06
+    },
+    {
+      "file": "fastener_shape_dark.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.730016556715672e-07
+    },
+    {
+      "file": "fastener_shape_light.glb",
+      "triangles": 312,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.943510567622249e-05
+    },
+    {
+      "file": "feature_group_shape_accent.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.86282159111929e-07
+    },
+    {
+      "file": "feature_group_shape_light.glb",
+      "triangles": 580,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.749525268208081e-05
+    },
+    {
+      "file": "fillet_shape_accent.glb",
+      "triangles": 372,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.790542637725245e-06
+    },
+    {
+      "file": "fillet_shape_light.glb",
+      "triangles": 324,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.95174881602913e-05
+    },
+    {
+      "file": "filter_shape_accent.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.281418813656139e-06
+    },
+    {
+      "file": "filter_shape_light.glb",
+      "triangles": 236,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.145670073177372e-05
+    },
+    {
+      "file": "finish_edit_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.0785126028201274e-06
+    },
+    {
+      "file": "finish_edit_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561276571853e-05
+    },
+    {
+      "file": "finish_edit_shape_mid.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2709464659570304e-06
+    },
+    {
+      "file": "finish_shape_accent.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.6936632022525658e-06
+    },
+    {
+      "file": "fit_section_shape_accent.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3674347198911592e-06
+    },
+    {
+      "file": "fit_section_shape_light.glb",
+      "triangles": 84,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.0561535766745713e-06
+    },
+    {
+      "file": "flange_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.661085185560949e-06
+    },
+    {
+      "file": "flange_shape_light.glb",
+      "triangles": 164,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.418179449857861e-05
+    },
+    {
+      "file": "flat_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.770080489449783e-06
+    },
+    {
+      "file": "flat_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130559526603378e-05
+    },
+    {
+      "file": "flat_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.941907727626128e-06
+    },
+    {
+      "file": "fold_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130081135885e-05
+    },
+    {
+      "file": "fold_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0942729996352759e-05
+    },
+    {
+      "file": "folder_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.517569187568717e-06
+    },
+    {
+      "file": "folder_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.9290464676346418e-05
+    },
+    {
+      "file": "frame_member_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.302482988768256e-06
+    },
+    {
+      "file": "frame_member_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562149703237e-05
+    },
+    {
+      "file": "frame_member_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0198736252852377e-05
+    },
+    {
+      "file": "frame_plate_shape_accent.glb",
+      "triangles": 256,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4154577357735951e-06
+    },
+    {
+      "file": "frame_plate_shape_light.glb",
+      "triangles": 480,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.01241494713801e-05
+    },
+    {
+      "file": "frame_trim_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.794362621910334e-06
+    },
+    {
+      "file": "frame_trim_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2377492161913864e-05
+    },
+    {
+      "file": "frame_trim_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0106245349262116e-05
+    },
+    {
+      "file": "gear_shape_accent.glb",
+      "triangles": 640,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.2836882881398298e-06
+    },
+    {
+      "file": "gear_shape_light.glb",
+      "triangles": 800,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.091364905658142e-06
+    },
+    {
+      "file": "graph_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.4207884696564705e-06
+    },
+    {
+      "file": "graph_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.841576906574904e-06
+    },
+    {
+      "file": "graph_shape_mid.glb",
+      "triangles": 50,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4301794601589653e-06
+    },
+    {
+      "file": "gusset_shape_accent.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.9468032714666313e-06
+    },
+    {
+      "file": "gusset_shape_light.glb",
+      "triangles": 368,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.070596338745327e-05
+    },
+    {
+      "file": "gusset_side_center_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.801181322109588e-06
+    },
+    {
+      "file": "gusset_side_center_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562149703233e-05
+    },
+    {
+      "file": "gusset_side_center_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.0145830424372355e-07
+    },
+    {
+      "file": "gusset_side_negative_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.801181306734052e-06
+    },
+    {
+      "file": "gusset_side_negative_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562149703233e-05
+    },
+    {
+      "file": "gusset_side_negative_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.0145831698358554e-07
+    },
+    {
+      "file": "gusset_side_positive_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.80118130673405e-06
+    },
+    {
+      "file": "gusset_side_positive_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562149703233e-05
+    },
+    {
+      "file": "gusset_side_positive_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.014583169835855e-07
+    },
+    {
+      "file": "hem_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.933193045517176e-06
+    },
+    {
+      "file": "hem_shape_light.glb",
+      "triangles": 694,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5969887817359576e-05
+    },
+    {
+      "file": "hole_shape_accent.glb",
+      "triangles": 512,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.616407089626588e-06
+    },
+    {
+      "file": "hole_shape_light.glb",
+      "triangles": 832,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.478079815716297e-05
+    },
+    {
+      "file": "import_shape_accent.glb",
+      "triangles": 220,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1496752170416115e-06
+    },
+    {
+      "file": "import_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056147400605e-05
+    },
+    {
+      "file": "import_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.609151228063146e-05
+    },
+    {
+      "file": "include_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0077680124800188e-05
+    },
+    {
+      "file": "include_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.380060381682411e-05
+    },
+    {
+      "file": "infinite_shape_accent.glb",
+      "triangles": 440,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7276613001823302e-06
+    },
+    {
+      "file": "infinite_shape_light.glb",
+      "triangles": 772,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.463538526071165e-06
+    },
+    {
+      "file": "insert_mesh_shape_accent.glb",
+      "triangles": 88,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.913722681990296e-06
+    },
+    {
+      "file": "insert_mesh_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.595238703792586e-05
+    },
+    {
+      "file": "inspect_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1135567112589225e-06
+    },
+    {
+      "file": "inspect_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.670415226668193e-06
+    },
+    {
+      "file": "interference_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.220379153120613e-06
+    },
+    {
+      "file": "interference_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591502876386e-05
+    },
+    {
+      "file": "interference_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591502876386e-05
+    },
+    {
+      "file": "intersect_shape_accent.glb",
+      "triangles": 1162,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.7203158547091374e-06
+    },
+    {
+      "file": "intersect_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056311472353e-05
+    },
+    {
+      "file": "intersect_shape_mid.glb",
+      "triangles": 86,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.385832408380437e-06
+    },
+    {
+      "file": "intersection_curve_shape_accent.glb",
+      "triangles": 76,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.495468831133205e-07
+    },
+    {
+      "file": "intersection_curve_shape_dark.glb",
+      "triangles": 1044,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.037797520858918e-07
+    },
+    {
+      "file": "intersection_curve_shape_light.glb",
+      "triangles": 280,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.120832330152267e-05
+    },
+    {
+      "file": "iso_analysis_shape_accent.glb",
+      "triangles": 1228,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.349545701939985e-06
+    },
+    {
+      "file": "iso_analysis_shape_light.glb",
+      "triangles": 170,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.545189983037291e-05
+    },
+    {
+      "file": "iso_curve_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.1338443312855964e-07
+    },
+    {
+      "file": "iso_curve_shape_dark.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.777623572986592e-07
+    },
+    {
+      "file": "iso_curve_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562163359607e-05
+    },
+    {
+      "file": "iso_curve_shape_mid.glb",
+      "triangles": 386,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.258178834438155e-06
+    },
+    {
+      "file": "joint_origin_shape_accent.glb",
+      "triangles": 764,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4894771256903247e-05
+    },
+    {
+      "file": "joint_origin_shape_light.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4117195350858339e-06
+    },
+    {
+      "file": "joint_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2898575662865825e-06
+    },
+    {
+      "file": "joint_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591925176488e-05
+    },
+    {
+      "file": "joint_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591493454874e-05
+    },
+    {
+      "file": "library_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.397635941085332e-06
+    },
+    {
+      "file": "library_shape_light.glb",
+      "triangles": 588,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6448079771133644e-05
+    },
+    {
+      "file": "line_mid_shape_accent.glb",
+      "triangles": 168,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2186653896282377e-06
+    },
+    {
+      "file": "line_mid_shape_light.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4844352969708976e-07
+    },
+    {
+      "file": "line_shape_accent.glb",
+      "triangles": 168,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.646867915791285e-06
+    },
+    {
+      "file": "line_shape_light.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9680733689282627e-07
+    },
+    {
+      "file": "lip_shape_accent.glb",
+      "triangles": 416,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.971499478660935e-06
+    },
+    {
+      "file": "lip_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.557991333336717e-06
+    },
+    {
+      "file": "lip_shape_mid.glb",
+      "triangles": 596,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.689703899952249e-05
+    },
+    {
+      "file": "list_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.708304792738819e-07
+    },
+    {
+      "file": "list_shape_light.glb",
+      "triangles": 84,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.3360385341926726e-06
+    },
+    {
+      "file": "loft_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.9864929352907487e-06
+    },
+    {
+      "file": "loft_shape_light.glb",
+      "triangles": 348,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.118415639394041e-05
+    },
+    {
+      "file": "material_shape_accent.glb",
+      "triangles": 142,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.687969086486206e-06
+    },
+    {
+      "file": "material_shape_light.glb",
+      "triangles": 286,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.8139729000704246e-05
+    },
+    {
+      "file": "measure_shape_accent.glb",
+      "triangles": 516,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.15320031903061e-07
+    },
+    {
+      "file": "measure_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056282540042e-05
+    },
+    {
+      "file": "measure_shape_mid.glb",
+      "triangles": 164,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.647789744502651e-05
+    },
+    {
+      "file": "mesh_body_shape_accent.glb",
+      "triangles": 88,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.913722681990296e-06
+    },
+    {
+      "file": "mesh_body_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.595238703792586e-05
+    },
+    {
+      "file": "mesh_reduce_shape_accent.glb",
+      "triangles": 224,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.2514756970326056e-06
+    },
+    {
+      "file": "mesh_reduce_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.813652797304009e-05
+    },
+    {
+      "file": "min_radius_shape_accent.glb",
+      "triangles": 538,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9944518076143584e-06
+    },
+    {
+      "file": "min_radius_shape_light.glb",
+      "triangles": 164,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.418179449857861e-05
+    },
+    {
+      "file": "mirror_shape_accent.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.77464937725457e-06
+    },
+    {
+      "file": "mirror_shape_light.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.774649420251726e-06
+    },
+    {
+      "file": "mirror_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.2226177735405417e-07
+    },
+    {
+      "file": "motion_link_shape_accent.glb",
+      "triangles": 926,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.771577993594864e-06
+    },
+    {
+      "file": "motion_link_shape_light.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.775078632242792e-06
+    },
+    {
+      "file": "move_shape_accent.glb",
+      "triangles": 380,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.2877984680175535e-06
+    },
+    {
+      "file": "move_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.40008060589231e-07
+    },
+    {
+      "file": "new_shape_accent.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.3935337155021525e-06
+    },
+    {
+      "file": "new_shape_light.glb",
+      "triangles": 468,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7331360453979965e-05
+    },
+    {
+      "file": "normal_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.275087112729365e-06
+    },
+    {
+      "file": "offset_face_shape_accent.glb",
+      "triangles": 408,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.4999059930278638e-06
+    },
+    {
+      "file": "offset_face_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130564212601856e-05
+    },
+    {
+      "file": "offset_face_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.74825667324695e-05
+    },
+    {
+      "file": "offset_shape_accent.glb",
+      "triangles": 76,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6535640374070805e-06
+    },
+    {
+      "file": "offset_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4044491671511504e-06
+    },
+    {
+      "file": "offset_surface_shape_dark.glb",
+      "triangles": 64,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.098836069833883e-07
+    },
+    {
+      "file": "offset_surface_shape_light.glb",
+      "triangles": 196,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4065580643066804e-05
+    },
+    {
+      "file": "offset_symmetric_shape_accent.glb",
+      "triangles": 184,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.451345281615694e-06
+    },
+    {
+      "file": "offset_symmetric_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7394941516521617e-06
+    },
+    {
+      "file": "offset_two_sides_shape_accent.glb",
+      "triangles": 184,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.3705630471673825e-06
+    },
+    {
+      "file": "offset_two_sides_shape_light.glb",
+      "triangles": 76,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.539970346826e-06
+    },
+    {
+      "file": "open_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.517569187568717e-06
+    },
+    {
+      "file": "open_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.9290464676346418e-05
+    },
+    {
+      "file": "origin_shape_accent.glb",
+      "triangles": 220,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.677710429539997e-06
+    },
+    {
+      "file": "origin_shape_light.glb",
+      "triangles": 492,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0530124348662e-05
+    },
+    {
+      "file": "origin_shape_mid.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.027315550181811e-06
+    },
+    {
+      "file": "params_shape_accent.glb",
+      "triangles": 170,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.5607175082946e-07
+    },
+    {
+      "file": "params_shape_light.glb",
+      "triangles": 1228,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.0818203938558595e-06
+    },
+    {
+      "file": "paste_shape_accent.glb",
+      "triangles": 56,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.497090870130624e-07
+    },
+    {
+      "file": "paste_shape_light.glb",
+      "triangles": 420,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5619197006717363e-05
+    },
+    {
+      "file": "patch_shape_accent.glb",
+      "triangles": 694,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.1736059987438202e-06
+    },
+    {
+      "file": "patch_shape_light.glb",
+      "triangles": 704,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4046152048449529e-05
+    },
+    {
+      "file": "path_flange_shape_accent.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4173555845646256e-06
+    },
+    {
+      "file": "path_flange_shape_light.glb",
+      "triangles": 276,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0431499319575928e-05
+    },
+    {
+      "file": "pattern_center_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7685295585434756e-06
+    },
+    {
+      "file": "pattern_center_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561414405218e-05
+    },
+    {
+      "file": "pattern_center_shape_mid.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.537059197673131e-06
+    },
+    {
+      "file": "pattern_circ_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4098931353450887e-06
+    },
+    {
+      "file": "pattern_circ_shape_light.glb",
+      "triangles": 940,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.049466250872665e-06
+    },
+    {
+      "file": "pattern_flip_shape_accent.glb",
+      "triangles": 408,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.7913015033397105e-06
+    },
+    {
+      "file": "pattern_flip_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561414405218e-05
+    },
+    {
+      "file": "pattern_flip_shape_mid.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.5370592509524735e-06
+    },
+    {
+      "file": "pattern_path_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.1463404581859823e-06
+    },
+    {
+      "file": "pattern_path_shape_light.glb",
+      "triangles": 564,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.43902173421111e-06
+    },
+    {
+      "file": "pattern_rect_shape_accent.glb",
+      "triangles": 154,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.917742542626905e-06
+    },
+    {
+      "file": "pattern_rect_shape_light.glb",
+      "triangles": 1244,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5343150047061034e-05
+    },
+    {
+      "file": "pattern_shape_accent.glb",
+      "triangles": 154,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.917742542626905e-06
+    },
+    {
+      "file": "pattern_shape_light.glb",
+      "triangles": 1244,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5343150047061034e-05
+    },
+    {
+      "file": "perforate_shape_accent.glb",
+      "triangles": 20,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.78214575137754e-07
+    },
+    {
+      "file": "perforate_shape_light.glb",
+      "triangles": 1392,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5960345842046217e-05
+    },
+    {
+      "file": "pipe_shape_accent.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.424833812597403e-07
+    },
+    {
+      "file": "pipe_shape_light.glb",
+      "triangles": 296,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0318248970993873e-05
+    },
+    {
+      "file": "placeholder_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.222081194403025e-06
+    },
+    {
+      "file": "plane_along_path_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.1636039377553105e-06
+    },
+    {
+      "file": "plane_along_path_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130560945551446e-05
+    },
+    {
+      "file": "plane_along_path_shape_mid.glb",
+      "triangles": 268,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2334528196318523e-06
+    },
+    {
+      "file": "plane_angle_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.016701331470746e-06
+    },
+    {
+      "file": "plane_angle_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.278923945774425e-06
+    },
+    {
+      "file": "plane_auto_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.951855671596191e-06
+    },
+    {
+      "file": "plane_axis_point_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.3240823942966085e-06
+    },
+    {
+      "file": "plane_axis_point_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562057814321e-05
+    },
+    {
+      "file": "plane_axis_point_shape_mid.glb",
+      "triangles": 162,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0342069364600636e-06
+    },
+    {
+      "file": "plane_midplane_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.178148893000927e-06
+    },
+    {
+      "file": "plane_midplane_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1186446746897155e-05
+    },
+    {
+      "file": "plane_perpendicular_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.364453595929135e-06
+    },
+    {
+      "file": "plane_perpendicular_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.236410541398127e-06
+    },
+    {
+      "file": "plane_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.951856568791263e-06
+    },
+    {
+      "file": "plane_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.104324425160033e-06
+    },
+    {
+      "file": "plane_square_to_line_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.766413208455988e-06
+    },
+    {
+      "file": "plane_square_to_line_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.705204051720363e-07
+    },
+    {
+      "file": "plane_tangent_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.174645085697035e-06
+    },
+    {
+      "file": "plane_tangent_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.772649951860858e-05
+    },
+    {
+      "file": "plane_three_points_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.449372259403453e-06
+    },
+    {
+      "file": "plane_three_points_shape_light.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.070048872834004e-07
+    },
+    {
+      "file": "plane_two_edges_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.324082534149483e-06
+    },
+    {
+      "file": "plane_two_edges_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561657877234e-05
+    },
+    {
+      "file": "plane_two_edges_shape_mid.glb",
+      "triangles": 56,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.794538869214298e-06
+    },
+    {
+      "file": "plastic_assign_shape_accent.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.7003978604314602e-06
+    },
+    {
+      "file": "plastic_assign_shape_light.glb",
+      "triangles": 364,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0705736079312644e-05
+    },
+    {
+      "file": "plastic_assign_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.191512703197502e-06
+    },
+    {
+      "file": "plastic_rule_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4024394517686983e-06
+    },
+    {
+      "file": "plastic_rule_shape_light.glb",
+      "triangles": 364,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.070573394271735e-05
+    },
+    {
+      "file": "plastic_rule_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.191512522625903e-06
+    },
+    {
+      "file": "play_shape_accent.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.9867058005568242e-06
+    },
+    {
+      "file": "play_shape_light.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5182302742966276e-05
+    },
+    {
+      "file": "point_along_path_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.953647912320433e-07
+    },
+    {
+      "file": "point_along_path_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056499384433e-05
+    },
+    {
+      "file": "point_along_path_shape_mid.glb",
+      "triangles": 268,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2334525190714089e-06
+    },
+    {
+      "file": "point_center_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.061230560533333e-07
+    },
+    {
+      "file": "point_center_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.8321256737208986e-05
+    },
+    {
+      "file": "point_edge_plane_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.854221301562783e-07
+    },
+    {
+      "file": "point_edge_plane_shape_light.glb",
+      "triangles": 180,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.649301885952758e-06
+    },
+    {
+      "file": "point_edge_plane_shape_mid.glb",
+      "triangles": 180,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.9241122800406245e-06
+    },
+    {
+      "file": "point_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.306501986084781e-07
+    },
+    {
+      "file": "point_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2318960416291968e-06
+    },
+    {
+      "file": "point_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2318960416293283e-06
+    },
+    {
+      "file": "point_three_planes_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.854221301562783e-07
+    },
+    {
+      "file": "point_three_planes_shape_light.glb",
+      "triangles": 180,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.649301885952758e-06
+    },
+    {
+      "file": "point_three_planes_shape_mid.glb",
+      "triangles": 180,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.9241122800406245e-06
+    },
+    {
+      "file": "point_two_edges_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.306501986084781e-07
+    },
+    {
+      "file": "point_two_edges_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2318960416291968e-06
+    },
+    {
+      "file": "point_two_edges_shape_mid.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2318960416293283e-06
+    },
+    {
+      "file": "point_vertex_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.438928734148738e-07
+    },
+    {
+      "file": "point_vertex_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.6368682159572265e-05
+    },
+    {
+      "file": "polygon_circumscribed_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5080070679521175e-07
+    },
+    {
+      "file": "polygon_circumscribed_shape_light.glb",
+      "triangles": 184,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2295031589931293e-05
+    },
+    {
+      "file": "polygon_edge_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4906261599469974e-07
+    },
+    {
+      "file": "polygon_edge_shape_light.glb",
+      "triangles": 164,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.21405323570881e-05
+    },
+    {
+      "file": "polygon_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.289108645116337e-07
+    },
+    {
+      "file": "polygon_shape_light.glb",
+      "triangles": 432,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4296319218685399e-05
+    },
+    {
+      "file": "presspull_shape_accent.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.8828481180704863e-06
+    },
+    {
+      "file": "presspull_shape_light.glb",
+      "triangles": 344,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.3605987253009695e-05
+    },
+    {
+      "file": "print_face_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.35858454417662e-06
+    },
+    {
+      "file": "print_face_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.5952382725248956e-05
+    },
+    {
+      "file": "project_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1507844547628457e-06
+    },
+    {
+      "file": "project_shape_dark.glb",
+      "triangles": 64,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.083608268087398e-07
+    },
+    {
+      "file": "project_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.235084789179917e-06
+    },
+    {
+      "file": "project_surface_shape_accent.glb",
+      "triangles": 140,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.7665279207852513e-07
+    },
+    {
+      "file": "project_surface_shape_dark.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.777179934787076e-07
+    },
+    {
+      "file": "project_surface_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561216971026e-05
+    },
+    {
+      "file": "project_surface_shape_mid.glb",
+      "triangles": 820,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.234883659161717e-06
+    },
+    {
+      "file": "rack_pinion_shape_accent.glb",
+      "triangles": 586,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.474026733065962e-06
+    },
+    {
+      "file": "rack_pinion_shape_light.glb",
+      "triangles": 812,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.380145274002313e-06
+    },
+    {
+      "file": "reach_shape_accent.glb",
+      "triangles": 632,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7499787712733288e-06
+    },
+    {
+      "file": "reach_shape_dark.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.6849795805998736e-06
+    },
+    {
+      "file": "reach_shape_light.glb",
+      "triangles": 336,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5032740469855116e-06
+    },
+    {
+      "file": "rect3_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.490842755551222e-07
+    },
+    {
+      "file": "rect3_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.939213182748075e-06
+    },
+    {
+      "file": "rect_center_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0683804937705495e-07
+    },
+    {
+      "file": "rect_center_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130561262915476e-05
+    },
+    {
+      "file": "rect_center_shape_mid.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5133694502158545e-05
+    },
+    {
+      "file": "rect_edge_center_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.680251897722016e-07
+    },
+    {
+      "file": "rect_edge_center_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056121697102e-05
+    },
+    {
+      "file": "rect_edge_center_shape_mid.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4053278829470906e-05
+    },
+    {
+      "file": "rect_rounded_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0392038604459842e-07
+    },
+    {
+      "file": "rect_rounded_shape_light.glb",
+      "triangles": 224,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.598328281914407e-05
+    },
+    {
+      "file": "rect_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0392038604459842e-07
+    },
+    {
+      "file": "rect_shape_light.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.70554815069797e-05
+    },
+    {
+      "file": "refold_shape_accent.glb",
+      "triangles": 560,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.01177368250664e-06
+    },
+    {
+      "file": "refold_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.55394074193023e-06
+    },
+    {
+      "file": "rename_shape_accent.glb",
+      "triangles": 92,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7385281882857507e-06
+    },
+    {
+      "file": "rename_shape_dark.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2258435139000288e-07
+    },
+    {
+      "file": "rename_shape_light.glb",
+      "triangles": 268,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7498878490801023e-05
+    },
+    {
+      "file": "render_all_shots_shape_accent.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.7244219066742466e-06
+    },
+    {
+      "file": "render_all_shots_shape_light.glb",
+      "triangles": 1134,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4320517553354176e-05
+    },
+    {
+      "file": "render_appearance_shape_accent.glb",
+      "triangles": 224,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.663270576140968e-06
+    },
+    {
+      "file": "render_appearance_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.3367642916514377e-05
+    },
+    {
+      "file": "render_aspect_frame_shape_accent.glb",
+      "triangles": 88,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.194619409554214e-07
+    },
+    {
+      "file": "render_aspect_frame_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056439637968e-05
+    },
+    {
+      "file": "render_aspect_frame_shape_mid.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.574790501698928e-06
+    },
+    {
+      "file": "render_backdrop_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0061511483156857e-05
+    },
+    {
+      "file": "render_backdrop_shape_light.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.2244056515519476e-05
+    },
+    {
+      "file": "render_cancel_shape_accent.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.560466920339838e-06
+    },
+    {
+      "file": "render_cancel_shape_light.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0741339498316639e-05
+    },
+    {
+      "file": "render_cancel_shape_mid.glb",
+      "triangles": 136,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.399407509754756e-06
+    },
+    {
+      "file": "render_check_shape_accent.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.560466801332182e-06
+    },
+    {
+      "file": "render_check_shape_light.glb",
+      "triangles": 352,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0682631017731826e-05
+    },
+    {
+      "file": "render_check_shape_mid.glb",
+      "triangles": 136,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3994074329278369e-06
+    },
+    {
+      "file": "render_compare_shape_accent.glb",
+      "triangles": 184,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.608351083825963e-06
+    },
+    {
+      "file": "render_compare_shape_dark.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.441798669243953e-06
+    },
+    {
+      "file": "render_compare_shape_light.glb",
+      "triangles": 456,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6174858769634964e-05
+    },
+    {
+      "file": "render_copy_look_shape_accent.glb",
+      "triangles": 364,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.876303014366885e-06
+    },
+    {
+      "file": "render_copy_look_shape_dark.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7074537808454945e-06
+    },
+    {
+      "file": "render_copy_look_shape_light.glb",
+      "triangles": 400,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.9262381868514254e-06
+    },
+    {
+      "file": "render_environment_shape_accent.glb",
+      "triangles": 468,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6973479005885648e-06
+    },
+    {
+      "file": "render_environment_shape_light.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.1378154564762e-05
+    },
+    {
+      "file": "render_execute_shape_accent.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.560466920339838e-06
+    },
+    {
+      "file": "render_execute_shape_light.glb",
+      "triangles": 268,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.058589160811985e-05
+    },
+    {
+      "file": "render_execute_shape_mid.glb",
+      "triangles": 136,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.399407509754756e-06
+    },
+    {
+      "file": "render_export_image_shape_accent.glb",
+      "triangles": 128,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.1971930042563528e-06
+    },
+    {
+      "file": "render_export_image_shape_dark.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4876903700766562e-06
+    },
+    {
+      "file": "render_export_image_shape_light.glb",
+      "triangles": 418,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4305315544968123e-05
+    },
+    {
+      "file": "render_exposure_shape_accent.glb",
+      "triangles": 196,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.642911640670694e-06
+    },
+    {
+      "file": "render_exposure_shape_dark.glb",
+      "triangles": 472,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.4248314882831874e-06
+    },
+    {
+      "file": "render_exposure_shape_light.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.893404101588641e-05
+    },
+    {
+      "file": "render_fit_product_shape_accent.glb",
+      "triangles": 752,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.4205540173567806e-06
+    },
+    {
+      "file": "render_fit_product_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9453656099398408e-05
+    },
+    {
+      "file": "render_frame_guides_shape_accent.glb",
+      "triangles": 480,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.7192572491574476e-07
+    },
+    {
+      "file": "render_frame_guides_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056211741515e-05
+    },
+    {
+      "file": "render_frame_guides_shape_mid.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7275257734045772e-05
+    },
+    {
+      "file": "render_from_material_shape_accent.glb",
+      "triangles": 224,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.663270633181478e-06
+    },
+    {
+      "file": "render_from_material_shape_dark.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.963182986269895e-07
+    },
+    {
+      "file": "render_from_material_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.336764178471629e-05
+    },
+    {
+      "file": "render_ground_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.1116394912340185e-06
+    },
+    {
+      "file": "render_ground_shape_light.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.22440541266094e-05
+    },
+    {
+      "file": "render_image_shape_accent.glb",
+      "triangles": 264,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.426150783027365e-06
+    },
+    {
+      "file": "render_image_shape_dark.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.693331202788319e-06
+    },
+    {
+      "file": "render_image_shape_light.glb",
+      "triangles": 200,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.8330374396239196e-05
+    },
+    {
+      "file": "render_lens_shape_accent.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.476499357514312e-06
+    },
+    {
+      "file": "render_lens_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.9124662055981596e-05
+    },
+    {
+      "file": "render_library_shape_accent.glb",
+      "triangles": 120,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.277397354066496e-06
+    },
+    {
+      "file": "render_library_shape_light.glb",
+      "triangles": 428,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.172008596565496e-06
+    },
+    {
+      "file": "render_light_area_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.314155262768756e-06
+    },
+    {
+      "file": "render_light_area_shape_light.glb",
+      "triangles": 216,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0155309634296262e-05
+    },
+    {
+      "file": "render_light_by_highlight_shape_accent.glb",
+      "triangles": 496,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.855504252119992e-07
+    },
+    {
+      "file": "render_light_by_highlight_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130559278249394e-05
+    },
+    {
+      "file": "render_light_by_highlight_shape_mid.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.071192305671145e-05
+    },
+    {
+      "file": "render_light_point_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.274148315131232e-07
+    },
+    {
+      "file": "render_light_point_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563155692654e-05
+    },
+    {
+      "file": "render_light_point_shape_mid.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.071192313972485e-05
+    },
+    {
+      "file": "render_light_spot_shape_accent.glb",
+      "triangles": 276,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.050059222488327e-06
+    },
+    {
+      "file": "render_light_spot_shape_light.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.330659606248568e-06
+    },
+    {
+      "file": "render_lighting_presets_shape_accent.glb",
+      "triangles": 184,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.337944940758323e-06
+    },
+    {
+      "file": "render_lighting_presets_shape_light.glb",
+      "triangles": 460,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.5612617351577223e-05
+    },
+    {
+      "file": "render_output_size_shape_accent.glb",
+      "triangles": 228,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.96165739841403e-06
+    },
+    {
+      "file": "render_output_size_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563192956069e-05
+    },
+    {
+      "file": "render_output_size_shape_mid.glb",
+      "triangles": 200,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.649822061686941e-05
+    },
+    {
+      "file": "render_paint_shape_accent.glb",
+      "triangles": 220,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.915840840769604e-06
+    },
+    {
+      "file": "render_paint_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.561460099519443e-06
+    },
+    {
+      "file": "render_paint_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.0116255307926305e-06
+    },
+    {
+      "file": "render_pick_up_shape_accent.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.8056574277939316e-06
+    },
+    {
+      "file": "render_pick_up_shape_dark.glb",
+      "triangles": 68,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.58759081566048e-07
+    },
+    {
+      "file": "render_pick_up_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056214970323e-05
+    },
+    {
+      "file": "render_pick_up_shape_mid.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4131442680338554e-06
+    },
+    {
+      "file": "render_quality_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.86891395219524e-06
+    },
+    {
+      "file": "render_quality_shape_light.glb",
+      "triangles": 408,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.005932718496617e-06
+    },
+    {
+      "file": "render_replace_all_shape_accent.glb",
+      "triangles": 444,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.251128490199195e-06
+    },
+    {
+      "file": "render_replace_all_shape_light.glb",
+      "triangles": 224,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.428120066191192e-06
+    },
+    {
+      "file": "render_results_shape_accent.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.62360791240131e-06
+    },
+    {
+      "file": "render_results_shape_dark.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3213563475036129e-06
+    },
+    {
+      "file": "render_results_shape_light.glb",
+      "triangles": 428,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.942288743350884e-05
+    },
+    {
+      "file": "render_same_look_shape_accent.glb",
+      "triangles": 600,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.478665073316224e-06
+    },
+    {
+      "file": "render_same_look_shape_light.glb",
+      "triangles": 564,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.425290919813339e-05
+    },
+    {
+      "file": "render_scene_shape_accent.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.238576342023478e-06
+    },
+    {
+      "file": "render_scene_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0222259232703063e-05
+    },
+    {
+      "file": "render_shot_shape_accent.glb",
+      "triangles": 488,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.704638364411346e-06
+    },
+    {
+      "file": "render_shot_shape_dark.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.144392787510427e-07
+    },
+    {
+      "file": "render_shot_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.667653532441174e-05
+    },
+    {
+      "file": "render_shots_strip_shape_accent.glb",
+      "triangles": 204,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3615965157501385e-06
+    },
+    {
+      "file": "render_shots_strip_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056126291548e-05
+    },
+    {
+      "file": "render_shots_strip_shape_mid.glb",
+      "triangles": 332,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.88364323217544e-06
+    },
+    {
+      "file": "render_solo_light_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.274148315131232e-07
+    },
+    {
+      "file": "render_solo_light_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563155692654e-05
+    },
+    {
+      "file": "render_solo_light_shape_mid.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.071192313972485e-05
+    },
+    {
+      "file": "render_sun_shape_accent.glb",
+      "triangles": 224,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.857737149979111e-07
+    },
+    {
+      "file": "render_sun_shape_light.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1798438818373517e-05
+    },
+    {
+      "file": "render_transparent_background_shape_accent.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.1264526027210316e-06
+    },
+    {
+      "file": "render_transparent_background_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.9854620753189305e-05
+    },
+    {
+      "file": "render_update_shot_shape_accent.glb",
+      "triangles": 528,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.471782849158719e-06
+    },
+    {
+      "file": "render_update_shot_shape_dark.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.698982186084468e-07
+    },
+    {
+      "file": "render_update_shot_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.273479845652052e-05
+    },
+    {
+      "file": "reorder_shape_accent.glb",
+      "triangles": 420,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.2040595685275435e-06
+    },
+    {
+      "file": "reorder_shape_light.glb",
+      "triangles": 432,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.932795049031501e-06
+    },
+    {
+      "file": "replace_face_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1251711715691982e-05
+    },
+    {
+      "file": "replace_face_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.694574689545684e-05
+    },
+    {
+      "file": "rest_shape_accent.glb",
+      "triangles": 92,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.85704188055618e-06
+    },
+    {
+      "file": "rest_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.7322753905862045e-05
+    },
+    {
+      "file": "restore_shape_accent.glb",
+      "triangles": 352,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.027882047628784e-06
+    },
+    {
+      "file": "restore_shape_dark.glb",
+      "triangles": 268,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.097193410617682e-06
+    },
+    {
+      "file": "restore_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.963759234792173e-06
+    },
+    {
+      "file": "reverse_normal_shape_accent.glb",
+      "triangles": 128,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.940109596903886e-07
+    },
+    {
+      "file": "reverse_normal_shape_dark.glb",
+      "triangles": 64,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.098832782935674e-07
+    },
+    {
+      "file": "reverse_normal_shape_light.glb",
+      "triangles": 116,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.607799603836372e-07
+    },
+    {
+      "file": "revert_shape_accent.glb",
+      "triangles": 656,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.443633923679819e-06
+    },
+    {
+      "file": "revert_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.27774297320599e-05
+    },
+    {
+      "file": "revolve_shape_accent.glb",
+      "triangles": 580,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.145705349369932e-06
+    },
+    {
+      "file": "revolve_shape_light.glb",
+      "triangles": 460,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.289976990276906e-05
+    },
+    {
+      "file": "rib_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.464247202150311e-06
+    },
+    {
+      "file": "rib_shape_light.glb",
+      "triangles": 368,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.070596338745327e-05
+    },
+    {
+      "file": "rigid_group_shape_accent.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2898575662865825e-06
+    },
+    {
+      "file": "rigid_group_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591925176488e-05
+    },
+    {
+      "file": "rigid_group_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1625591493454874e-05
+    },
+    {
+      "file": "rollback_shape_accent.glb",
+      "triangles": 344,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.889224325607093e-06
+    },
+    {
+      "file": "rollback_shape_light.glb",
+      "triangles": 408,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.934091847659028e-06
+    },
+    {
+      "file": "rotate_member_shape_accent.glb",
+      "triangles": 632,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.919849370264872e-06
+    },
+    {
+      "file": "rotate_member_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130564901955417e-05
+    },
+    {
+      "file": "rotate_member_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0198735306505521e-05
+    },
+    {
+      "file": "ruled_shape_accent.glb",
+      "triangles": 292,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.41014842229056e-06
+    },
+    {
+      "file": "ruled_shape_dark.glb",
+      "triangles": 446,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.3951799884671902e-06
+    },
+    {
+      "file": "ruled_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130565039788784e-05
+    },
+    {
+      "file": "ruled_shape_mid.glb",
+      "triangles": 392,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.4957602362080535e-06
+    },
+    {
+      "file": "scale_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.117374653925419e-06
+    },
+    {
+      "file": "scale_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.39816185679764e-06
+    },
+    {
+      "file": "screw_shape_accent.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.693601324354147e-06
+    },
+    {
+      "file": "screw_shape_light.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.825044494897588e-06
+    },
+    {
+      "file": "screw_shape_mid.glb",
+      "triangles": 488,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.2285010122835386e-06
+    },
+    {
+      "file": "section_shape_accent.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.2039575282375714e-06
+    },
+    {
+      "file": "section_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.595238262185619e-05
+    },
+    {
+      "file": "select_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056121697102e-05
+    },
+    {
+      "file": "select_shape_mid.glb",
+      "triangles": 192,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.310977257598628e-06
+    },
+    {
+      "file": "sheet_rules_shape_accent.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.104955375369223e-06
+    },
+    {
+      "file": "sheet_rules_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.890190108737172e-06
+    },
+    {
+      "file": "sheet_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.661085185560949e-06
+    },
+    {
+      "file": "sheet_shape_light.glb",
+      "triangles": 164,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.418179449857861e-05
+    },
+    {
+      "file": "sheet_tab_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.770080489449783e-06
+    },
+    {
+      "file": "sheet_tab_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130559526603378e-05
+    },
+    {
+      "file": "sheet_tab_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.941907727626128e-06
+    },
+    {
+      "file": "shell_shape_accent.glb",
+      "triangles": 416,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.199640950797403e-06
+    },
+    {
+      "file": "shell_shape_light.glb",
+      "triangles": 596,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.802377829226748e-05
+    },
+    {
+      "file": "silhouette_shape_accent.glb",
+      "triangles": 240,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.117374653925419e-06
+    },
+    {
+      "file": "silhouette_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.45079854040138e-05
+    },
+    {
+      "file": "sketch_chamfer_angle_shape_accent.glb",
+      "triangles": 344,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.1919010207529755e-06
+    },
+    {
+      "file": "sketch_chamfer_angle_shape_light.glb",
+      "triangles": 112,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.703175911050613e-06
+    },
+    {
+      "file": "sketch_chamfer_shape_accent.glb",
+      "triangles": 340,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.302029198942402e-06
+    },
+    {
+      "file": "sketch_chamfer_shape_light.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0685486311911272e-06
+    },
+    {
+      "file": "sketch_chamfer_two_distances_shape_accent.glb",
+      "triangles": 342,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.228394431499824e-06
+    },
+    {
+      "file": "sketch_chamfer_two_distances_shape_light.glb",
+      "triangles": 320,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.644623022531753e-06
+    },
+    {
+      "file": "sketch_fillet_shape_accent.glb",
+      "triangles": 392,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.469695123662566e-06
+    },
+    {
+      "file": "sketch_fillet_shape_light.glb",
+      "triangles": 44,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1754035211504682e-06
+    },
+    {
+      "file": "sketch_mirror_shape_accent.glb",
+      "triangles": 48,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0182793764213235e-06
+    },
+    {
+      "file": "sketch_mirror_shape_light.glb",
+      "triangles": 1352,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.513657408666638e-06
+    },
+    {
+      "file": "sketch_shape_accent.glb",
+      "triangles": 480,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.684200745605134e-07
+    },
+    {
+      "file": "sketch_shape_light.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.532772246275351e-06
+    },
+    {
+      "file": "slot_center_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.6433016671820416e-07
+    },
+    {
+      "file": "slot_center_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562103758777e-05
+    },
+    {
+      "file": "slot_center_shape_mid.glb",
+      "triangles": 212,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0210575496733485e-05
+    },
+    {
+      "file": "slot_overall_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.80306626295543e-07
+    },
+    {
+      "file": "slot_overall_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562149703235e-05
+    },
+    {
+      "file": "slot_overall_shape_mid.glb",
+      "triangles": 212,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.964904484311256e-06
+    },
+    {
+      "file": "slot_shape_accent.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.643301622352021e-07
+    },
+    {
+      "file": "slot_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562103758777e-05
+    },
+    {
+      "file": "slot_shape_mid.glb",
+      "triangles": 212,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0210575496733485e-05
+    },
+    {
+      "file": "snap_fit_shape_accent.glb",
+      "triangles": 148,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4756917992918955e-06
+    },
+    {
+      "file": "snap_fit_shape_light.glb",
+      "triangles": 308,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5799408114930328e-05
+    },
+    {
+      "file": "snap_shape_accent.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.3090733368294854e-06
+    },
+    {
+      "file": "snap_shape_light.glb",
+      "triangles": 660,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2706902746437569e-05
+    },
+    {
+      "file": "sphere_shape_accent.glb",
+      "triangles": 142,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.687969086486206e-06
+    },
+    {
+      "file": "sphere_shape_light.glb",
+      "triangles": 286,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.8139729000704246e-05
+    },
+    {
+      "file": "spline_cv_shape_accent.glb",
+      "triangles": 676,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.6862141212063217e-06
+    },
+    {
+      "file": "spline_cv_shape_light.glb",
+      "triangles": 72,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.6691555684320647e-06
+    },
+    {
+      "file": "spline_shape_accent.glb",
+      "triangles": 480,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.9929094667019356e-07
+    },
+    {
+      "file": "spline_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.113056219564769e-05
+    },
+    {
+      "file": "spline_shape_mid.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.620733390717208e-06
+    },
+    {
+      "file": "split_body_shape_accent.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.687381637156938e-06
+    },
+    {
+      "file": "split_body_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0280169317065643e-05
+    },
+    {
+      "file": "split_body_shape_mid.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0280169317065643e-05
+    },
+    {
+      "file": "split_face_shape_accent.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5202306646317463e-06
+    },
+    {
+      "file": "split_face_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.595238095947689e-05
+    },
+    {
+      "file": "spun_shape_accent.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.450722054855484e-07
+    },
+    {
+      "file": "spun_shape_dark.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.919350381500187e-07
+    },
+    {
+      "file": "spun_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562319824685e-05
+    },
+    {
+      "file": "spun_shape_mid.glb",
+      "triangles": 156,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.845488960344256e-06
+    },
+    {
+      "file": "star_shape_accent.glb",
+      "triangles": 276,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1850259525965871e-05
+    },
+    {
+      "file": "star_shape_dark.glb",
+      "triangles": 160,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5463020447808283e-06
+    },
+    {
+      "file": "status_error_shape_accent.glb",
+      "triangles": 354,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.775975739800545e-06
+    },
+    {
+      "file": "status_error_shape_light.glb",
+      "triangles": 308,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0028385526530813e-05
+    },
+    {
+      "file": "status_recovery_shape_accent.glb",
+      "triangles": 352,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.179040485153312e-06
+    },
+    {
+      "file": "status_recovery_shape_light.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.0841935784361393e-05
+    },
+    {
+      "file": "status_warning_shape_accent.glb",
+      "triangles": 196,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.075047592530689e-06
+    },
+    {
+      "file": "status_warning_shape_light.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1514643228605284e-05
+    },
+    {
+      "file": "stitch_shape_accent.glb",
+      "triangles": 112,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.3015722679162326e-07
+    },
+    {
+      "file": "stitch_shape_dark.glb",
+      "triangles": 808,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.463579369591561e-07
+    },
+    {
+      "file": "stitch_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130564166657405e-05
+    },
+    {
+      "file": "stitch_shape_mid.glb",
+      "triangles": 212,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.202871402598655e-06
+    },
+    {
+      "file": "surface_shape_accent.glb",
+      "triangles": 960,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.5527007351762944e-06
+    },
+    {
+      "file": "surface_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562990546535e-05
+    },
+    {
+      "file": "surface_shape_mid.glb",
+      "triangles": 172,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.322239659804999e-06
+    },
+    {
+      "file": "svg_shape_accent.glb",
+      "triangles": 410,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 9.275471621594512e-07
+    },
+    {
+      "file": "svg_shape_dark.glb",
+      "triangles": 148,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.5758328999887822e-06
+    },
+    {
+      "file": "svg_shape_light.glb",
+      "triangles": 136,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.745868041406556e-05
+    },
+    {
+      "file": "sweep_shape_accent.glb",
+      "triangles": 96,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.000404528270456e-06
+    },
+    {
+      "file": "sweep_shape_light.glb",
+      "triangles": 296,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.938955565012611e-06
+    },
+    {
+      "file": "text_shape_accent.glb",
+      "triangles": 116,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.6059869228168984e-06
+    },
+    {
+      "file": "text_shape_light.glb",
+      "triangles": 28,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.7592395788050917e-06
+    },
+    {
+      "file": "thicken_shape_accent.glb",
+      "triangles": 628,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.969955155605815e-06
+    },
+    {
+      "file": "thicken_shape_light.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0523370202646844e-05
+    },
+    {
+      "file": "thread_shape_accent.glb",
+      "triangles": 440,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.513364172927039e-06
+    },
+    {
+      "file": "thread_shape_light.glb",
+      "triangles": 124,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.4800185090528675e-05
+    },
+    {
+      "file": "timeline_1d_shape_accent.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.865333549959574e-07
+    },
+    {
+      "file": "timeline_1d_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130565039788784e-05
+    },
+    {
+      "file": "timeline_1d_shape_mid.glb",
+      "triangles": 324,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.659599606452829e-06
+    },
+    {
+      "file": "timeline_2d_shape_accent.glb",
+      "triangles": 108,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.07592338061793e-06
+    },
+    {
+      "file": "timeline_2d_shape_light.glb",
+      "triangles": 1284,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.4698344830272754e-06
+    },
+    {
+      "file": "timeline_play_shape_accent.glb",
+      "triangles": 80,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.602843671067312e-06
+    },
+    {
+      "file": "timeline_play_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.495029467938927e-05
+    },
+    {
+      "file": "timeline_stop_shape_accent.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 6.579016001039071e-06
+    },
+    {
+      "file": "timeline_stop_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.744767699707362e-05
+    },
+    {
+      "file": "torus_shape_accent.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.2446518825252885e-06
+    },
+    {
+      "file": "torus_shape_light.glb",
+      "triangles": 384,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.206967150939099e-05
+    },
+    {
+      "file": "trace_shape_accent.glb",
+      "triangles": 372,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.674931847587542e-06
+    },
+    {
+      "file": "trace_shape_light.glb",
+      "triangles": 196,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.853921879603719e-06
+    },
+    {
+      "file": "trim_shape_accent.glb",
+      "triangles": 56,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 8.379784372514382e-07
+    },
+    {
+      "file": "trim_shape_light.glb",
+      "triangles": 84,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.681531468001121e-06
+    },
+    {
+      "file": "unfold_shape_accent.glb",
+      "triangles": 408,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.919499568965713e-06
+    },
+    {
+      "file": "unfold_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.2065796978668138e-05
+    },
+    {
+      "file": "unstitch_shape_accent.glb",
+      "triangles": 224,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.071210706570813e-07
+    },
+    {
+      "file": "unstitch_shape_dark.glb",
+      "triangles": 128,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 7.23913264362178e-07
+    },
+    {
+      "file": "unstitch_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130562117415147e-05
+    },
+    {
+      "file": "unstitch_shape_mid.glb",
+      "triangles": 216,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.223628445175703e-06
+    },
+    {
+      "file": "untrim_shape_accent.glb",
+      "triangles": 140,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 4.6348479084682037e-07
+    },
+    {
+      "file": "untrim_shape_dark.glb",
+      "triangles": 64,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.498396089157108e-07
+    },
+    {
+      "file": "untrim_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.1130563293526019e-05
+    },
+    {
+      "file": "untrim_shape_mid.glb",
+      "triangles": 160,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 5.229252826463874e-06
+    },
+    {
+      "file": "update_shape_accent.glb",
+      "triangles": 1212,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.263637730285327e-06
+    },
+    {
+      "file": "update_shape_light.glb",
+      "triangles": 188,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0645728352829352e-05
+    },
+    {
+      "file": "web_shape_accent.glb",
+      "triangles": 376,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.0667454487520016e-05
+    },
+    {
+      "file": "web_shape_light.glb",
+      "triangles": 368,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.070596338745327e-05
+    },
+    {
+      "file": "zebra_shape_accent.glb",
+      "triangles": 288,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 1.408280875844843e-06
+    },
+    {
+      "file": "zebra_shape_light.glb",
+      "triangles": 360,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 3.295805873207457e-05
+    },
+    {
+      "file": "zebra_shape_mid.glb",
+      "triangles": 576,
+      "nonmanifold_edges": 0,
+      "zero_area_triangles": 0,
+      "signed_volume_m3": 2.3995736073341455e-06
+    }
+  ]
+}

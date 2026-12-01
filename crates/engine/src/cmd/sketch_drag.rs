@@ -68,6 +68,8 @@ enum Path {
     /// put; only the curve's fullness changes, the way an ellipse's outline changes its minor
     /// radius rather than sliding the ellipse.
     ConicRho { c: usize, from: f64, to: f64 },
+    /// Points turn as one by `angle` (radians, counter-clockwise) about `o` (see [`turn_entity`]).
+    Turn { pts: Vec<(usize, Vec2)>, o: Vec2, angle: f64 },
 }
 
 impl Path {
@@ -75,13 +77,15 @@ impl Path {
         match self {
             Path::Slide { d, .. } => d.len(),
             Path::Radius { from, to, .. } | Path::ArcRadius { from, to, .. } | Path::ConicRho { from, to, .. } => (to - from).abs(),
+            // The way the point farthest from the middle goes round.
+            Path::Turn { pts, o, angle } => pts.iter().map(|(_, at)| at.dist(*o)).fold(0.0, f64::max) * angle.abs(),
         }
     }
 
     /// The points the drag moves.
     fn points(&self) -> impl Iterator<Item = usize> + '_ {
         let pts = match self {
-            Path::Slide { pts, .. } | Path::ArcRadius { ends: pts, .. } => pts.as_slice(),
+            Path::Slide { pts, .. } | Path::ArcRadius { ends: pts, .. } | Path::Turn { pts, .. } => pts.as_slice(),
             Path::Radius { .. } | Path::ConicRho { .. } => &[],
         };
         pts.iter().map(|(q, _)| *q)
@@ -114,6 +118,13 @@ impl Path {
             Path::ConicRho { c, from, to } => {
                 if let Some(CurveKind::Conic { rho, .. }) = sk.curves.get_mut(*c).map(|x| &mut x.kind) {
                     *rho = from + (to - from) * t;
+                }
+            }
+            Path::Turn { pts, o, angle } => {
+                let (s, c) = (angle * t).sin_cos();
+                for &(q, at) in pts {
+                    let r = at - *o;
+                    set(q, *o + Vec2::new(r.x * c - r.y * s, r.x * s + r.y * c));
                 }
             }
         }
@@ -440,6 +451,101 @@ pub(super) fn drag_entity(
     };
     // The next frame goes on only from progress: a grab that can't move asks for no more.
     (Dragged { reached: good, moving, line_grab, retry: out_of_frame && good > 0.0 }, left)
+}
+
+/// How far a turn got ([`turn_entity`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Turned {
+    /// The part of the turn asked for that the geometry made (0..1).
+    pub part: f64,
+    /// A live frame's work ran out after progress: another frame can go on.
+    pub retry: bool,
+}
+
+/// Turn: the geometry dragging `e` moves (with the rest of a selection, `with`) turns as one by
+/// `angle` (radians, counter-clockwise) about `about`, the rest of the sketch following within
+/// its constraints, as a drag moves it ([`drag_entity`]): held solves, each seeded on the last
+/// solved state, in steps short next to the geometry, the way to a step that cannot be solved
+/// halved (the shortest turn tried first, so geometry that cannot turn at all costs one solve).
+/// A turn the constraints forbid (a horizontal line, a selection with a fixed point in it) is not
+/// made: the geometry stays where the last solved step left it, never placed past it, so the
+/// sketch stays solved. A point dragged alone, and a circle, an arc, an ellipse or a conic
+/// grabbed alone on its edge (whose drag changes a radius), do not turn. `live`: one frame of an
+/// interactive drag, its held solves sharing one frame's work budget.
+pub(super) fn turn_entity(sk: &mut Sketch, e: Ent, with: &[Ent], about: Vec2, angle: f64, live: bool) -> Turned {
+    let Some((path, hold)) = plan_turn(sk, e, with, about, angle) else { return Turned::default() };
+    let n = step_count(sk, &hold, path.length(), STEP_FRACTION);
+    let reach = FLUNG * (extent(sk) + path.length()).max(1.0);
+    let mut as_found = Geometry::default();
+    as_found.take(sk);
+    let mut last = Geometry::default();
+    last.take(sk);
+    let mut frame = live.then(frame_budget);
+    // Whether the sketch follows the turn at `t` (a step it does not is undone), and whether the
+    // frame's numerical solves have done their share.
+    let mut follows = |sk: &mut Sketch, last: &Geometry, t: f64| {
+        let mut own = Budget::full();
+        let budget = frame.as_mut().unwrap_or(&mut own);
+        path.apply(sk, t);
+        let ok = counted_solve(sk, &hold, Some(&last.pos), Analysis::StatusOnly, Some(&mut *budget)).ok()
+            && !last.shrank(sk)
+            && !last.sweep_wrapped(sk)
+            && !last.flung(sk, reach)
+            && !as_found.squashed(sk);
+        if !ok {
+            last.restore(sk);
+        }
+        (ok, budget.numeric_exhausted())
+    };
+    let (mut good, mut numeric) = (0.0, false);
+    for k in 1..=n {
+        let t = if k == n { 1.0 } else { k as f64 / n as f64 };
+        let (ok, spent) = follows(sk, &last, t);
+        numeric |= spent;
+        if ok {
+            good = t;
+            last.take(sk);
+            if numeric {
+                break;
+            }
+            continue;
+        }
+        // As far as the constraints let it: the shortest turn first, then halving the way.
+        let fine = 1.0 / (n * HALVINGS) as f64;
+        let (mut miss, mut first) = (t, true);
+        for _ in 0..HALVINGS {
+            if miss - good <= fine || numeric {
+                break;
+            }
+            let mid = if std::mem::take(&mut first) { good + fine } else { 0.5 * (good + miss) };
+            let (ok, spent) = follows(sk, &last, mid);
+            numeric |= spent;
+            if ok {
+                good = mid;
+                last.take(sk);
+            } else {
+                miss = mid;
+            }
+        }
+        break;
+    }
+    Turned { part: good, retry: numeric && good > 0.0 && good < 1.0 }
+}
+
+/// A turn's path (every free point of what `e` drags, with `with`, about `about` by `angle`) and
+/// what its solves hold, or `None` when nothing turns.
+fn plan_turn(sk: &Sketch, e: Ent, with: &[Ent], about: Vec2, angle: f64) -> Option<(Path, Hold)> {
+    if !(about.is_finite() && angle.is_finite() && angle != 0.0) {
+        return None;
+    }
+    let (path, hold) = match (e, with.is_empty()) {
+        (Ent::Point(_), true) => return None,
+        (Ent::Curve(_), true) => plan(sk, e, about, about)?,
+        (_, false) => plan_group(sk, e, with, Vec2::ZERO)?,
+    };
+    // Only what slides turns: a radius drag keeps its centre where it is.
+    let Path::Slide { pts, .. } = path else { return None };
+    (!pts.is_empty()).then_some((Path::Turn { pts, o: about, angle }, hold))
 }
 
 /// The held solves of one drag: how many, their shared work (including cursor correction),

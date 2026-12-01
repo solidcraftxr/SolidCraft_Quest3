@@ -1668,6 +1668,33 @@ fn embed_editor_keeps_the_ribbon_and_leaves_files_to_the_host() {
     assert!(h.app.session.doc.features.is_empty(), "Ctrl+Z undoes in the embed too");
 }
 
+/// A window nobody sees (a headset's) lays out the design view over all of it and none of the
+/// chrome, and a tool started as the headset starts one still previews and applies there, its OK
+/// pressed as the headset's tools window presses it (the view's corner).
+#[test]
+fn a_window_nobody_sees_has_only_the_design_view_and_the_dialogs_logic() {
+    let mut h = Harness::new();
+    h.app.chrome_hidden = true;
+    h.app.home.show(h.app.session.revision);
+    sketched(&mut h);
+    h.settle();
+    for chrome in ["appbar:home", "toolbar", "ribbon:workspace", "browser:card", "titlebar:report"] {
+        assert!(rect_of(chrome).is_none(), "{chrome} is laid out");
+    }
+    assert!(h.app.shell.browser.is_none() && h.app.shell.history.is_none() && h.app.shell.status_bar.is_none());
+    let view = h.app.viewport.rect.expect("the design view");
+    assert_eq!(Some(view), h.app.shell.content, "the design view takes the whole window");
+    let features = h.app.session.doc.features.len();
+    h.app.start("solid.extrude");
+    h.settle();
+    assert!(h.app.dialog.is_some() && crate::dialogs::detached(&h.app).is_some(), "Extrude's dialog, for the headset's window");
+    h.app.viewport.corner = Some(crate::ui_kit::Action::Ok);
+    h.frames(2);
+    h.settle();
+    assert!(h.app.dialog.is_none(), "the window's frame took the corner's OK");
+    assert_eq!(h.app.session.doc.features.len(), features + 1, "and applied the extrude");
+}
+
 /// A design with a finished sketch nothing uses yet, so Extrude opens ready for OK.
 fn sketched(h: &mut Harness) {
     h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();

@@ -129,6 +129,68 @@ fn pixel_preview_temporary_curves_match_committed_geometry_and_sampling() {
     }
 }
 
+/// How far `p` is from the nearest chord of `paths`.
+fn off_paths(paths: &[Vec<Vec3>], p: Vec3) -> f64 {
+    paths
+        .iter()
+        .flat_map(|path| path.windows(2))
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            let ab = b - a;
+            let t = if ab.dot(ab) > 0.0 { ((p - a).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0) } else { 0.0 };
+            (a + ab * t).dist(p)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// A headset's preview of the shape being drawn (`preview_paths_whole`, what `vr_point::preview`
+/// draws in the room) is whole however big it grows: a circle, an arc, a polygon's circle and a
+/// slot's caps many times wider than the ray's stand-in camera sees (a 30° cone down the ray, from
+/// 100 above the pointer) have every point within a fraction of a millimetre of a drawn chord.
+/// Sampled for that camera, as the window samples for its own, only what it sees was drawn.
+#[test]
+fn a_headsets_preview_is_whole_however_big_it_grows() {
+    let cases = [
+        ("sketch.circle.center", vec![[0., 0.]], [500., 0.]),
+        ("sketch.arc.three_point", vec![[-500., 0.], [500., 0.]], [0., 500.]),
+        ("sketch.polygon.inscribed", vec![[0., 0.]], [500., 0.]),
+        ("sketch.slot.center_to_center", vec![[-500., 0.], [500., 0.]], [0., 300.]),
+    ];
+    for (command, points, hover) in cases {
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.settle();
+        let at = Vec2::new(hover[0], hover[1]);
+        let mut t = tool(command, &points);
+        t.hover = Some((at, None));
+        let exact = preview_curve(&t, at, None, None, None).unwrap_or_else(|| panic!("{command}"));
+        let (origin, direction) = ([hover[0], hover[1], 100.0], [0.0, 0.0, -1.0]);
+        h.app.tool = Some(t.clone());
+        let mut picker = crate::vr_point::RayPicker::default();
+        crate::vr_point::hover(&mut h.app, &mut picker, origin, direction);
+        h.app.tool.as_mut().unwrap().hover = Some((at, None));
+        let drawn: Vec<Vec<Vec3>> = crate::vr_point::preview(&h.app, &picker)
+            .into_iter()
+            .map(|path| path.into_iter().map(|p| Vec3::new(p[0], p[1], p[2])).collect())
+            .collect();
+        let (proj, _) = crate::vr_point::view(&h.app, origin, direction, 1.0).unwrap();
+        let mut cut: Vec<Vec<Vec3>> = Vec::new();
+        super::preview_paths(&h.app, &t, &Plane::XY, &(at, None), &proj, 1.0, &mut |points, _| cut.push(points.to_vec()));
+        let mut missed = 0;
+        for index in 0..exact.curves.len() {
+            for piece in exact.exact_pieces(index) {
+                for i in 0..=200 {
+                    let p = Plane::XY.to_world(piece.point_at(f64::from(i) / 200.0));
+                    let off = off_paths(&drawn, p);
+                    assert!(off < 0.5, "{command}, curve {index}: {p:?} is {off} off the headset's preview");
+                    missed += usize::from(off_paths(&cut, p) > 0.5);
+                }
+            }
+        }
+        assert!(missed > 0, "{command}: sampled for the ray's camera it is cut to what that camera sees");
+    }
+}
+
 #[test]
 fn pixel_preview_fully_offscreen_circle_is_clipped_without_false_connections() {
     let curve = preview_curve(&tool("sketch.circle.center", &[[0., 0.]]), Vec2::X, None, None, None).unwrap();

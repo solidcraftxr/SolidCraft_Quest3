@@ -1,0 +1,4133 @@
+{
+  "result": "passed",
+  "masters": 375,
+  "aliases": 39,
+  "parts": 891,
+  "icons": [
+    {
+      "id": "accessibility",
+      "dimensions_mm": [
+        40.814,
+        45.0,
+        30.349
+      ],
+      "triangles": 448,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "activate",
+      "dimensions_mm": [
+        45.0,
+        44.924,
+        28.127
+      ],
+      "triangles": 500,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "agent_chat",
+      "dimensions_mm": [
+        45.0,
+        39.665,
+        24.75
+      ],
+      "triangles": 552,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "airfoil",
+      "dimensions_mm": [
+        45.0,
+        36.048,
+        18.296
+      ],
+      "triangles": 1228,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "align",
+      "dimensions_mm": [
+        45.0,
+        43.969,
+        27.595
+      ],
+      "triangles": 668,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "appearance",
+      "dimensions_mm": [
+        44.596,
+        44.899,
+        45.0
+      ],
+      "triangles": 1344,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "arc3",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.493
+      ],
+      "triangles": 688,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "arc_center",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        27.713
+      ],
+      "triangles": 778,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "arc_slot",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.232
+      ],
+      "triangles": 844,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "arc_slot_center",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.15
+      ],
+      "triangles": 908,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "arc_tangent",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        29.855
+      ],
+      "triangles": 584,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "as_built",
+      "dimensions_mm": [
+        43.929,
+        45.0,
+        34.72
+      ],
+      "triangles": 404,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "auto_constrain",
+      "dimensions_mm": [
+        45.0,
+        43.207,
+        15.659
+      ],
+      "triangles": 516,
+      "parts": 1,
+      "fill_exception": false
+    },
+    {
+      "id": "axis",
+      "dimensions_mm": [
+        41.777,
+        45.0,
+        16.975
+      ],
+      "triangles": 552,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "axis_edge",
+      "dimensions_mm": [
+        45.0,
+        38.952,
+        44.452
+      ],
+      "triangles": 216,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "axis_normal_to_face",
+      "dimensions_mm": [
+        38.864,
+        45.0,
+        25.568
+      ],
+      "triangles": 200,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "axis_through_cylinder",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        32.003
+      ],
+      "triangles": 372,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "axis_two_planes",
+      "dimensions_mm": [
+        36.818,
+        45.0,
+        36.818
+      ],
+      "triangles": 372,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "axis_two_points",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        9.073
+      ],
+      "triangles": 268,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "bendtable",
+      "dimensions_mm": [
+        45.0,
+        42.31,
+        25.946
+      ],
+      "triangles": 892,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "blend",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        27.67
+      ],
+      "triangles": 632,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "blend_surface",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.789
+      ],
+      "triangles": 1320,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "body",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        34.342
+      ],
+      "triangles": 188,
+      "parts": 1,
+      "fill_exception": false
+    },
+    {
+      "id": "boss",
+      "dimensions_mm": [
+        45.0,
+        27.0,
+        36.0
+      ],
+      "triangles": 408,
+      "parts": 2,
+      "fill_exception": true
+    },
+    {
+      "id": "boundary",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.968
+      ],
+      "triangles": 1320,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "boundary_fill",
+      "dimensions_mm": [
+        44.226,
+        45.0,
+        44.226
+      ],
+      "triangles": 744,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "bounding_solid",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        45.0
+      ],
+      "triangles": 396,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "box",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        44.452
+      ],
+      "triangles": 1328,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "break",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        28.57
+      ],
+      "triangles": 540,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "c_coincident",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        21.475
+      ],
+      "triangles": 444,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_collinear",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        12.417
+      ],
+      "triangles": 56,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_concentric",
+      "dimensions_mm": [
+        45.0,
+        44.915,
+        12.751
+      ],
+      "triangles": 440,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_equal",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        21.165
+      ],
+      "triangles": 244,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "c_fix",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        32.657
+      ],
+      "triangles": 432,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "c_horizontal",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        19.164
+      ],
+      "triangles": 216,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_hv",
+      "dimensions_mm": [
+        45.0,
+        42.167,
+        15.049
+      ],
+      "triangles": 56,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_midpoint",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        24.785
+      ],
+      "triangles": 336,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "c_parallel",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        15.53
+      ],
+      "triangles": 56,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_perpendicular",
+      "dimensions_mm": [
+        45.0,
+        41.865,
+        32.52
+      ],
+      "triangles": 104,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_pierce",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        27.649
+      ],
+      "triangles": 1250,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_polygon",
+      "dimensions_mm": [
+        45.0,
+        38.977,
+        27.719
+      ],
+      "triangles": 242,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_smooth",
+      "dimensions_mm": [
+        45.0,
+        36.186,
+        26.53
+      ],
+      "triangles": 278,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_symmetry",
+      "dimensions_mm": [
+        45.0,
+        43.333,
+        17.604
+      ],
+      "triangles": 352,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_tangent",
+      "dimensions_mm": [
+        45.0,
+        34.379,
+        28.906
+      ],
+      "triangles": 296,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "c_vertical",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        19.164
+      ],
+      "triangles": 216,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "cam",
+      "dimensions_mm": [
+        39.824,
+        45.0,
+        13.359
+      ],
+      "triangles": 1116,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "camera",
+      "dimensions_mm": [
+        45.0,
+        41.447,
+        38.783
+      ],
+      "triangles": 656,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "canvas",
+      "dimensions_mm": [
+        45.0,
+        38.602,
+        21.001
+      ],
+      "triangles": 804,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "capture",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.714
+      ],
+      "triangles": 844,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "center_of_mass",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        43.125
+      ],
+      "triangles": 904,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "centerline",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        14.962
+      ],
+      "triangles": 456,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "chain",
+      "dimensions_mm": [
+        43.006,
+        45.0,
+        24.79
+      ],
+      "triangles": 1024,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "chamfer",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        30.823
+      ],
+      "triangles": 244,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "checkpoint",
+      "dimensions_mm": [
+        40.057,
+        45.0,
+        25.133
+      ],
+      "triangles": 448,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "circle",
+      "dimensions_mm": [
+        45.0,
+        44.42,
+        21.159
+      ],
+      "triangles": 428,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "circle2",
+      "dimensions_mm": [
+        44.917,
+        45.0,
+        21.832
+      ],
+      "triangles": 428,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "circle3",
+      "dimensions_mm": [
+        42.682,
+        45.0,
+        19.868
+      ],
+      "triangles": 548,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "circle_tt",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.417
+      ],
+      "triangles": 572,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "circle_ttt",
+      "dimensions_mm": [
+        45.0,
+        40.516,
+        16.595
+      ],
+      "triangles": 620,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "coil",
+      "dimensions_mm": [
+        42.721,
+        45.0,
+        42.64
+      ],
+      "triangles": 1176,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "collision_auto",
+      "dimensions_mm": [
+        34.797,
+        45.0,
+        27.416
+      ],
+      "triangles": 408,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "colored_components",
+      "dimensions_mm": [
+        39.304,
+        45.0,
+        32.468
+      ],
+      "triangles": 564,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "combine",
+      "dimensions_mm": [
+        43.929,
+        45.0,
+        28.929
+      ],
+      "triangles": 564,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "compare",
+      "dimensions_mm": [
+        44.101,
+        45.0,
+        19.434
+      ],
+      "triangles": 1398,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "component",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        20.25
+      ],
+      "triangles": 564,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "compute",
+      "dimensions_mm": [
+        43.102,
+        45.0,
+        22.851
+      ],
+      "triangles": 432,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "cone",
+      "dimensions_mm": [
+        40.5,
+        45.0,
+        40.5
+      ],
+      "triangles": 126,
+      "parts": 1,
+      "fill_exception": false
+    },
+    {
+      "id": "configuration_table",
+      "dimensions_mm": [
+        45.0,
+        42.31,
+        25.946
+      ],
+      "triangles": 1030,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "conic",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.874
+      ],
+      "triangles": 688,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "constrain",
+      "dimensions_mm": [
+        43.727,
+        45.0,
+        23.598
+      ],
+      "triangles": 596,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "constrainer",
+      "dimensions_mm": [
+        45.0,
+        34.37,
+        26.686
+      ],
+      "triangles": 404,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "constraint_angle",
+      "dimensions_mm": [
+        45.0,
+        34.377,
+        40.855
+      ],
+      "triangles": 672,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "constraint_concentric",
+      "dimensions_mm": [
+        40.263,
+        45.0,
+        40.263
+      ],
+      "triangles": 248,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "constraint_distance",
+      "dimensions_mm": [
+        45.0,
+        42.539,
+        31.51
+      ],
+      "triangles": 794,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "constraint_flush",
+      "dimensions_mm": [
+        45.0,
+        37.688,
+        32.625
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "constraint_insert",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        35.354
+      ],
+      "triangles": 656,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "constraint_mate",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        36.797
+      ],
+      "triangles": 752,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "constraint_point_on_axis",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        30.156
+      ],
+      "triangles": 486,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "constraint_tangent",
+      "dimensions_mm": [
+        44.357,
+        45.0,
+        36.771
+      ],
+      "triangles": 372,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "construction",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        14.671
+      ],
+      "triangles": 324,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line",
+      "dimensions_mm": [
+        45.0,
+        38.385,
+        14.218
+      ],
+      "triangles": 306,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line_angle",
+      "dimensions_mm": [
+        45.0,
+        36.794,
+        24.295
+      ],
+      "triangles": 244,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line_bisector",
+      "dimensions_mm": [
+        45.0,
+        41.672,
+        26.608
+      ],
+      "triangles": 208,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line_horizontal",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        19.241
+      ],
+      "triangles": 336,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line_parallel",
+      "dimensions_mm": [
+        44.634,
+        45.0,
+        25.382
+      ],
+      "triangles": 56,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line_perpendicular",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        26.016
+      ],
+      "triangles": 116,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line_tangent_at",
+      "dimensions_mm": [
+        45.0,
+        37.055,
+        24.141
+      ],
+      "triangles": 562,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line_tangent_external",
+      "dimensions_mm": [
+        45.0,
+        44.802,
+        23.237
+      ],
+      "triangles": 570,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line_tangent_two",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.788
+      ],
+      "triangles": 984,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "construction_line_vertical",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        19.241
+      ],
+      "triangles": 336,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "contact_all",
+      "dimensions_mm": [
+        45.0,
+        41.86,
+        19.884
+      ],
+      "triangles": 664,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "contact_new",
+      "dimensions_mm": [
+        45.0,
+        44.471,
+        31.235
+      ],
+      "triangles": 708,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "contact_off",
+      "dimensions_mm": [
+        43.929,
+        45.0,
+        34.821
+      ],
+      "triangles": 404,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "contact_sets",
+      "dimensions_mm": [
+        43.929,
+        45.0,
+        28.929
+      ],
+      "triangles": 564,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "convert_sheet",
+      "dimensions_mm": [
+        45.0,
+        34.558,
+        23.478
+      ],
+      "triangles": 596,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "copy",
+      "dimensions_mm": [
+        41.86,
+        45.0,
+        31.395
+      ],
+      "triangles": 752,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "curvature_comb",
+      "dimensions_mm": [
+        45.0,
+        35.379,
+        22.752
+      ],
+      "triangles": 248,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "curvature_map",
+      "dimensions_mm": [
+        45.0,
+        23.614,
+        45.0
+      ],
+      "triangles": 750,
+      "parts": 2,
+      "fill_exception": true
+    },
+    {
+      "id": "cut",
+      "dimensions_mm": [
+        42.681,
+        45.0,
+        17.072
+      ],
+      "triangles": 1092,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "cylinder",
+      "dimensions_mm": [
+        40.263,
+        45.0,
+        40.263
+      ],
+      "triangles": 252,
+      "parts": 1,
+      "fill_exception": false
+    },
+    {
+      "id": "decal",
+      "dimensions_mm": [
+        45.0,
+        40.5,
+        10.575
+      ],
+      "triangles": 540,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "delete",
+      "dimensions_mm": [
+        41.625,
+        45.0,
+        32.625
+      ],
+      "triangles": 564,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "delete_face",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        35.954
+      ],
+      "triangles": 712,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "dimension",
+      "dimensions_mm": [
+        45.0,
+        37.306,
+        25.881
+      ],
+      "triangles": 284,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "dome",
+      "dimensions_mm": [
+        45.0,
+        22.5,
+        45.0
+      ],
+      "triangles": 766,
+      "parts": 1,
+      "fill_exception": true
+    },
+    {
+      "id": "dots",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        13.945
+      ],
+      "triangles": 548,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "draft",
+      "dimensions_mm": [
+        42.81,
+        45.0,
+        34.016
+      ],
+      "triangles": 156,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "draft_analysis",
+      "dimensions_mm": [
+        44.257,
+        45.0,
+        44.22
+      ],
+      "triangles": 1400,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_align_annotations",
+      "dimensions_mm": [
+        38.185,
+        45.0,
+        26.07
+      ],
+      "triangles": 616,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_align_views",
+      "dimensions_mm": [
+        45.0,
+        36.454,
+        26.07
+      ],
+      "triangles": 428,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_auto_balloon",
+      "dimensions_mm": [
+        45.0,
+        41.585,
+        18.459
+      ],
+      "triangles": 1400,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_balloon",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        27.113
+      ],
+      "triangles": 464,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_base_view",
+      "dimensions_mm": [
+        45.0,
+        39.6,
+        23.625
+      ],
+      "triangles": 396,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_centre_mark",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        26.07
+      ],
+      "triangles": 324,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_chamfer_note",
+      "dimensions_mm": [
+        45.0,
+        40.814,
+        31.526
+      ],
+      "triangles": 240,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_check",
+      "dimensions_mm": [
+        41.943,
+        45.0,
+        27.113
+      ],
+      "triangles": 292,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_datum",
+      "dimensions_mm": [
+        45.0,
+        41.647,
+        24.014
+      ],
+      "triangles": 336,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_detail_view",
+      "dimensions_mm": [
+        45.0,
+        40.673,
+        26.07
+      ],
+      "triangles": 516,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_dimension",
+      "dimensions_mm": [
+        45.0,
+        41.969,
+        28.096
+      ],
+      "triangles": 472,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_dimension_chain",
+      "dimensions_mm": [
+        45.0,
+        40.909,
+        11.705
+      ],
+      "triangles": 636,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_dimension_suggest",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        29.42
+      ],
+      "triangles": 464,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_dimension_tidy",
+      "dimensions_mm": [
+        45.0,
+        34.576,
+        28.22
+      ],
+      "triangles": 360,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_edit_table",
+      "dimensions_mm": [
+        45.0,
+        39.375,
+        23.625
+      ],
+      "triangles": 1068,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_gdt",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        31.633
+      ],
+      "triangles": 698,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_hatch",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        31.633
+      ],
+      "triangles": 492,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_hole_callout",
+      "dimensions_mm": [
+        43.853,
+        45.0,
+        25.405
+      ],
+      "triangles": 588,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_image",
+      "dimensions_mm": [
+        45.0,
+        37.8,
+        23.625
+      ],
+      "triangles": 448,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_issue_revision",
+      "dimensions_mm": [
+        45.0,
+        40.305,
+        27.595
+      ],
+      "triangles": 330,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_leader",
+      "dimensions_mm": [
+        45.0,
+        34.312,
+        27.113
+      ],
+      "triangles": 384,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_model_dimensions",
+      "dimensions_mm": [
+        44.614,
+        45.0,
+        30.373
+      ],
+      "triangles": 508,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_note",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        30.81
+      ],
+      "triangles": 288,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_parts_list",
+      "dimensions_mm": [
+        45.0,
+        41.25,
+        21.152
+      ],
+      "triangles": 664,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_parts_renumber",
+      "dimensions_mm": [
+        45.0,
+        40.823,
+        27.95
+      ],
+      "triangles": 356,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_print",
+      "dimensions_mm": [
+        45.0,
+        44.135,
+        26.07
+      ],
+      "triangles": 820,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_projected_view",
+      "dimensions_mm": [
+        44.599,
+        45.0,
+        28.51
+      ],
+      "triangles": 728,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_replace_model",
+      "dimensions_mm": [
+        45.0,
+        42.857,
+        24.107
+      ],
+      "triangles": 684,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_resources",
+      "dimensions_mm": [
+        43.163,
+        45.0,
+        24.107
+      ],
+      "triangles": 512,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_revision",
+      "dimensions_mm": [
+        41.048,
+        45.0,
+        23.625
+      ],
+      "triangles": 328,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_revision_table",
+      "dimensions_mm": [
+        45.0,
+        41.25,
+        24.609
+      ],
+      "triangles": 584,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_revision_tag",
+      "dimensions_mm": [
+        45.0,
+        43.046,
+        30.023
+      ],
+      "triangles": 256,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_section_view",
+      "dimensions_mm": [
+        45.0,
+        34.548,
+        27.385
+      ],
+      "triangles": 388,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_sheet_sketch",
+      "dimensions_mm": [
+        45.0,
+        41.25,
+        28.194
+      ],
+      "triangles": 1400,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_space_annotations",
+      "dimensions_mm": [
+        44.62,
+        45.0,
+        29.47
+      ],
+      "triangles": 1044,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_surface_texture",
+      "dimensions_mm": [
+        45.0,
+        36.44,
+        27.147
+      ],
+      "triangles": 168,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_update",
+      "dimensions_mm": [
+        35.424,
+        45.0,
+        26.679
+      ],
+      "triangles": 506,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_view_auxiliary",
+      "dimensions_mm": [
+        45.0,
+        37.654,
+        24.815
+      ],
+      "triangles": 250,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_view_break",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        30.574
+      ],
+      "triangles": 620,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_view_copy_to_sheet",
+      "dimensions_mm": [
+        45.0,
+        36.0,
+        23.625
+      ],
+      "triangles": 600,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_view_draft",
+      "dimensions_mm": [
+        45.0,
+        41.25,
+        24.609
+      ],
+      "triangles": 312,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_view_flat_pattern",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.5
+      ],
+      "triangles": 708,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_view_move_to_sheet",
+      "dimensions_mm": [
+        45.0,
+        36.0,
+        27.113
+      ],
+      "triangles": 468,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_view_pictorial",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        33.488
+      ],
+      "triangles": 564,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "drawing_weld",
+      "dimensions_mm": [
+        45.0,
+        43.616,
+        13.416
+      ],
+      "triangles": 124,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "drive",
+      "dimensions_mm": [
+        44.789,
+        45.0,
+        18.725
+      ],
+      "triangles": 1204,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "dxf",
+      "dimensions_mm": [
+        34.041,
+        45.0,
+        24.427
+      ],
+      "triangles": 452,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "edge_continuity",
+      "dimensions_mm": [
+        45.0,
+        37.125,
+        23.063
+      ],
+      "triangles": 468,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "edit",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        18.928
+      ],
+      "triangles": 1320,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "ellipse",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        21.072
+      ],
+      "triangles": 784,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "emboss",
+      "dimensions_mm": [
+        45.0,
+        40.5,
+        14.85
+      ],
+      "triangles": 520,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "end_cap",
+      "dimensions_mm": [
+        45.0,
+        23.42,
+        25.568
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": true
+    },
+    {
+      "id": "end_cap_inward",
+      "dimensions_mm": [
+        45.0,
+        43.748,
+        26.323
+      ],
+      "triangles": 1396,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "end_cap_outward",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.246
+      ],
+      "triangles": 784,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "environment_map",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        45.0
+      ],
+      "triangles": 520,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "equation_curve",
+      "dimensions_mm": [
+        45.0,
+        41.538,
+        24.014
+      ],
+      "triangles": 520,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "explode",
+      "dimensions_mm": [
+        43.846,
+        45.0,
+        34.615
+      ],
+      "triangles": 564,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "export",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        28.008
+      ],
+      "triangles": 596,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "extend",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        28.57
+      ],
+      "triangles": 372,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "extrude",
+      "dimensions_mm": [
+        35.327,
+        45.0,
+        25.234
+      ],
+      "triangles": 788,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "fastener",
+      "dimensions_mm": [
+        36.611,
+        45.0,
+        36.611
+      ],
+      "triangles": 1084,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "feature_group",
+      "dimensions_mm": [
+        45.0,
+        41.932,
+        29.148
+      ],
+      "triangles": 956,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "fillet",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        31.5
+      ],
+      "triangles": 696,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "filter",
+      "dimensions_mm": [
+        44.024,
+        45.0,
+        44.024
+      ],
+      "triangles": 620,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "finish",
+      "dimensions_mm": [
+        45.0,
+        37.016,
+        17.122
+      ],
+      "triangles": 44,
+      "parts": 1,
+      "fill_exception": false
+    },
+    {
+      "id": "finish_edit",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        23.423
+      ],
+      "triangles": 260,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "fit_section",
+      "dimensions_mm": [
+        45.0,
+        37.198,
+        23.46
+      ],
+      "triangles": 208,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "flange",
+      "dimensions_mm": [
+        42.632,
+        42.632,
+        45.0
+      ],
+      "triangles": 352,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "flat",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        42.476
+      ],
+      "triangles": 564,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "fold",
+      "dimensions_mm": [
+        45.0,
+        39.115,
+        41.611
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "folder",
+      "dimensions_mm": [
+        45.0,
+        40.385,
+        24.808
+      ],
+      "triangles": 572,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "frame_member",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        23.906
+      ],
+      "triangles": 564,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "frame_plate",
+      "dimensions_mm": [
+        45.0,
+        36.711,
+        17.526
+      ],
+      "triangles": 736,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "frame_trim",
+      "dimensions_mm": [
+        45.0,
+        42.222,
+        26.667
+      ],
+      "triangles": 564,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "gear",
+      "dimensions_mm": [
+        44.756,
+        45.0,
+        14.118
+      ],
+      "triangles": 1440,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "graph",
+      "dimensions_mm": [
+        40.135,
+        45.0,
+        18.243
+      ],
+      "triangles": 614,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "gusset",
+      "dimensions_mm": [
+        45.0,
+        39.937,
+        33.75
+      ],
+      "triangles": 448,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "gusset_side_center",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.582
+      ],
+      "triangles": 404,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "gusset_side_negative",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.582
+      ],
+      "triangles": 404,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "gusset_side_positive",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.582
+      ],
+      "triangles": 404,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "hem",
+      "dimensions_mm": [
+        45.0,
+        42.5,
+        27.5
+      ],
+      "triangles": 882,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "hole",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.875
+      ],
+      "triangles": 1344,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "import",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        28.008
+      ],
+      "triangles": 596,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "include",
+      "dimensions_mm": [
+        44.416,
+        45.0,
+        29.221
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "infinite",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.012
+      ],
+      "triangles": 1212,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "insert_mesh",
+      "dimensions_mm": [
+        45.0,
+        43.348,
+        35.171
+      ],
+      "triangles": 276,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "inspect",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        13.659
+      ],
+      "triangles": 412,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "interference",
+      "dimensions_mm": [
+        43.929,
+        45.0,
+        28.929
+      ],
+      "triangles": 564,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "intersect",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        18.948
+      ],
+      "triangles": 1436,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "intersection_curve",
+      "dimensions_mm": [
+        45.0,
+        38.704,
+        23.743
+      ],
+      "triangles": 1400,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "iso_analysis",
+      "dimensions_mm": [
+        45.0,
+        44.924,
+        44.913
+      ],
+      "triangles": 1398,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "iso_curve",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.8
+      ],
+      "triangles": 774,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "joint",
+      "dimensions_mm": [
+        43.929,
+        45.0,
+        34.72
+      ],
+      "triangles": 404,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "joint_origin",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        45.0
+      ],
+      "triangles": 884,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "library",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        20.357
+      ],
+      "triangles": 776,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "line",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.675
+      ],
+      "triangles": 288,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "line_mid",
+      "dimensions_mm": [
+        45.0,
+        41.143,
+        16.089
+      ],
+      "triangles": 288,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "lip",
+      "dimensions_mm": [
+        42.772,
+        42.772,
+        45.0
+      ],
+      "triangles": 1200,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "list",
+      "dimensions_mm": [
+        45.0,
+        39.13,
+        18.709
+      ],
+      "triangles": 444,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "loft",
+      "dimensions_mm": [
+        44.031,
+        45.0,
+        44.031
+      ],
+      "triangles": 536,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "material",
+      "dimensions_mm": [
+        44.75,
+        45.0,
+        44.75
+      ],
+      "triangles": 428,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "measure",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        26.777
+      ],
+      "triangles": 868,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "mesh_body",
+      "dimensions_mm": [
+        45.0,
+        43.348,
+        35.171
+      ],
+      "triangles": 276,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "mesh_reduce",
+      "dimensions_mm": [
+        45.0,
+        42.306,
+        43.031
+      ],
+      "triangles": 600,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "min_radius",
+      "dimensions_mm": [
+        42.632,
+        42.632,
+        45.0
+      ],
+      "triangles": 702,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "mirror",
+      "dimensions_mm": [
+        42.22,
+        45.0,
+        17.143
+      ],
+      "triangles": 188,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "motion_link",
+      "dimensions_mm": [
+        45.0,
+        44.976,
+        21.543
+      ],
+      "triangles": 1082,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "move",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        18.118
+      ],
+      "triangles": 408,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "new",
+      "dimensions_mm": [
+        40.0,
+        45.0,
+        27.5
+      ],
+      "triangles": 624,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "normal",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        12.749
+      ],
+      "triangles": 28,
+      "parts": 1,
+      "fill_exception": false
+    },
+    {
+      "id": "offset",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        24.904
+      ],
+      "triangles": 184,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "offset_face",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.246
+      ],
+      "triangles": 784,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "offset_surface",
+      "dimensions_mm": [
+        45.0,
+        42.538,
+        19.248
+      ],
+      "triangles": 260,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "offset_symmetric",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        24.899
+      ],
+      "triangles": 292,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "offset_two_sides",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        24.901
+      ],
+      "triangles": 260,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "open",
+      "dimensions_mm": [
+        45.0,
+        40.385,
+        24.808
+      ],
+      "triangles": 572,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "origin",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        45.0
+      ],
+      "triangles": 884,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "params",
+      "dimensions_mm": [
+        45.0,
+        44.944,
+        16.072
+      ],
+      "triangles": 1398,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "paste",
+      "dimensions_mm": [
+        39.6,
+        45.0,
+        27.113
+      ],
+      "triangles": 476,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "patch",
+      "dimensions_mm": [
+        45.0,
+        38.46,
+        23.929
+      ],
+      "triangles": 1398,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "path_flange",
+      "dimensions_mm": [
+        45.0,
+        34.372,
+        17.74
+      ],
+      "triangles": 384,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "pattern",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.03
+      ],
+      "triangles": 1398,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "pattern_center",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        19.562
+      ],
+      "triangles": 752,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "pattern_circ",
+      "dimensions_mm": [
+        45.0,
+        40.295,
+        15.366
+      ],
+      "triangles": 1128,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "pattern_flip",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        19.562
+      ],
+      "triangles": 972,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "pattern_path",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        15.366
+      ],
+      "triangles": 752,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "pattern_rect",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.03
+      ],
+      "triangles": 1398,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "perforate",
+      "dimensions_mm": [
+        45.0,
+        37.229,
+        18.457
+      ],
+      "triangles": 1412,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "pipe",
+      "dimensions_mm": [
+        45.0,
+        43.537,
+        15.075
+      ],
+      "triangles": 420,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "placeholder",
+      "dimensions_mm": [
+        45.0,
+        44.999,
+        15.072
+      ],
+      "triangles": 384,
+      "parts": 1,
+      "fill_exception": false
+    },
+    {
+      "id": "plane",
+      "dimensions_mm": [
+        45.0,
+        42.632,
+        20.132
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_along_path",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.183
+      ],
+      "triangles": 644,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_angle",
+      "dimensions_mm": [
+        45.0,
+        36.255,
+        33.75
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_auto",
+      "dimensions_mm": [
+        45.0,
+        34.342,
+        5.921
+      ],
+      "triangles": 188,
+      "parts": 1,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_axis_point",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.031
+      ],
+      "triangles": 538,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_midplane",
+      "dimensions_mm": [
+        39.767,
+        45.0,
+        30.349
+      ],
+      "triangles": 564,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_perpendicular",
+      "dimensions_mm": [
+        45.0,
+        37.895,
+        31.974
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_square_to_line",
+      "dimensions_mm": [
+        38.864,
+        45.0,
+        29.659
+      ],
+      "triangles": 216,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_tangent",
+      "dimensions_mm": [
+        41.029,
+        45.0,
+        39.706
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_three_points",
+      "dimensions_mm": [
+        45.0,
+        34.196,
+        11.918
+      ],
+      "triangles": 548,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "plane_two_edges",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.918
+      ],
+      "triangles": 432,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "plastic_assign",
+      "dimensions_mm": [
+        45.0,
+        39.937,
+        33.75
+      ],
+      "triangles": 676,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "plastic_rule",
+      "dimensions_mm": [
+        45.0,
+        39.937,
+        37.125
+      ],
+      "triangles": 740,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "play",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        24.609
+      ],
+      "triangles": 204,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "point",
+      "dimensions_mm": [
+        45.0,
+        36.796,
+        25.685
+      ],
+      "triangles": 176,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "point_along_path",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        27.336
+      ],
+      "triangles": 576,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "point_center",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        34.125
+      ],
+      "triangles": 504,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "point_edge_plane",
+      "dimensions_mm": [
+        45.0,
+        42.632,
+        37.658
+      ],
+      "triangles": 480,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "point_three_planes",
+      "dimensions_mm": [
+        45.0,
+        42.632,
+        37.658
+      ],
+      "triangles": 480,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "point_two_edges",
+      "dimensions_mm": [
+        45.0,
+        36.796,
+        25.685
+      ],
+      "triangles": 176,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "point_vertex",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        35.722
+      ],
+      "triangles": 308,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "polygon",
+      "dimensions_mm": [
+        45.0,
+        44.919,
+        15.889
+      ],
+      "triangles": 672,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "polygon_circumscribed",
+      "dimensions_mm": [
+        42.671,
+        45.0,
+        19.836
+      ],
+      "triangles": 424,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "polygon_edge",
+      "dimensions_mm": [
+        45.0,
+        42.572,
+        19.79
+      ],
+      "triangles": 404,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "presspull",
+      "dimensions_mm": [
+        45.0,
+        42.188,
+        33.75
+      ],
+      "triangles": 500,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "print_face",
+      "dimensions_mm": [
+        45.0,
+        42.632,
+        38.487
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "project",
+      "dimensions_mm": [
+        45.0,
+        42.685,
+        23.36
+      ],
+      "triangles": 568,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "project_surface",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.8
+      ],
+      "triangles": 1320,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "rack_pinion",
+      "dimensions_mm": [
+        45.0,
+        41.585,
+        16.877
+      ],
+      "triangles": 1398,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "reach",
+      "dimensions_mm": [
+        42.941,
+        45.0,
+        24.598
+      ],
+      "triangles": 1012,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "rect",
+      "dimensions_mm": [
+        45.0,
+        34.37,
+        18.514
+      ],
+      "triangles": 348,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "rect3",
+      "dimensions_mm": [
+        45.0,
+        40.026,
+        17.289
+      ],
+      "triangles": 468,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "rect_center",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        23.758
+      ],
+      "triangles": 536,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "rect_edge_center",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.513
+      ],
+      "triangles": 536,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "rect_rounded",
+      "dimensions_mm": [
+        45.0,
+        34.37,
+        18.514
+      ],
+      "triangles": 464,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "refold",
+      "dimensions_mm": [
+        45.0,
+        36.318,
+        36.775
+      ],
+      "triangles": 748,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "rename",
+      "dimensions_mm": [
+        45.0,
+        42.474,
+        27.666
+      ],
+      "triangles": 388,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_all_shots",
+      "dimensions_mm": [
+        45.0,
+        42.608,
+        20.724
+      ],
+      "triangles": 1258,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_appearance",
+      "dimensions_mm": [
+        43.916,
+        45.0,
+        36.867
+      ],
+      "triangles": 412,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_aspect_frame",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        26.606
+      ],
+      "triangles": 480,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_backdrop",
+      "dimensions_mm": [
+        45.0,
+        43.313,
+        39.937
+      ],
+      "triangles": 520,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_cancel",
+      "dimensions_mm": [
+        45.0,
+        40.398,
+        28.125
+      ],
+      "triangles": 652,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_check",
+      "dimensions_mm": [
+        45.0,
+        40.398,
+        29.148
+      ],
+      "triangles": 644,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_compare",
+      "dimensions_mm": [
+        45.0,
+        40.334,
+        24.014
+      ],
+      "triangles": 844,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_copy_look",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        20.563
+      ],
+      "triangles": 1148,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_environment",
+      "dimensions_mm": [
+        45.0,
+        42.673,
+        29.429
+      ],
+      "triangles": 800,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_execute",
+      "dimensions_mm": [
+        45.0,
+        40.398,
+        28.125
+      ],
+      "triangles": 560,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_export_image",
+      "dimensions_mm": [
+        45.0,
+        38.612,
+        25.895
+      ],
+      "triangles": 750,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_exposure",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        21.774
+      ],
+      "triangles": 792,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_fit_product",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        24.643
+      ],
+      "triangles": 940,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_frame_guides",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.275
+      ],
+      "triangles": 872,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_from_material",
+      "dimensions_mm": [
+        43.916,
+        45.0,
+        40.12
+      ],
+      "triangles": 744,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_ground",
+      "dimensions_mm": [
+        45.0,
+        36.562,
+        33.75
+      ],
+      "triangles": 520,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_image",
+      "dimensions_mm": [
+        45.0,
+        35.402,
+        21.001
+      ],
+      "triangles": 668,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_lens",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        20.25
+      ],
+      "triangles": 768,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_library",
+      "dimensions_mm": [
+        45.0,
+        34.535,
+        20.93
+      ],
+      "triangles": 548,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_light_area",
+      "dimensions_mm": [
+        41.538,
+        45.0,
+        12.692
+      ],
+      "triangles": 404,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_light_by_highlight",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        33.875
+      ],
+      "triangles": 1044,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_light_point",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        32.885
+      ],
+      "triangles": 788,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_light_spot",
+      "dimensions_mm": [
+        38.25,
+        45.0,
+        38.25
+      ],
+      "triangles": 432,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_lighting_presets",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        21.875
+      ],
+      "triangles": 644,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_output_size",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        29.376
+      ],
+      "triangles": 616,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_paint",
+      "dimensions_mm": [
+        39.032,
+        45.0,
+        16.971
+      ],
+      "triangles": 596,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_pick_up",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        20.604
+      ],
+      "triangles": 504,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "render_quality",
+      "dimensions_mm": [
+        45.0,
+        42.353,
+        23.162
+      ],
+      "triangles": 596,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_replace_all",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        28.929
+      ],
+      "triangles": 668,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_results",
+      "dimensions_mm": [
+        45.0,
+        40.356,
+        20.323
+      ],
+      "triangles": 824,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_same_look",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        23.092
+      ],
+      "triangles": 1164,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_scene",
+      "dimensions_mm": [
+        35.946,
+        45.0,
+        24.145
+      ],
+      "triangles": 344,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_shot",
+      "dimensions_mm": [
+        45.0,
+        40.385,
+        42.115
+      ],
+      "triangles": 988,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_shots_strip",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        24.25
+      ],
+      "triangles": 724,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_solo_light",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        32.885
+      ],
+      "triangles": 788,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "render_sun",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        28.636
+      ],
+      "triangles": 584,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_transparent_background",
+      "dimensions_mm": [
+        45.0,
+        42.75,
+        35.438
+      ],
+      "triangles": 752,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "render_update_shot",
+      "dimensions_mm": [
+        45.0,
+        42.211,
+        39.994
+      ],
+      "triangles": 1028,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "reorder",
+      "dimensions_mm": [
+        45.0,
+        44.53,
+        28.475
+      ],
+      "triangles": 852,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "replace_face",
+      "dimensions_mm": [
+        45.0,
+        42.632,
+        36.711
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "rest",
+      "dimensions_mm": [
+        45.0,
+        38.077,
+        22.269
+      ],
+      "triangles": 280,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "restore",
+      "dimensions_mm": [
+        45.0,
+        35.916,
+        26.327
+      ],
+      "triangles": 808,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "reverse_normal",
+      "dimensions_mm": [
+        45.0,
+        42.733,
+        25.699
+      ],
+      "triangles": 308,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "revert",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.714
+      ],
+      "triangles": 844,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "revolve",
+      "dimensions_mm": [
+        40.047,
+        45.0,
+        35.818
+      ],
+      "triangles": 1040,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "rib",
+      "dimensions_mm": [
+        45.0,
+        39.937,
+        33.75
+      ],
+      "triangles": 556,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "rigid_group",
+      "dimensions_mm": [
+        43.929,
+        45.0,
+        34.72
+      ],
+      "triangles": 404,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "rollback",
+      "dimensions_mm": [
+        45.0,
+        34.858,
+        29.506
+      ],
+      "triangles": 752,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "rotate_member",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        31.198
+      ],
+      "triangles": 1008,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "ruled",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        24.643
+      ],
+      "triangles": 1318,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "scale",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        45.0
+      ],
+      "triangles": 428,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "screw",
+      "dimensions_mm": [
+        35.357,
+        45.0,
+        30.62
+      ],
+      "triangles": 656,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "section",
+      "dimensions_mm": [
+        45.0,
+        42.632,
+        37.895
+      ],
+      "triangles": 572,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "select",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        20.446
+      ],
+      "triangles": 380,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sheet",
+      "dimensions_mm": [
+        42.632,
+        42.632,
+        45.0
+      ],
+      "triangles": 352,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sheet_rules",
+      "dimensions_mm": [
+        45.0,
+        40.725,
+        33.75
+      ],
+      "triangles": 312,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sheet_tab",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        42.476
+      ],
+      "triangles": 564,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "shell",
+      "dimensions_mm": [
+        45.0,
+        43.875,
+        45.0
+      ],
+      "triangles": 1012,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "silhouette",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        45.0
+      ],
+      "triangles": 428,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sketch",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        18.351
+      ],
+      "triangles": 652,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sketch_chamfer",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.94
+      ],
+      "triangles": 384,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sketch_chamfer_angle",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.94
+      ],
+      "triangles": 456,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sketch_chamfer_two_distances",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.94
+      ],
+      "triangles": 662,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sketch_fillet",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.94
+      ],
+      "triangles": 436,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sketch_mirror",
+      "dimensions_mm": [
+        45.0,
+        40.197,
+        23.216
+      ],
+      "triangles": 1400,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "slot",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.791
+      ],
+      "triangles": 760,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "slot_center",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.791
+      ],
+      "triangles": 760,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "slot_overall",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        20.679
+      ],
+      "triangles": 760,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "snap",
+      "dimensions_mm": [
+        42.83,
+        45.0,
+        19.29
+      ],
+      "triangles": 1036,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "snap_fit",
+      "dimensions_mm": [
+        45.0,
+        39.375,
+        33.75
+      ],
+      "triangles": 456,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "sphere",
+      "dimensions_mm": [
+        44.75,
+        45.0,
+        44.75
+      ],
+      "triangles": 428,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "spline",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        17.96
+      ],
+      "triangles": 824,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "spline_cv",
+      "dimensions_mm": [
+        45.0,
+        41.715,
+        22.787
+      ],
+      "triangles": 748,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "split_body",
+      "dimensions_mm": [
+        45.0,
+        41.538,
+        30.0
+      ],
+      "triangles": 548,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "split_face",
+      "dimensions_mm": [
+        45.0,
+        42.632,
+        37.303
+      ],
+      "triangles": 360,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "spun",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        26.692
+      ],
+      "triangles": 544,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "star",
+      "dimensions_mm": [
+        45.0,
+        42.792,
+        15.844
+      ],
+      "triangles": 436,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "status_error",
+      "dimensions_mm": [
+        45.0,
+        44.925,
+        25.971
+      ],
+      "triangles": 662,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "status_recovery",
+      "dimensions_mm": [
+        45.0,
+        44.957,
+        28.108
+      ],
+      "triangles": 476,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "status_warning",
+      "dimensions_mm": [
+        45.0,
+        40.344,
+        25.237
+      ],
+      "triangles": 276,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "stitch",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.796
+      ],
+      "triangles": 1320,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "surface",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.886
+      ],
+      "triangles": 1320,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "svg",
+      "dimensions_mm": [
+        34.041,
+        45.0,
+        24.427
+      ],
+      "triangles": 694,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "sweep",
+      "dimensions_mm": [
+        45.0,
+        35.245,
+        13.526
+      ],
+      "triangles": 392,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "text",
+      "dimensions_mm": [
+        45.0,
+        38.609,
+        13.58
+      ],
+      "triangles": 144,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "thicken",
+      "dimensions_mm": [
+        35.294,
+        45.0,
+        24.706
+      ],
+      "triangles": 1004,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "thread",
+      "dimensions_mm": [
+        39.778,
+        45.0,
+        38.302
+      ],
+      "triangles": 564,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "timeline_1d",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        24.932
+      ],
+      "triangles": 620,
+      "parts": 3,
+      "fill_exception": false
+    },
+    {
+      "id": "timeline_2d",
+      "dimensions_mm": [
+        45.0,
+        43.393,
+        21.094
+      ],
+      "triangles": 1392,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "timeline_play",
+      "dimensions_mm": [
+        43.676,
+        41.939,
+        45.0
+      ],
+      "triangles": 268,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "timeline_stop",
+      "dimensions_mm": [
+        44.328,
+        37.612,
+        45.0
+      ],
+      "triangles": 376,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "torus",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        22.5
+      ],
+      "triangles": 768,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "trace",
+      "dimensions_mm": [
+        41.894,
+        45.0,
+        27.469
+      ],
+      "triangles": 568,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "trim",
+      "dimensions_mm": [
+        45.0,
+        39.6,
+        24.975
+      ],
+      "triangles": 140,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "unfold",
+      "dimensions_mm": [
+        45.0,
+        37.298,
+        39.808
+      ],
+      "triangles": 596,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "unstitch",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.639
+      ],
+      "triangles": 756,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "untrim",
+      "dimensions_mm": [
+        45.0,
+        45.0,
+        25.589
+      ],
+      "triangles": 552,
+      "parts": 4,
+      "fill_exception": false
+    },
+    {
+      "id": "update",
+      "dimensions_mm": [
+        44.035,
+        45.0,
+        28.37
+      ],
+      "triangles": 1400,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "web",
+      "dimensions_mm": [
+        45.0,
+        39.937,
+        33.75
+      ],
+      "triangles": 744,
+      "parts": 2,
+      "fill_exception": false
+    },
+    {
+      "id": "zebra",
+      "dimensions_mm": [
+        45.0,
+        40.33,
+        44.431
+      ],
+      "triangles": 1224,
+      "parts": 3,
+      "fill_exception": false
+    }
+  ]
+}

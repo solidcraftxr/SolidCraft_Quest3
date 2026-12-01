@@ -1,0 +1,38 @@
+{
+  "en": {
+    "prefs.vr.arc_blur": "Blur the model behind the tool arc",
+    "prefs.vr.arc_blur_hint": "While the tool arc is open, the model is blurred in a band round its icons and the icons are drawn over it, never half inside it, so your eyes need not focus on both at once.",
+    "prefs.vr.arc_blur_method": "Blur method",
+    "prefs.vr.arc_blur_method_down_up": "Down and up (fastest)",
+    "prefs.vr.arc_blur_method_dual_kawase": "Dual Kawase",
+    "prefs.vr.arc_blur_method_smooth": "Smooth (two-pass)"
+  },
+  "ar": {
+    "prefs.vr.arc_blur": "تمويه النموذج خلف قوس الأدوات",
+    "prefs.vr.arc_blur_hint": "أثناء فتح قوس الأدوات، يُموَّه النموذج في شريط حول أيقوناته وتُرسم الأيقونات فوقه، لا نصفها داخله، فلا تحتاج عيناك إلى التركيز على الاثنين معًا."
+  },
+  "de": {
+    "prefs.vr.arc_blur": "Modell hinter dem Werkzeugbogen weichzeichnen",
+    "prefs.vr.arc_blur_hint": "Solange der Werkzeugbogen offen ist, wird das Modell in einem Band um seine Symbole weichgezeichnet und die Symbole werden darüber gezeichnet, nie halb darin, damit die Augen nicht auf beides zugleich scharf stellen müssen."
+  },
+  "he": {
+    "prefs.vr.arc_blur": "טשטוש הדגם מאחורי קשת הכלים",
+    "prefs.vr.arc_blur_hint": "כשקשת הכלים פתוחה, הדגם מטושטש ברצועה סביב הסמלים שלה והסמלים מצוירים מעליו, אף פעם לא חציים בתוכו, כך שהעיניים לא צריכות להתמקד בשניהם בבת אחת."
+  },
+  "ja": {
+    "prefs.vr.arc_blur": "ツールアークの後ろのモデルをぼかす",
+    "prefs.vr.arc_blur_hint": "ツールアークを開いている間、アイコンの周りの帯の中でモデルをぼかし、アイコンはモデルに半分埋もれることなくその上に描かれます。目が両方に同時にピントを合わせる必要がありません。"
+  },
+  "ko": {
+    "prefs.vr.arc_blur": "도구 아크 뒤의 모델 흐리게",
+    "prefs.vr.arc_blur_hint": "도구 아크가 열려 있는 동안 아이콘 주위의 띠에서 모델을 흐리게 하고, 아이콘은 모델 안에 반쯤 묻히지 않고 그 위에 그려집니다. 눈이 두 곳에 동시에 초점을 맞출 필요가 없습니다."
+  },
+  "vi": {
+    "prefs.vr.arc_blur": "Làm mờ mô hình phía sau vòng cung công cụ",
+    "prefs.vr.arc_blur_hint": "Khi vòng cung công cụ đang mở, mô hình được làm mờ trong một dải quanh các biểu tượng và các biểu tượng được vẽ đè lên mô hình, không bao giờ chìm một nửa vào trong, để mắt không phải lấy nét cả hai cùng lúc."
+  },
+  "zh": {
+    "prefs.vr.arc_blur": "模糊工具弧后面的模型",
+    "prefs.vr.arc_blur_hint": "工具弧打开时，图标周围一条带状区域中的模型会被模糊，图标绘制在模型之上，绝不会一半嵌入其中，眼睛无需同时对焦两者。"
+  }
+}

@@ -1,0 +1,935 @@
+//! The signs in the room (what a ray points at, what a hand did, the stick's labels, the belt's
+//! bubbles and the menus' cards): the words painted by egui, in the app's fonts and the colours given, into a picture of
+//! their own, which the frame then shows as a small board in the room.
+
+use egui_wgpu::{self, wgpu};
+
+/// A sign's picture in pixels: wide enough for a long part name at [`FONT_SIZE`], tall enough
+/// for [`SIGN_LINES`] lines (a short sign uses the middle).
+pub const SIGN_PX: [u32; 2] = [1024, 256];
+
+/// How many lines a sign's words may take before they are cut short.
+const SIGN_LINES: usize = 3;
+
+/// How many times one line's height a sign's picture is: a board said to be `h` tall is drawn
+/// this many times `h`, so its one line keeps the size asked for.
+pub const SIGN_LINE_SHARE: f64 = 2.0;
+
+/// A belt bubble's picture in pixels: the desktop radial menu's slot, scaled up.
+pub const BUBBLE_PX: [u32; 2] = [320, 224];
+
+/// A tool arc item's picture in pixels: square, its icon in the middle [`ARC_ICON_SHARE`] of it,
+/// with room around for its ring while the arc is arranged.
+pub const ARC_ICON_PX: [u32; 2] = [256, 256];
+
+/// How much of a tool arc item's picture its icon fills across: the item's size (the arc's
+/// `CARD_SIZE` times its scale) is the icon's, so its picture is this much smaller than it.
+pub const ARC_ICON_SHARE: f64 = 0.75;
+
+/// The icon of a tool arc item drawn in 3D (the sculpted icons, `arc_icons`): nothing is painted
+/// in its place, only its ring and dot while the arc is arranged. Not an icon's name.
+pub const MODEL_ICON: &str = "\u{1}3d";
+
+/// The icon of the tool arc's "+": a plus in a thin wire cube, drawn here. Not an icon's name.
+pub const PLUS_ICON: &str = "\u{1}plus";
+
+/// The hovered name's picture in pixels: one line, wide.
+pub const LABEL_PX: [u32; 2] = [1024, 128];
+
+/// The hovered name's letters in its picture (pixels, the font's size).
+pub const LABEL_FONT: f32 = 56.0;
+
+/// A room window's move bar's picture in pixels ([`Look::WindowBar`]): as wide for its height as
+/// the bar's board (`window_frame`).
+pub const WINDOW_BAR_PX: [u32; 2] = [512, 64];
+
+/// A row of a room window's More menu in pixels ([`Look::MenuRow`]).
+pub const MENU_ROW_PX: [u32; 2] = [512, 96];
+
+/// A row of the Browser menu's list in pixels ([`Look::BrowserRow`]): as wide for its height as
+/// the menu stands it (`browser_menu::ROW_ASPECT`).
+pub const BROWSER_ROW_PX: [u32; 2] = [640, 96];
+
+/// A button of a Browser menu row in pixels ([`Look::BrowserAction`]): square.
+pub const BROWSER_ACTION_PX: [u32; 2] = [128, 128];
+
+/// The Browser menu's mark where its list holds more rows, in pixels ([`Look::BrowserMore`]).
+pub const BROWSER_MORE_PX: [u32; 2] = [128, 64];
+
+/// The white of a room window's controls at rest (`window_frame`): a little short of white, as
+/// the screen shows it multiplied by alpha; lit, they are white.
+const CONTROL_REST: egui::Color32 = egui::Color32::from_rgba_premultiplied(225, 225, 228, 235);
+
+/// The dark of the glyph on a lit window dot.
+const CONTROL_GLYPH: egui::Color32 = egui::Color32::from_rgb(24, 24, 28);
+
+/// What a picture shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// A board with words on one line.
+    Sign,
+    /// A belt bubble, drawn as a slot of SolidCraft's radial menu: the dialog's body and border,
+    /// its icon in colour, its words small beneath (the icon alone where it has none, the words
+    /// alone where there is no icon); `lit` (marked, open or current) in the tab's accent; one
+    /// that cannot be taken at `fade` percent opacity (100: not faded).
+    Bubble { icon: Option<&'static str>, lit: bool, fade: u8 },
+    /// An item of the tool arc: its icon alone, no background ([`MODEL_ICON`]: drawn in 3D, so
+    /// nothing; [`PLUS_ICON`]: the "+"; none: its words, outlined, as Reset's), at `fade` percent
+    /// opacity (100: not faded). While the arc is arranged its `ring` in the accent around it and,
+    /// where `home` (the tool the arc opens on), a dot in the accent at the ring's top left.
+    ArcIcon { icon: Option<&'static str>, fade: u8, ring: Ring, home: bool },
+    /// The name of what the hand is on, at the controller: white words outlined dark, no
+    /// background, on one line ending at the picture's right edge (`right`) or starting at its left.
+    Label { right: bool },
+    /// The box around a group of slots (the belt): the dialog's body and border, `ratio` times as
+    /// wide as tall (in tenths, so it can be compared and kept).
+    Panel { ratio_tenths: u32 },
+    /// The bar under the belt that says where to take hold of it; `lit` while a hand is on it.
+    Handle { lit: bool },
+    /// The belt's lock beside its handle: a padlock, closed while the belt is `locked`, its
+    /// shackle up and open otherwise; `lit` while a ray is on it.
+    Lock { locked: bool, lit: bool },
+    /// A picture drawn elsewhere (the Browser's window), `size` pixels.
+    Picture { size: [u32; 2] },
+    /// A joint's glyph, as the window draws it.
+    Joint { badge: solidcraft_ui_egui::vr_pick::JointBadge },
+    /// A sketch relation's glyph, as the window draws it (`vr_sketch_edit::paint_glyph`).
+    Glyph { glyph: solidcraft_ui_egui::vr_sketch_edit::Glyph },
+    /// A tool's icon alone on an opaque board (the drawing tool the right stick picks, over the
+    /// stick); its words where it has no icon.
+    Tool { icon: Option<&'static str> },
+    /// A room window's move bar (`window_frame`): a long thin white pill, thicker and brighter
+    /// while a ray is on it (`lit`).
+    WindowBar { lit: bool },
+    /// A dot beside a room window's move bar (`window_frame`): a small white dot that, while a ray
+    /// is on it (`lit`), grows and shows its glyph: three dots (`more`) or an X.
+    WindowDot { more: bool, lit: bool },
+    /// The resize handle at a room window's corner (`window_frame`): a white curved line round
+    /// the corner, `corner` 0 to 3 (top left, top right, bottom right, bottom left).
+    WindowCorner { corner: u8 },
+    /// A row of a room window's More menu (`window_frame`): its words on its fill.
+    MenuRow,
+    /// A row of the Browser menu (`browser_menu`): an item on the dialog's body, its `icon` at
+    /// its left, then its words, and at its right its `eye` (open while it is shown, struck
+    /// through while it is hidden; none where it has no eye). `lit` (the one the hand is on) in
+    /// the VR accent; `picked` (selected in the design) with a bar in the accent down its left
+    /// edge; at `fade` percent opacity (100: not faded; less for one hidden or suppressed, and
+    /// for the rows out of focus while the hand is on another's buttons).
+    BrowserRow { icon: Option<&'static str>, eye: Option<bool>, lit: bool, picked: bool, fade: u8 },
+    /// A button of a Browser menu row (`browser_menu`): its `icon` alone on a small tile of the
+    /// dialog's body; `lit` (the one the hand is on) in the VR accent.
+    BrowserAction { icon: &'static str, lit: bool },
+    /// An empty place of a Browser menu row's table of buttons (`browser_menu`): the row has no
+    /// button in that column. The tile and the column's `icon` at `fade` percent opacity, so it
+    /// reads as nothing there; `lit` (the hand is on it) with the accent's border, as faint.
+    BrowserSpot { icon: &'static str, lit: bool, fade: u8 },
+    /// The mark over (`up`) or under the Browser menu's list where it holds more rows: a small
+    /// white arrowhead outlined dark, as the hovered name's words are.
+    BrowserMore { up: bool },
+}
+
+impl Look {
+    /// The picture's size in pixels.
+    pub fn size(self) -> [u32; 2] {
+        match self {
+            Look::Sign => SIGN_PX,
+            Look::Bubble { .. } => BUBBLE_PX,
+            Look::ArcIcon { .. } => ARC_ICON_PX,
+            Look::Label { .. } => LABEL_PX,
+            Look::Panel { ratio_tenths } => [(ratio_tenths.clamp(10, 200) * 128 / 10).min(2048), 128],
+            Look::Handle { .. } => [256, 48],
+            Look::Lock { .. } => [128, 128],
+            Look::Picture { size } => size,
+            Look::Joint { .. } | Look::Glyph { .. } | Look::Tool { .. } => [128, 128],
+            Look::WindowBar { .. } => WINDOW_BAR_PX,
+            Look::WindowDot { .. } | Look::WindowCorner { .. } => [128, 128],
+            Look::MenuRow => MENU_ROW_PX,
+            Look::BrowserRow { .. } => BROWSER_ROW_PX,
+            Look::BrowserAction { .. } | Look::BrowserSpot { .. } => BROWSER_ACTION_PX,
+            Look::BrowserMore { .. } => BROWSER_MORE_PX,
+        }
+    }
+}
+
+/// The ring round a tool arc item while the arc is arranged ([`Look::ArcIcon`]): a thin frame in
+/// the accent, no fill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ring {
+    /// None (the arc not arranged, or Reset).
+    None,
+    /// An item of the arranged arc: about 1.4 mm wide at a row item's size.
+    Thin,
+    /// The item the hand is on or carries: [`RING_WIDE`] times as wide, the accent deeper.
+    Wide,
+    /// While the arc is not arranged, the item the hand is on, highlighted: a frame in the accent
+    /// (no fill), this many [`GLOW_STEPS`] strong (eased in and out as the hand moves through).
+    Glow(u8),
+}
+
+/// How many steps a highlight ([`Ring::Glow`]) eases through: each step is a picture painted
+/// again, so a few are enough.
+pub const GLOW_STEPS: u8 = 8;
+
+/// A thin ring's width in an item's picture (pixels): 1.4 mm on a row item at rest.
+const RING_PX: f32 = 6.0;
+
+/// How much wider the ring of the item the hand is on or carries is.
+const RING_WIDE: f32 = 1.7;
+
+/// How much of the accent the deeper ring keeps (the rest darkened away).
+const RING_DEEP: f32 = 0.65;
+
+/// Reset's words in its item's picture (pixels): about 14 mm on a row item.
+const RESET_FONT: f32 = 60.0;
+
+/// How thick the dark outline round light words is, in their font's sizes.
+const OUTLINE_SHARE: f32 = 0.09;
+
+/// The dark of the outline round light words.
+const OUTLINE_INK: egui::Color32 = egui::Color32::from_rgb(13, 13, 15);
+
+/// A hovered name longer than this many characters is cut short with an ellipsis.
+const LABEL_CHARS: usize = 48;
+
+/// The picture's format: colours as the screen shows them, multiplied by alpha (what egui draws
+/// into a format that is not sRGB). The frame's shader turns them into linear light.
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// The name's size in the picture (pixels).
+const FONT_SIZE: f32 = 64.0;
+
+/// A sign's words longer than this many characters are cut short with an ellipsis (they also
+/// wrap, and are cut at the end of the last line that fits).
+const MAX_CHARS: usize = 160;
+
+/// Paints signs on the window's device, with an egui context of its own (the window's is in the
+/// middle of its frame when the headset's runs).
+pub struct Painter {
+    ctx: egui::Context,
+    renderer: egui_wgpu::Renderer,
+    /// The app's fonts last copied, by their fingerprint ([`fonts_fingerprint`]): another
+    /// language or interface font brings other faces.
+    fonts_for: Option<u64>,
+}
+
+/// A fingerprint of the window's fonts (`definitions`): which faces each family takes, in order,
+/// and which font data each name holds (by identity and length, not by reading every byte). The
+/// same definitions give the same number; another face, family order or font file another one.
+/// Cheap enough for every frame: the fonts are compared, never copied, until they change.
+pub fn fonts_fingerprint(definitions: &egui::FontDefinitions) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for (name, data) in &definitions.font_data {
+        name.hash(&mut h);
+        // A new font (or its tweak) is a new entry. The copy a painter keeps holds the old one,
+        // so no new font can take its place in memory while it is compared with.
+        (std::sync::Arc::as_ptr(data) as usize).hash(&mut h);
+        AsRef::<[u8]>::as_ref(&*data.font).len().hash(&mut h);
+        data.index.hash(&mut h);
+    }
+    for (family, faces) in &definitions.families {
+        family.hash(&mut h);
+        faces.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Tells when the theme's colours change: a generation that goes up each time the theme's
+/// tokens are not the ones seen last (light or dark, a custom theme, the colour vision mode, a
+/// tab's palette). Signs and the Browser's window painted in one generation are painted again in
+/// the next.
+#[derive(Default)]
+pub struct ThemeWatch {
+    last: Option<solidcraft_theme::Tokens>,
+    generation: u64,
+}
+
+impl ThemeWatch {
+    /// The generation of the theme whose tokens are `now`.
+    pub fn generation(&mut self, now: solidcraft_theme::Tokens) -> u64 {
+        if self.last.as_ref() != Some(&now) {
+            if self.last.is_some() {
+                self.generation = self.generation.wrapping_add(1);
+            }
+            self.last = Some(now);
+        }
+        self.generation
+    }
+}
+
+impl Painter {
+    /// A painter for the window's device.
+    pub fn new(device: &wgpu::Device) -> Painter {
+        Painter { ctx: egui::Context::default(), renderer: egui_wgpu::Renderer::new(device, FORMAT, Default::default()), fonts_for: None }
+    }
+
+    /// `text` painted as `look` says in `ink` on `fill`, in the fonts `app` (the window's context)
+    /// has now, `fonts` their fingerprint ([`fonts_fingerprint`]), a bubble's highlights in
+    /// `accent` (the VR accent). The picture is [`Look::size`], transparent around the board.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(
+        &mut self,
+        rs: &egui_wgpu::RenderState,
+        app: &egui::Context,
+        fonts: u64,
+        text: &str,
+        fill: egui::Color32,
+        ink: egui::Color32,
+        look: Look,
+        accent: solidcraft_theme::TabAccent,
+    ) -> wgpu::TextureView {
+        let [w, h] = look.size();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32));
+        let input = || egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        if self.fonts_for != Some(fonts) {
+            // New fonts take effect from the next pass: one empty pass first, its font picture
+            // uploaded like any other.
+            self.ctx.set_fonts(app.fonts(|f| f.definitions().clone()));
+            let mut out = self.ctx.run_ui(input(), |_| {});
+            self.upload(rs, &out.textures_delta);
+            self.free(&out.textures_delta);
+            out.textures_delta.clear();
+            self.fonts_for = Some(fonts);
+        }
+        let mut out = self.ctx.run_ui(input(), |ui| {
+            let painter = ui.painter();
+            match look {
+                Look::Sign => {
+                    // Wrapped to the picture's width, at most SIGN_LINES lines, the board around
+                    // the words in the picture's middle.
+                    let pad = egui::vec2(FONT_SIZE * 0.45, FONT_SIZE * 0.2);
+                    let galley = painter.layout_job(wrapped(&short(text, MAX_CHARS), FONT_SIZE, ink, w as f32 - pad.x * 2.0, SIGN_LINES));
+                    let board = egui::Rect::from_center_size(screen.center(), (galley.size() + pad * 2.0).min(screen.size()));
+                    painter.rect_filled(board, (FONT_SIZE + pad.y * 2.0) * 0.3, fill);
+                    painter.galley(board.min + pad, galley, ink);
+                }
+                Look::Panel { .. } => {
+                    let t = solidcraft_theme::Tokens::get();
+                    let scale = h as f32 / (t.space_24 * 2.0);
+                    let stroke = egui::Stroke::new(scale, t.dialog_border);
+                    painter.rect(screen.shrink(stroke.width), f32::from(t.radius_xl) * scale, t.dialog_body, stroke, egui::StrokeKind::Inside);
+                }
+                Look::Picture { .. } => {}
+                Look::Joint { badge } => solidcraft_ui_egui::vr_pick::paint_joint(painter, screen, badge),
+                Look::Glyph { glyph } => solidcraft_ui_egui::vr_sketch_edit::paint_glyph(painter, screen, &glyph),
+                Look::Tool { icon } => {
+                    let t = solidcraft_theme::Tokens::get();
+                    let scale = h as f32 / (t.space_24 * 2.0);
+                    let stroke = egui::Stroke::new(scale * 1.5, t.dialog_border);
+                    let board = screen.shrink(stroke.width);
+                    painter.rect(board, f32::from(t.radius_xl) * scale, fill, stroke, egui::StrokeKind::Inside);
+                    let inside = board.shrink(h as f32 * 0.14);
+                    match icon {
+                        Some(name) => {
+                            solidcraft_ui_egui::ui_kit::icons::paint_accented(
+                                painter,
+                                inside,
+                                name,
+                                solidcraft_theme::TabAccent::current_icon_accent(app),
+                                1.0,
+                            );
+                        }
+                        None => {
+                            let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), h as f32 * 0.2, ink, inside.width(), 2));
+                            painter.galley(inside.center() - galley.size() * 0.5, galley, ink);
+                        }
+                    }
+                }
+                Look::WindowBar { lit } => paint_window_bar(painter, screen, lit),
+                Look::WindowDot { more, lit } => paint_window_dot(painter, screen, more, lit),
+                Look::WindowCorner { corner } => paint_window_corner(painter, screen, corner),
+                Look::MenuRow => {
+                    let t = solidcraft_theme::Tokens::get();
+                    let scale = h as f32 / (t.control_height * 1.6);
+                    let stroke = egui::Stroke::new(scale, t.dialog_border);
+                    painter.rect(screen.shrink(stroke.width), f32::from(t.radius_xl) * scale, fill, stroke, egui::StrokeKind::Inside);
+                    let pad = h as f32 * 0.3;
+                    let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), h as f32 * 0.42, ink, w as f32 - pad * 2.0, 1));
+                    painter.galley(egui::pos2(pad, (h as f32 - galley.size().y) * 0.5), galley, ink);
+                }
+                Look::Handle { lit } => {
+                    let t = solidcraft_theme::Tokens::get();
+                    let bar = screen.shrink2(egui::vec2(h as f32 * 0.3, h as f32 * 0.25));
+                    painter.rect_filled(bar, bar.height() * 0.5, if lit { accent.color } else { t.form_dim });
+                }
+                Look::Lock { locked, lit } => {
+                    let t = solidcraft_theme::Tokens::get();
+                    paint_lock(painter, screen, locked, if lit { accent.color } else { t.form_dim });
+                }
+                Look::BrowserRow { icon, eye, lit, picked, fade } => {
+                    paint_browser_row(painter, app, screen, text, icon, eye, lit, picked, fade, accent)
+                }
+                Look::BrowserAction { icon, lit } => {
+                    // A small tile as a row is drawn, its icon in the middle.
+                    let t = solidcraft_theme::Tokens::get();
+                    let side = h as f32;
+                    let stroke = if lit { egui::Stroke::new(side * 0.06, accent.color) } else { egui::Stroke::new(side * 0.03, t.dialog_border) };
+                    let fill = if lit { accent.soft } else { t.dialog_body };
+                    painter.rect(screen.shrink(stroke.width), side * 0.22, fill, stroke, egui::StrokeKind::Inside);
+                    let at = egui::Rect::from_center_size(screen.center(), egui::Vec2::splat(side * 0.62));
+                    solidcraft_ui_egui::ui_kit::icons::paint_accented(painter, at, icon, solidcraft_theme::TabAccent::current_icon_accent(app), 1.0);
+                }
+                Look::BrowserSpot { icon, lit, fade } => {
+                    // The same tile, all of it faint: nothing to press here.
+                    let t = solidcraft_theme::Tokens::get();
+                    let side = h as f32;
+                    let mut faint = painter.clone();
+                    faint.multiply_opacity(f32::from(fade.min(100)) / 100.0);
+                    let stroke = egui::Stroke::new(side * 0.03, t.dialog_border);
+                    faint.rect(screen.shrink(stroke.width), side * 0.22, t.dialog_body, stroke, egui::StrokeKind::Inside);
+                    let at = egui::Rect::from_center_size(screen.center(), egui::Vec2::splat(side * 0.62));
+                    solidcraft_ui_egui::ui_kit::icons::paint_accented(&faint, at, icon, solidcraft_theme::TabAccent::current_icon_accent(app), 1.0);
+                    // The hand on it: the accent's border in full, so the highlight is seen.
+                    if lit {
+                        let border = egui::Stroke::new(side * 0.06, accent.color);
+                        painter.rect_stroke(screen.shrink(border.width), side * 0.22, border, egui::StrokeKind::Inside);
+                    }
+                }
+                Look::BrowserMore { up } => {
+                    // An arrowhead pointing the way the rows go on.
+                    let (c, reach, way) = (screen.center(), h as f32 * 0.3, if up { -1.0 } else { 1.0 });
+                    let points =
+                        vec![c + egui::vec2(-reach * 1.6, -way * reach), c + egui::vec2(0.0, way * reach), c + egui::vec2(reach * 1.6, -way * reach)];
+                    painter.add(egui::Shape::line(points.clone(), egui::Stroke::new(h as f32 * 0.28, OUTLINE_INK)));
+                    painter.add(egui::Shape::line(points, egui::Stroke::new(h as f32 * 0.16, egui::Color32::WHITE)));
+                }
+                Look::Bubble { icon, lit, fade } => paint_bubble(painter, app, screen, text, icon, lit, fade, accent),
+                Look::ArcIcon { icon, fade, ring, home } => paint_arc_icon(painter, app, screen, text, icon, fade, ring, home, accent),
+                Look::Label { right } => {
+                    let pad = LABEL_FONT * 0.3;
+                    let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), LABEL_FONT, egui::Color32::WHITE, w as f32 - pad * 2.0, 1));
+                    let x = if right { w as f32 - pad - galley.size().x } else { pad };
+                    outlined(painter, egui::pos2(x, (h as f32 - galley.size().y) * 0.5), &galley, LABEL_FONT);
+                }
+            }
+        });
+        let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        self.upload(rs, &out.textures_delta);
+        let texture = rs.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sc_vr_sign"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [w, h], pixels_per_point: out.pixels_per_point };
+        let mut encoder = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sc_vr_sign") });
+        let uploads = self.renderer.update_buffers(&rs.device, &rs.queue, &mut encoder, &primitives, &screen);
+        {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("sc_vr_sign"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                })
+                .forget_lifetime();
+            self.renderer.render(&mut pass, &primitives, &screen);
+        }
+        rs.queue.submit(uploads.into_iter().chain([encoder.finish()]));
+        self.free(&out.textures_delta);
+        // Handled: egui checks nothing is left unapplied.
+        out.textures_delta.clear();
+        view
+    }
+
+    /// Give the renderer the pictures (the font atlas) egui made or changed in a pass.
+    fn upload(&mut self, rs: &egui_wgpu::RenderState, delta: &egui::TexturesDelta) {
+        for (id, images) in &delta.set {
+            for image in images {
+                self.renderer.update_texture(&rs.device, &rs.queue, *id, image);
+            }
+        }
+    }
+
+    /// Let go of the pictures egui no longer uses after a pass.
+    fn free(&mut self, delta: &egui::TexturesDelta) {
+        for id in &delta.free {
+            self.renderer.free_texture(id);
+        }
+    }
+}
+
+/// `galley` (light words) at `at` with a dark outline round it, its font `size` pixels.
+fn outlined(painter: &egui::Painter, at: egui::Pos2, galley: &std::sync::Arc<egui::Galley>, size: f32) {
+    let r = size * OUTLINE_SHARE;
+    for k in 0..12 {
+        let (s, c) = (k as f32 * std::f32::consts::TAU / 12.0).sin_cos();
+        let reach = if k % 2 == 0 { r } else { r * 0.6 };
+        painter.galley_with_override_text_color(at + egui::vec2(c, s) * reach, galley.clone(), OUTLINE_INK);
+    }
+    painter.galley(at, galley.clone(), egui::Color32::WHITE);
+}
+
+/// A tool arc item into `screen` (the whole picture, [`ARC_ICON_PX`]) with `painter`: its icon
+/// alone in the middle [`ARC_ICON_SHARE`] (nothing for one drawn in 3D, a plus in a wire cube for
+/// the "+", `text` outlined where there is no icon), faded to `fade` percent; while the arc is
+/// arranged its `ring` and, where `home`, the dot, in the VR `accent`.
+#[allow(clippy::too_many_arguments)]
+fn paint_arc_icon(
+    painter: &egui::Painter,
+    app: &egui::Context,
+    screen: egui::Rect,
+    text: &str,
+    icon: Option<&'static str>,
+    fade: u8,
+    ring: Ring,
+    home: bool,
+    accent: solidcraft_theme::TabAccent,
+) {
+    let mut painter = painter.clone();
+    if fade < 100 {
+        painter.multiply_opacity(f32::from(fade) / 100.0);
+    }
+    let side = screen.width().min(screen.height());
+    let centre = screen.center();
+    let deep = |c: egui::Color32| {
+        let d = |v: u8| (f32::from(v) * RING_DEEP).round() as u8;
+        egui::Color32::from_rgb(d(c.r()), d(c.g()), d(c.b()))
+    };
+    let frame = egui::Rect::from_center_size(centre, egui::Vec2::splat(side * 0.88));
+    let corner = side * 0.12;
+    match ring {
+        Ring::None => {}
+        Ring::Thin => {
+            painter.rect_stroke(frame, corner, egui::Stroke::new(RING_PX, accent.color), egui::StrokeKind::Inside);
+        }
+        Ring::Wide => {
+            painter.rect_stroke(frame, corner, egui::Stroke::new(RING_PX * RING_WIDE, deep(accent.color)), egui::StrokeKind::Inside);
+        }
+        Ring::Glow(steps) => {
+            let strength = f32::from(steps.min(GLOW_STEPS)) / f32::from(GLOW_STEPS);
+            painter.rect_stroke(
+                frame,
+                corner,
+                egui::Stroke::new(RING_PX * RING_WIDE, accent.color.gamma_multiply(strength)),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+    if home {
+        painter.circle_filled(frame.left_top() + egui::Vec2::splat(corner * 0.75), side * 0.035, accent.color);
+    }
+    let at = egui::Rect::from_center_size(centre, egui::Vec2::splat(side * ARC_ICON_SHARE as f32));
+    match icon {
+        Some(MODEL_ICON) => {}
+        Some(PLUS_ICON) => {
+            // A wire cube seen a little from below and to the left: its back face up and to the
+            // right of its front, joined at the corners; the plus in the accent in its middle.
+            let half = at.width() * 0.36;
+            let o = egui::vec2(at.width() * 0.08, -at.width() * 0.08);
+            let wire = egui::Stroke::new(side * 0.012, egui::Color32::from_rgb(242, 242, 247));
+            let front = egui::Rect::from_center_size(centre - o, egui::Vec2::splat(half * 2.0));
+            let back = front.translate(o * 2.0);
+            painter.rect_stroke(back, 0.0, wire, egui::StrokeKind::Middle);
+            for corner in [front.left_top(), front.right_top(), front.right_bottom(), front.left_bottom()] {
+                painter.line_segment([corner, corner + o * 2.0], wire);
+            }
+            let (long, thick) = (half * 1.3, half * 0.36);
+            for (bar, offset) in [(deep(accent.color), o * 0.5), (accent.color, egui::Vec2::ZERO)] {
+                painter.rect_filled(egui::Rect::from_center_size(centre + offset, egui::vec2(long, thick)), thick * 0.2, bar);
+                painter.rect_filled(egui::Rect::from_center_size(centre + offset, egui::vec2(thick, long)), thick * 0.2, bar);
+            }
+            painter.rect_stroke(front, 0.0, wire, egui::StrokeKind::Middle);
+        }
+        Some(name) => {
+            solidcraft_ui_egui::ui_kit::icons::paint_accented(&painter, at, name, solidcraft_theme::TabAccent::current_icon_accent(app), 1.0);
+        }
+        None => {
+            let galley = painter.layout_job(wrapped(&short(text, BUBBLE_CHARS), RESET_FONT, egui::Color32::WHITE, frame.width(), 1));
+            outlined(&painter, centre - galley.size() * 0.5, &galley, RESET_FONT);
+        }
+    }
+}
+
+/// The belt's lock ([`Look::Lock`]) into `screen` in `ink`: a padlock, its body a rounded block
+/// with a keyhole, its shackle a round arch on two legs; `locked`, both legs go into the body,
+/// else the shackle is lifted and its right leg stands free of it.
+fn paint_lock(painter: &egui::Painter, screen: egui::Rect, locked: bool, ink: egui::Color32) {
+    let side = screen.width().min(screen.height());
+    let c = screen.center();
+    let body = egui::Rect::from_center_size(c + egui::vec2(0.0, side * 0.18), egui::vec2(side * 0.6, side * 0.4));
+    painter.rect_filled(body, side * 0.07, ink);
+    let hole = solidcraft_theme::Tokens::get().dialog_body;
+    painter.circle_filled(body.center() - egui::vec2(0.0, side * 0.04), side * 0.05, hole);
+    painter.rect_filled(egui::Rect::from_center_size(body.center() + egui::vec2(0.0, side * 0.04), egui::vec2(side * 0.04, side * 0.1)), 0.0, hole);
+    let (r, leg) = (side * 0.17, side * 0.06);
+    let lift = if locked { 0.0 } else { side * 0.12 };
+    let top = body.top() - leg - lift;
+    let mut points = vec![egui::pos2(c.x - r, body.top() + side * 0.02)];
+    for k in 0..=16 {
+        let a = std::f32::consts::PI * k as f32 / 16.0;
+        points.push(egui::pos2(c.x - r * a.cos(), top - r * a.sin()));
+    }
+    let foot = if locked { body.top() + side * 0.02 } else { top + leg * 0.6 };
+    points.push(egui::pos2(c.x + r, foot));
+    painter.add(egui::Shape::line(points, egui::Stroke::new(side * 0.08, ink)));
+}
+
+/// A room window's move bar ([`Look::WindowBar`]): a white pill with round ends, thicker and
+/// white while lit.
+fn paint_window_bar(painter: &egui::Painter, screen: egui::Rect, lit: bool) {
+    let h = screen.height();
+    let thick = h * if lit { 0.48 } else { 0.36 };
+    let bar = egui::Rect::from_center_size(screen.center(), egui::vec2(screen.width() - h * 0.5, thick));
+    painter.rect_filled(bar, thick * 0.5, if lit { egui::Color32::WHITE } else { CONTROL_REST });
+}
+
+/// A dot beside a room window's move bar ([`Look::WindowDot`]): small and plain at rest; lit,
+/// bigger with its glyph (three dots for More, an X for Close) in dark.
+fn paint_window_dot(painter: &egui::Painter, screen: egui::Rect, more: bool, lit: bool) {
+    let c = screen.center();
+    let side = screen.width().min(screen.height());
+    if !lit {
+        painter.circle_filled(c, side * 0.14, CONTROL_REST);
+        return;
+    }
+    let r = side * 0.4;
+    painter.circle_filled(c, r, egui::Color32::WHITE);
+    if more {
+        for k in [-1.0, 0.0, 1.0] {
+            painter.circle_filled(c + egui::vec2(k * r * 0.42, 0.0), r * 0.12, CONTROL_GLYPH);
+        }
+    } else {
+        let arm = r * 0.36;
+        let stroke = egui::Stroke::new(r * 0.13, CONTROL_GLYPH);
+        painter.line_segment([c + egui::vec2(-arm, -arm), c + egui::vec2(arm, arm)], stroke);
+        painter.line_segment([c + egui::vec2(-arm, arm), c + egui::vec2(arm, -arm)], stroke);
+    }
+}
+
+/// The resize handle at a room window's corner ([`Look::WindowCorner`]): the picture stands
+/// centred on the corner, and a white quarter circle runs round it outside the window's rounded
+/// corner, with a short straight end along each edge. `corner` 0 to 3: top left, top right,
+/// bottom right, bottom left (another number is the bottom right).
+fn paint_window_corner(painter: &egui::Painter, screen: egui::Rect, corner: u8) {
+    let (sx, sy) = match corner {
+        0 => (-1.0, -1.0),
+        1 => (1.0, -1.0),
+        3 => (-1.0, 1.0),
+        _ => (1.0, 1.0),
+    };
+    // The picture spans 56 points of the window (`window_frame::CORNER_BOARD`).
+    let k = screen.width() / 56.0;
+    let c = screen.center() - egui::vec2(sx * 10.0 * k, sy * 10.0 * k);
+    let r = 20.0 * k;
+    let tail = 9.0 * k;
+    let mut points = vec![c + egui::vec2(sx * r, -sy * tail)];
+    for j in 0..=16 {
+        let a = j as f32 / 16.0 * std::f32::consts::FRAC_PI_2;
+        points.push(c + egui::vec2(sx * r * a.cos(), sy * r * a.sin()));
+    }
+    points.push(c + egui::vec2(-sx * tail, sy * r));
+    let width = 5.0 * k;
+    if let (Some(first), Some(last)) = (points.first().copied(), points.last().copied()) {
+        painter.circle_filled(first, width * 0.5, egui::Color32::WHITE);
+        painter.circle_filled(last, width * 0.5, egui::Color32::WHITE);
+    }
+    painter.add(egui::Shape::line(points, egui::Stroke::new(width, egui::Color32::WHITE)));
+}
+
+/// `text` as a bubble into `screen` (the whole picture) with `painter`: the desktop radial menu's
+/// slot (`ui_kit::radial`), its colours and strokes, the pictogram and its words laid out to fit
+/// inside it; `lit` (marked, open or current) in the VR `accent` (the tab's, unless the VR
+/// settings choose another), at `fade` percent opacity.
+#[allow(clippy::too_many_arguments)]
+fn paint_bubble(
+    painter: &egui::Painter,
+    app: &egui::Context,
+    screen: egui::Rect,
+    text: &str,
+    icon: Option<&'static str>,
+    lit: bool,
+    fade: u8,
+    accent: solidcraft_theme::TabAccent,
+) {
+    let t = solidcraft_theme::Tokens::get();
+    let scale = bubble_scale(screen);
+    let mut painter = painter.clone();
+    if fade < 100 {
+        painter.multiply_opacity(f32::from(fade) / 100.0);
+    }
+    let stroke = if lit { egui::Stroke::new(1.6 * scale, accent.color) } else { egui::Stroke::new(scale, t.dialog_border) };
+    let board = screen.shrink(stroke.width);
+    let fill = if lit { accent.soft } else { t.dialog_body };
+    let corner = f32::from(t.radius_xl) * scale;
+    painter.rect(board, corner, fill, stroke, egui::StrokeKind::Inside);
+    let ink = if lit { accent.ink } else { t.form_ink };
+    let inside = board.shrink(corner * 0.6);
+    let paint_icon = |at: egui::Rect, name: &str| {
+        solidcraft_ui_egui::ui_kit::icons::paint_accented(&painter, at, name, solidcraft_theme::TabAccent::current_icon_accent(app), 1.0);
+    };
+    match icon {
+        // Without words the icon alone fills the middle.
+        Some(name) if text.trim().is_empty() => paint_icon(icon_alone(inside), name),
+        Some(name) => {
+            // One line under the pictogram: a word too long for it ("Show/Hide",
+            // "Zusammensetzen") is set smaller before it is cut.
+            let words = short(text, BUBBLE_CHARS);
+            let natural = painter.layout_no_wrap(words.clone(), egui::FontId::proportional(t.font_small * scale), ink).size().x;
+            let size = fit_size(natural, inside.width(), t.font_small * scale);
+            let label = painter.layout_job(wrapped(&words, size, ink, inside.width(), 1));
+            let gap = t.space_2 * scale;
+            let at = icon_over_words(inside, label.size().y, gap);
+            paint_icon(at, name);
+            let label_at = egui::pos2(inside.center().x - label.size().x * 0.5, at.bottom() + gap);
+            painter.galley(label_at, label, ink);
+        }
+        None => {
+            let label = painter.layout_job(wrapped(&short(text, BUBBLE_CHARS), t.font_label * scale, ink, inside.width(), 2));
+            painter.galley(inside.center() - label.size() * 0.5, label, ink);
+        }
+    }
+}
+
+/// A row of the Browser menu ([`Look::BrowserRow`]) into `screen` (the whole picture) with
+/// `painter`: the dialog's body and border as a bubble has them (`lit`: the VR `accent`'s tint,
+/// border and ink), its `icon` at the left, `text` on one line (set smaller before it is cut),
+/// and its `eye` at the right, open or struck through; `picked`, a bar in the accent down the
+/// left edge; the whole row at `fade` percent opacity.
+#[allow(clippy::too_many_arguments)]
+fn paint_browser_row(
+    painter: &egui::Painter,
+    app: &egui::Context,
+    screen: egui::Rect,
+    text: &str,
+    icon: Option<&'static str>,
+    eye: Option<bool>,
+    lit: bool,
+    picked: bool,
+    fade: u8,
+    accent: solidcraft_theme::TabAccent,
+) {
+    let t = solidcraft_theme::Tokens::get();
+    let h = screen.height();
+    let mut painter = painter.clone();
+    if fade < 100 {
+        painter.multiply_opacity(f32::from(fade) / 100.0);
+    }
+    let stroke = if lit { egui::Stroke::new(h * 0.05, accent.color) } else { egui::Stroke::new(h * 0.025, t.dialog_border) };
+    let board = screen.shrink(stroke.width);
+    painter.rect(board, h * 0.22, if lit { accent.soft } else { t.dialog_body }, stroke, egui::StrokeKind::Inside);
+    let ink = if lit { accent.ink } else { t.form_ink };
+    let (pad, side, middle) = (h * 0.2, h * 0.56, screen.center().y);
+    let mut left = board.left() + pad;
+    if picked {
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(board.left() + h * 0.09, board.top() + h * 0.18),
+            egui::pos2(board.left() + h * 0.15, board.bottom() - h * 0.18),
+        );
+        painter.rect_filled(bar, h * 0.03, accent.color);
+        left += h * 0.06;
+    }
+    let paint_icon = |centre: f32, name: &str| {
+        let at = egui::Rect::from_center_size(egui::pos2(centre, middle), egui::Vec2::splat(side));
+        solidcraft_ui_egui::ui_kit::icons::paint_accented(&painter, at, name, solidcraft_theme::TabAccent::current_icon_accent(app), 1.0);
+    };
+    if let Some(name) = icon {
+        paint_icon(left + side * 0.5, name);
+        left += side + pad * 0.7;
+    }
+    let mut right = board.right() - pad;
+    if let Some(shown) = eye {
+        paint_icon(right - side * 0.5, if shown { "eye" } else { "eye_off" });
+        right -= side + pad * 0.5;
+    }
+    let (words, size) = (short(text, BUBBLE_CHARS), h * 0.42);
+    let natural = painter.layout_no_wrap(words.clone(), egui::FontId::proportional(size), ink).size().x;
+    let galley = painter.layout_job(wrapped(&words, fit_size(natural, right - left, size), ink, right - left, 1));
+    painter.galley(egui::pos2(left, middle - galley.size().y * 0.5), galley, ink);
+}
+
+/// A bubble's words longer than this many characters are cut short with an ellipsis.
+const BUBBLE_CHARS: usize = 40;
+
+/// How much a bubble picture of `screen` scales the desktop radial menu's slot.
+fn bubble_scale(screen: egui::Rect) -> f32 {
+    let t = solidcraft_theme::Tokens::get();
+    let slot = egui::vec2(t.space_24 * 2.0 + t.space_12, t.space_24 + t.space_16 + t.space_2);
+    (screen.width() / slot.x).min(screen.height() / slot.y)
+}
+
+/// Where a bubble's pictogram goes with no words: the middle of what is `inside` its border.
+fn icon_alone(inside: egui::Rect) -> egui::Rect {
+    let side = inside.height().min(inside.width() * 0.6).max(0.0);
+    egui::Rect::from_center_size(inside.center(), egui::vec2(side, side))
+}
+
+/// Where a bubble's pictogram goes above its line of words (`label` tall, `gap` under the icon):
+/// the two together in the middle of what is `inside` its border.
+fn icon_over_words(inside: egui::Rect, label: f32, gap: f32) -> egui::Rect {
+    let side = (inside.height() - label - gap).min(inside.width() * 0.6).max(0.0);
+    let top = inside.center().y - (side + gap + label) * 0.5;
+    egui::Rect::from_min_size(egui::pos2(inside.center().x - side * 0.5, top), egui::vec2(side, side))
+}
+
+/// `text` in `ink` at `size`, wrapped to `width`, at most `rows` lines (the last ending in an
+/// ellipsis where the words go on).
+fn wrapped(text: &str, size: f32, ink: egui::Color32, width: f32, rows: usize) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::simple(text.to_string(), egui::FontId::proportional(size), ink, width.max(1.0));
+    job.wrap.max_rows = rows.max(1);
+    job.wrap.break_anywhere = false;
+    job.wrap.overflow_character = Some('…');
+    job
+}
+
+/// The smallest share of its size a bubble's line of words is set at to fit; below it, the
+/// words are cut with an ellipsis instead.
+const BUBBLE_MIN_SHRINK: f32 = 0.7;
+
+/// The size to set a line `natural` wide at `size` in, so it fits in `width`: `size` where it
+/// fits, smaller where not, never below [`BUBBLE_MIN_SHRINK`] of it.
+fn fit_size(natural: f32, width: f32, size: f32) -> f32 {
+    if !(natural.is_finite() && width.is_finite() && natural > width && width > 0.0) {
+        return size;
+    }
+    size * (width / natural).max(BUBBLE_MIN_SHRINK)
+}
+
+/// `text` on one line, at most `max` characters (the last an ellipsis when cut).
+fn short(text: &str, max: usize) -> String {
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= max {
+        return line;
+    }
+    let mut cut: String = line.chars().take(max.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bubble's line that is too wide is set smaller to fit, but never below the floor; one
+    /// that fits, or a width that is no width, keeps its size.
+    #[test]
+    fn a_bubbles_long_word_is_set_smaller_before_it_is_cut() {
+        assert_eq!(fit_size(80.0, 100.0, 20.0), 20.0);
+        assert!((fit_size(125.0, 100.0, 20.0) - 16.0).abs() < 1e-4);
+        assert!((fit_size(1000.0, 100.0, 20.0) - 20.0 * BUBBLE_MIN_SHRINK).abs() < 1e-4);
+        for (natural, width) in [(f32::NAN, 100.0), (125.0, 0.0), (125.0, f32::INFINITY), (f32::INFINITY, 100.0)] {
+            assert_eq!(fit_size(natural, width, 20.0), 20.0, "{natural} in {width}");
+        }
+    }
+
+    /// A sign's words are put on one line (runs of spaces and line breaks made one space) and
+    /// cut at the most characters with an ellipsis, counting characters, not bytes.
+    #[test]
+    fn a_signs_words_are_put_on_one_line_and_cut_with_an_ellipsis() {
+        assert_eq!(short("Bracket  left\n\tside ", 40), "Bracket left side");
+        assert_eq!(short("", 40), "");
+        assert_eq!(short("exactly", 7), "exactly", "as long as allowed: not cut");
+        let cut = short(&"x".repeat(500), MAX_CHARS);
+        assert_eq!(cut.chars().count(), MAX_CHARS);
+        assert!(cut.ends_with('…') && cut.starts_with("xxx"));
+        let umlauts = short(&"äöü ".repeat(100), BUBBLE_CHARS);
+        assert_eq!(umlauts.chars().count(), BUBBLE_CHARS, "characters, not bytes");
+        for max in 1..5 {
+            assert!(short("a long name", max).chars().count() <= max, "{max}");
+        }
+    }
+
+    /// Wrapped words never ask for no lines or a width of nothing (or one that is not a number):
+    /// at least one line, at least a point wide.
+    #[test]
+    fn wrapped_words_take_at_least_one_line_a_point_wide() {
+        for (width, rows) in [(f32::NAN, 0), (-5.0, 0), (0.0, 3), (300.0, 2)] {
+            let job = wrapped("words", 20.0, egui::Color32::WHITE, width, rows);
+            assert!(job.wrap.max_width >= 1.0, "{width}");
+            assert_eq!(job.wrap.max_rows, rows.max(1));
+            assert_eq!(job.wrap.overflow_character, Some('…'));
+        }
+    }
+
+    /// The fonts' fingerprint is the same for the same definitions (a copy of them too: the
+    /// font files are shared, not read), and another for another face first in a family, a face
+    /// added, or another font file under the same name.
+    #[test]
+    fn the_fonts_fingerprint_changes_with_the_faces_not_with_a_copy() {
+        let fonts = egui::FontDefinitions::default();
+        let same = fonts_fingerprint(&fonts);
+        assert_eq!(fonts_fingerprint(&fonts.clone()), same, "a copy shares the files");
+        let mut reordered = fonts.clone();
+        if let Some(faces) = reordered.families.get_mut(&egui::FontFamily::Proportional) {
+            faces.reverse();
+        }
+        assert_ne!(fonts_fingerprint(&reordered), same, "another face first");
+        let mut added = fonts.clone();
+        added.font_data.insert("extra".into(), std::sync::Arc::new(egui::FontData::from_static(b"not a font")));
+        assert_ne!(fonts_fingerprint(&added), same, "a face added");
+        let mut replaced = fonts.clone();
+        let name = replaced.font_data.keys().next().cloned().expect("egui has default fonts");
+        replaced.font_data.insert(name, std::sync::Arc::new(egui::FontData::from_static(b"another file")));
+        assert_ne!(fonts_fingerprint(&replaced), same, "another file under the same name");
+    }
+
+    /// The theme's generation stays while its tokens do and goes up once for each change, also
+    /// back to a theme seen before (its signs were painted over since).
+    #[test]
+    fn the_theme_generation_goes_up_when_the_tokens_change() {
+        let mut watch = ThemeWatch::default();
+        let dark = solidcraft_theme::Tokens::get();
+        let first = watch.generation(dark);
+        assert_eq!(watch.generation(dark), first, "the same theme");
+        let mut light = dark;
+        light.dialog_body = egui::Color32::from_rgb(1, 2, 3);
+        let second = watch.generation(light);
+        assert_ne!(second, first, "a colour the signs paint with changed");
+        assert_eq!(watch.generation(light), second);
+        let third = watch.generation(dark);
+        assert!(third != second && third != first, "back again is another painting");
+    }
+
+    /// Each picture is a size the GPU can make: a box's width follows its ratio but stays within
+    /// the most a picture may be, for a ratio of nothing or a huge one too.
+    #[test]
+    fn every_look_has_a_picture_size_the_gpu_can_make() {
+        assert_eq!(Look::Sign.size(), SIGN_PX);
+        assert_eq!(Look::Bubble { icon: None, lit: false, fade: 100 }.size(), BUBBLE_PX);
+        assert_eq!(Look::ArcIcon { icon: None, fade: 100, ring: Ring::Wide, home: true }.size(), ARC_ICON_PX, "square");
+        assert_eq!(Look::Label { right: true }.size(), LABEL_PX);
+        assert_eq!(Look::Panel { ratio_tenths: 25 }.size(), [320, 128]);
+        assert_eq!(Look::Panel { ratio_tenths: 0 }.size(), [128, 128], "never narrower than tall");
+        assert_eq!(Look::Panel { ratio_tenths: u32::MAX }.size(), [2048, 128], "never wider than a picture may be");
+        assert_eq!(Look::Picture { size: [600, 900] }.size(), [600, 900]);
+        assert_eq!(Look::WindowBar { lit: true }.size(), WINDOW_BAR_PX);
+        assert_eq!(Look::WindowDot { more: true, lit: false }.size(), [128, 128], "round");
+        assert_eq!(Look::WindowCorner { corner: 9 }.size(), [128, 128]);
+        assert_eq!(Look::MenuRow.size(), MENU_ROW_PX);
+        let row = Look::BrowserRow { icon: Some("body"), eye: Some(true), lit: true, picked: false, fade: 100 };
+        assert_eq!((row.size(), Look::BrowserMore { up: true }.size()), (BROWSER_ROW_PX, BROWSER_MORE_PX));
+        let [w, h] = Look::BrowserAction { icon: "eye", lit: true }.size();
+        assert_eq!((w, h), (BROWSER_ACTION_PX[0], BROWSER_ACTION_PX[1]));
+        assert_eq!(w, h, "a row's button is square");
+        let shape = f64::from(BROWSER_ROW_PX[0]) / f64::from(BROWSER_ROW_PX[1]);
+        assert!((shape - solidcraft_vr::browser_menu::ROW_ASPECT).abs() < 1e-9, "the row's picture has the shape the menu stands it in");
+        let label = f64::from(LABEL_PX[0]) / f64::from(LABEL_PX[1]);
+        assert!((label - solidcraft_vr::browser_menu::NAME_ASPECT).abs() < 1e-9, "and a group's name the hovered name's");
+        assert_eq!(Look::Lock { locked: true, lit: false }.size(), [128, 128], "square, open or closed");
+        let looks = [
+            Look::Sign,
+            Look::Handle { lit: true },
+            Look::Lock { locked: false, lit: true },
+            Look::Panel { ratio_tenths: 99 },
+            Look::Bubble { icon: Some("eye"), lit: true, fade: 0 },
+            Look::WindowBar { lit: false },
+            Look::MenuRow,
+        ];
+        for look in looks {
+            let [w, h] = look.size();
+            assert!((1..=2048).contains(&w) && (1..=2048).contains(&h), "{look:?}");
+        }
+    }
+}

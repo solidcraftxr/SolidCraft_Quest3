@@ -1,0 +1,26 @@
+{
+  "en": {
+    "prefs.vr.tool_arc": "Tool arc"
+  },
+  "ar": {
+    "prefs.vr.tool_arc": "قوس الأدوات"
+  },
+  "de": {
+    "prefs.vr.tool_arc": "Werkzeugbogen"
+  },
+  "he": {
+    "prefs.vr.tool_arc": "קשת הכלים"
+  },
+  "ja": {
+    "prefs.vr.tool_arc": "ツールアーク"
+  },
+  "ko": {
+    "prefs.vr.tool_arc": "도구 아크"
+  },
+  "vi": {
+    "prefs.vr.tool_arc": "Vòng cung công cụ"
+  },
+  "zh": {
+    "prefs.vr.tool_arc": "工具弧"
+  }
+}

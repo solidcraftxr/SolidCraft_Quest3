@@ -9,6 +9,7 @@ mod book;
 mod external_corpus;
 mod fast;
 mod features;
+mod headset;
 mod i18n;
 mod icons;
 mod kernel_cases;
@@ -142,6 +143,15 @@ commands:
                   matrix workers across the binaries in flight; explicit RUST_TEST_THREADS and
                   ACTION_MATRIX_JOBS overrides still win
   wasm            cargo check every library crate and the web app for wasm32-unknown-unknown
+  headset [build | install | run | log | control] [--release]
+                  the standalone headset app (apps/solidcraft-headset) as an Android app for a Meta
+                  Quest: its library for arm64 Android (cargo-ndk), the Khronos OpenXR loader
+                  (pinned, checked) and the manifest, packed and signed with the Android debug key
+                  into target/headset/solidcraft-headset.apk (build, the default); install puts it
+                  on the headset connected over USB, run starts it there too, log follows its log;
+                  control [--port P] [--off] opens the app's control channel, forwards it to this
+                  computer and prints (and writes to target/headset/control.json) the
+                  `solidcraft-cli mcp --connect ... --token ...` line for it
   web-offline [DIR]
                   write the web build's service worker (sw.js: offline use, updates); run by
                   Trunk after release builds of apps/solidcraft-web, or on a built site in DIR
@@ -209,6 +219,7 @@ fn main() -> ExitCode {
         Some("fast") => fast::run(&root(), &rest),
         Some("plugin-examples") => plugin_examples::run(&root(), rest.contains(&"--run")),
         Some("wasm") => cmd_wasm(),
+        Some("headset") => headset::run(&root(), &rest),
         Some("web-offline") => web_offline::run(&root(), rest.first().copied()),
         Some("web-offline-test") => {
             let site = rest.iter().position(|a| *a == "--site").and_then(|i| rest.get(i + 1)).copied();

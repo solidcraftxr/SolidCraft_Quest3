@@ -1,0 +1,42 @@
+{
+  "en": {
+    "prefs.vr.belt_locked": "Lock the belt where it stands",
+    "vr.belt_locked": "Belt locked",
+    "vr.belt_unlocked": "Belt unlocked"
+  },
+  "ar": {
+    "prefs.vr.belt_locked": "قفل الحزام في مكانه",
+    "vr.belt_locked": "الحزام مقفل",
+    "vr.belt_unlocked": "الحزام غير مقفل"
+  },
+  "de": {
+    "prefs.vr.belt_locked": "Gürtel an seinem Platz sperren",
+    "vr.belt_locked": "Gürtel gesperrt",
+    "vr.belt_unlocked": "Gürtel entsperrt"
+  },
+  "he": {
+    "prefs.vr.belt_locked": "נעילת החגורה במקומה",
+    "vr.belt_locked": "החגורה נעולה",
+    "vr.belt_unlocked": "החגורה לא נעולה"
+  },
+  "ja": {
+    "prefs.vr.belt_locked": "ベルトをその位置に固定",
+    "vr.belt_locked": "ベルトを固定しました",
+    "vr.belt_unlocked": "ベルトの固定を解除しました"
+  },
+  "ko": {
+    "prefs.vr.belt_locked": "벨트를 제자리에 잠그기",
+    "vr.belt_locked": "벨트 잠김",
+    "vr.belt_unlocked": "벨트 잠금 해제"
+  },
+  "vi": {
+    "prefs.vr.belt_locked": "Khóa thanh đai tại chỗ",
+    "vr.belt_locked": "Đã khóa thanh đai",
+    "vr.belt_unlocked": "Đã mở khóa thanh đai"
+  },
+  "zh": {
+    "prefs.vr.belt_locked": "将腰带锁定在原位",
+    "vr.belt_locked": "腰带已锁定",
+    "vr.belt_unlocked": "腰带已解锁"
+  }
+}

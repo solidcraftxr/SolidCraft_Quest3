@@ -227,7 +227,7 @@ pub(crate) fn profile_plane(app: &SolveApp, sketch: u64) -> Option<solidcore_rec
 /// same rule as the build: To Object on a flat end, Through All (`all`), a nonzero `taper`, Two
 /// Sides (`two_sided`)), and not for an edited extrude kept on its old start at the face's level
 /// (`from_level`). `None` otherwise, so the arrow starts at [`reference_height`] as before.
-fn from_slope_height(
+pub(crate) fn from_slope_height(
     app: &SolveApp,
     d: &Dialog,
     plane: &solidcore_record::Plane,
@@ -256,7 +256,8 @@ fn from_slope_height(
     solidcraft_engine::doc::from_slope_height(&crate::open_meshing::session_world(&app.session), plane, centre, p, to_point, ends)
 }
 
-fn reference_height(app: &SolveApp, d: &Dialog, label: &str, plane: &solidcore_record::Plane, centre: Vec3) -> Option<f64> {
+/// How far above `plane` (through `centre`) the object picked into the input `label` is.
+pub(crate) fn reference_height(app: &SolveApp, d: &Dialog, label: &str, plane: &solidcore_record::Plane, centre: Vec3) -> Option<f64> {
     let point = crate::dialogs::object_point(&d.inputs, label)?;
     let p = point.as_array()?;
     let p = Vec3::new(p.first()?.as_f64()?, p.get(1)?.as_f64()?, p.get(2)?.as_f64()?);

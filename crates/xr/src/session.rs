@@ -12,7 +12,7 @@ mod interop;
 
 use openxr as xr;
 
-use crate::input::{Hand, HandInput, Pulse};
+use crate::input::{Hand, HandInput, Offered, Pulse};
 use crate::plan::{self, ColorFormat, Lifecycle, State, Step};
 use crate::view::{Eye, Fov, Pose};
 
@@ -83,31 +83,60 @@ pub struct Runtime {
 /// take both `XR_EXT_render_model` and `XR_EXT_interaction_render_model`. Their ids are
 /// `XR_EXT_uuid`'s type, asked for where the runtime lists it but never required for them: a
 /// runtime that wants it and does not list it refuses the extras, and VR starts without them.
+/// Where the runtime has no `XR_EXT_render_model`, Meta's own models (`XR_FB_render_model`,
+/// which do not move their parts). The headset's clocks (`XR_EXT_performance_settings`): a
+/// standalone headset keeps them low until it is asked for more. And Meta's passthrough
+/// (`XR_FB_passthrough`), the real room where the runtime offers no alpha-blended view (a Quest).
+/// And Meta's display rates (`XR_FB_display_refresh_rate`): which the headset offers, and asking
+/// for one. And the controllers' sensors, only shown (the Controller inputs window): the Touch
+/// Plus controller's own profile (`XR_META_touch_controller_plus`: the trigger's force, curl,
+/// slide and nearness, the thumb's nearness), and the Touch controller's nearness sensors
+/// (`XR_FB_touch_controller_proximity`) for a runtime that binds the Touch profile.
 fn optional_extensions(available: &xr::ExtensionSet, required: &xr::ExtensionSet) -> xr::ExtensionSet {
     let mut enabled = required.clone();
     enabled.ext_local_floor = available.ext_local_floor;
     enabled.ext_hand_interaction = available.ext_hand_interaction;
+    enabled.meta_touch_controller_plus = available.meta_touch_controller_plus;
+    enabled.fb_touch_controller_proximity = available.fb_touch_controller_proximity;
+    enabled.ext_performance_settings = available.ext_performance_settings;
+    enabled.fb_passthrough = available.fb_passthrough;
+    enabled.fb_display_refresh_rate = available.fb_display_refresh_rate;
     enabled.ext_render_model = available.ext_render_model && available.ext_interaction_render_model;
     enabled.ext_interaction_render_model = enabled.ext_render_model;
     enabled.ext_uuid = enabled.ext_render_model && available.ext_uuid;
+    enabled.fb_render_model = available.fb_render_model && !enabled.ext_render_model;
     enabled
 }
 
 /// What to ask for when the runtime refuses `enabled`, in order: the same without the controller
-/// models (the extensions most likely to need another the runtime does not list), then `required`
-/// alone. A step that asks for nothing less than the one before is left out.
+/// models (the extensions most likely to need another the runtime does not list), then without
+/// Meta's passthrough too, then `required` alone. A step that asks for nothing less than the one
+/// before is left out.
 fn fallbacks(enabled: &xr::ExtensionSet, required: &xr::ExtensionSet) -> Vec<xr::ExtensionSet> {
     let mut steps = Vec::new();
-    if enabled.ext_render_model || enabled.ext_interaction_render_model || enabled.ext_uuid {
+    if enabled.ext_render_model || enabled.ext_interaction_render_model || enabled.ext_uuid || enabled.fb_render_model {
         let mut without_models = enabled.clone();
         without_models.ext_render_model = false;
         without_models.ext_interaction_render_model = false;
         without_models.ext_uuid = required.ext_uuid;
+        without_models.fb_render_model = required.fb_render_model;
         steps.push(without_models);
     }
     let last = steps.last().unwrap_or(enabled);
+    if last.fb_passthrough && !required.fb_passthrough {
+        let mut without_room = last.clone();
+        without_room.fb_passthrough = false;
+        steps.push(without_room);
+    }
+    let last = steps.last().unwrap_or(enabled);
     let more = |a: bool, b: bool| a && !b;
-    if more(last.ext_local_floor, required.ext_local_floor) || more(last.ext_hand_interaction, required.ext_hand_interaction) {
+    if more(last.ext_local_floor, required.ext_local_floor)
+        || more(last.ext_hand_interaction, required.ext_hand_interaction)
+        || more(last.ext_performance_settings, required.ext_performance_settings)
+        || more(last.fb_display_refresh_rate, required.fb_display_refresh_rate)
+        || more(last.meta_touch_controller_plus, required.meta_touch_controller_plus)
+        || more(last.fb_touch_controller_proximity, required.fb_touch_controller_proximity)
+    {
         steps.push(required.clone());
     }
     steps
@@ -124,12 +153,23 @@ impl Runtime {
         }
         let mut required = xr::ExtensionSet::default();
         required.khr_vulkan_enable2 = true;
+        // On Android the runtime is told the app's activity, whose life the session follows.
+        #[cfg(target_os = "android")]
+        {
+            required.khr_android_create_instance = true;
+        }
         let mut enabled = optional_extensions(&available, &required);
         log::info!(
-            "VR: controller models offered: XR_EXT_render_model {}, XR_EXT_interaction_render_model {}, XR_EXT_uuid {}",
+            "VR: controller models offered: XR_EXT_render_model {}, XR_EXT_interaction_render_model {}, XR_EXT_uuid {}, XR_FB_render_model {}; clocks: XR_EXT_performance_settings {}; the real room: XR_FB_passthrough {}; display rates: XR_FB_display_refresh_rate {}; controller sensors: XR_META_touch_controller_plus {}, XR_FB_touch_controller_proximity {}",
             available.ext_render_model,
             available.ext_interaction_render_model,
-            available.ext_uuid
+            available.ext_uuid,
+            available.fb_render_model,
+            available.ext_performance_settings,
+            available.fb_passthrough,
+            available.fb_display_refresh_rate,
+            available.meta_touch_controller_plus,
+            available.fb_touch_controller_proximity
         );
         let app = xr::ApplicationInfo {
             application_name: "SolidCraft",
@@ -143,7 +183,7 @@ impl Runtime {
         // the required ones alone, so the floor and tracked hands stay where only the models fail.
         let mut steps = fallbacks(&enabled, &required).into_iter();
         let instance = loop {
-            match entry.create_instance(&app, &enabled, &[], &()) {
+            match entry.create_instance(&app, &enabled, &[], &interop::platform()?) {
                 Ok(instance) => break instance,
                 Err(e) => match steps.next() {
                     Some(next) => {
@@ -180,6 +220,10 @@ impl Runtime {
                 max_side,
             )
         };
+        let limits = [left, right].map(|v| EyeLimits {
+            recommended: [v.recommended_image_rect_width, v.recommended_image_rect_height],
+            largest: [v.max_image_rect_width, v.max_image_rect_height],
+        });
         let (Some(left), Some(right)) = (size_of(left), size_of(right)) else {
             return Err(Error::Unsupported("the headset recommends no picture size".into()));
         };
@@ -188,9 +232,10 @@ impl Runtime {
         let format = plan::pick_format(&offered).ok_or(Error::NoFormat(offered))?;
         let blends = instance.enumerate_environment_blend_modes(system, kind).unwrap_or_default();
         let blend = blends.first().copied().unwrap_or(xr::EnvironmentBlendMode::OPAQUE);
-        // The real room around the model: the alpha-blended view, where the VR software has one.
-        let see_through = blends.contains(&xr::EnvironmentBlendMode::ALPHA_BLEND);
-        log::info!("VR: the VR software offers the blend modes {blends:?}; the real room (passthrough): {see_through}");
+        // The real room around the model: the alpha-blended view, where the VR software has one,
+        // else Meta's passthrough layer.
+        let room = RealRoom::of(&blends, instance.exts().fb_passthrough.is_some());
+        log::info!("VR: the VR software offers the blend modes {blends:?}; the real room (passthrough): {}", room.describe());
         let space = session
             .create_reference_space(xr::ReferenceSpaceType::LOCAL, xr::Posef::IDENTITY)
             .map_err(|e| Error::xr("creating the room's space", e))?;
@@ -198,11 +243,14 @@ impl Runtime {
         // else the play area's (on the floor, where one was set up), else none.
         let floor_kinds = [local_floor.then_some(xr::ReferenceSpaceType::LOCAL_FLOOR), Some(xr::ReferenceSpaceType::STAGE)];
         let floor = floor_kinds.into_iter().flatten().find_map(|kind| session.create_reference_space(kind, xr::Posef::IDENTITY).ok());
+        let refresh = Refresh::read(&instance, &session);
         let session = Session {
             eyes: None,
             models: Vec::new(),
+            fb_models: Vec::new(),
             models_ask: ModelAsk::default(),
             controls: None,
+            profiles: [None, None],
             floor,
             space,
             stream,
@@ -211,13 +259,20 @@ impl Runtime {
             instance,
             events: xr::EventDataBuffer::new(),
             life: Lifecycle::NEW,
+            recentre: plan::Recentre::default(),
             recentred: false,
             in_frame: false,
             blend,
-            see_through,
+            room,
+            meta_room: None,
             passthrough: false,
             format,
-            eye_sizes: [left, right],
+            limits,
+            max_side,
+            drawn: [left, right],
+            capacity: [left, right],
+            refresh,
+            period: None,
             device: gpu.device.clone(),
         };
         Ok((session, gpu))
@@ -231,6 +286,9 @@ struct Chain {
     _textures: Vec<wgpu::Texture>,
     swapchain: xr::Swapchain<xr::Vulkan>,
     size: [u32; 2],
+    /// The part of the picture drawn this frame, from its top left corner (at most `size`): what
+    /// the runtime is told to show.
+    drawn: [u32; 2],
     /// A picture is acquired and waited for: it must be released before the frame ends.
     held: bool,
 }
@@ -260,12 +318,12 @@ impl Chain {
             return Err(Error::Unsupported("the VR software gave no pictures to draw into".into()));
         }
         let views = textures.iter().map(|t| t.create_view(&wgpu::TextureViewDescriptor::default())).collect();
-        Ok(Chain { views, _textures: textures, swapchain, size, held: false })
+        Ok(Chain { views, _textures: textures, swapchain, size, drawn: size, held: false })
     }
 
-    /// The picture to draw into this frame: acquired and waited for, to be released by
-    /// [`Chain::release`] once the drawing is submitted.
-    fn acquire(&mut self) -> Result<Picture, Error> {
+    /// The picture to draw into this frame, `drawn` of it (at most its size): acquired and waited
+    /// for, to be released by [`Chain::release`] once the drawing is submitted.
+    fn acquire(&mut self, drawn: [u32; 2]) -> Result<Picture, Error> {
         if self.held {
             return Err(Error::Xr { what: "acquiring a picture", code: "the last one was not handed in".into() });
         }
@@ -274,7 +332,8 @@ impl Chain {
         self.held = true;
         self.swapchain.wait_image(xr::Duration::INFINITE).map_err(|e| Error::xr("waiting for a picture", e))?;
         let view = self.views.get(index as usize).cloned().ok_or(Error::Xr { what: "acquiring a picture", code: format!("no picture {index}") })?;
-        Ok(Picture { view, size: self.size })
+        self.drawn = within(drawn, self.size);
+        Ok(Picture { view, size: self.size, drawn: self.drawn })
     }
 
     /// Hand the acquired picture back, if one is held.
@@ -294,11 +353,53 @@ fn texture_format(format: ColorFormat) -> wgpu::TextureFormat {
     }
 }
 
+/// `size` made no bigger than `most` on either side, and at least one pixel.
+fn within(size: [u32; 2], most: [u32; 2]) -> [u32; 2] {
+    [size[0].min(most[0]).max(1), size[1].min(most[1]).max(1)]
+}
+
 /// A picture to draw into this frame.
 pub struct Picture {
     pub view: wgpu::TextureView,
-    /// Its size in pixels.
+    /// Its size in pixels: what a depth buffer drawn with it must be.
     pub size: [u32; 2],
+    /// The part to draw into, from its top left corner (at most `size`): the runtime shows only
+    /// that, stretched over the eye's field of view. The viewport and every picture made for the
+    /// eye (the model's, its depth) follow it.
+    pub drawn: [u32; 2],
+}
+
+/// What the runtime says of one eye's picture size: the size it recommends, and the largest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EyeLimits {
+    recommended: [u32; 2],
+    largest: [u32; 2],
+}
+
+/// The display's refresh rates (`XR_FB_display_refresh_rate`, where the runtime has it).
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Refresh {
+    /// The rates the headset offers (Hz), as the runtime lists them; empty without the extension.
+    offered: Vec<f32>,
+    /// The rate it runs at now (Hz), as last read or reported.
+    current: Option<f32>,
+    /// What was last asked for (0: the headset's own, the start).
+    asked: f32,
+}
+
+impl Refresh {
+    /// The rates offered and the one running, where the extension is on.
+    fn read(instance: &xr::Instance, session: &xr::Session<xr::Vulkan>) -> Refresh {
+        // The crate's calls take for granted that the extension is on (they panic otherwise).
+        if instance.exts().fb_display_refresh_rate.is_none() {
+            return Refresh::default();
+        }
+        let offered: Vec<f32> =
+            session.enumerate_display_refresh_rates().unwrap_or_default().into_iter().filter(|r| r.is_finite() && *r > 0.0).collect();
+        let current = session.get_display_refresh_rate().ok().filter(|r| r.is_finite() && *r > 0.0);
+        log::info!("VR: the display offers {offered:?} Hz, and runs at {current:?} Hz");
+        Refresh { offered, current, asked: 0.0 }
+    }
 }
 
 /// One frame of the headset.
@@ -402,19 +503,123 @@ pub enum Status {
     Closed,
 }
 
+/// How the VR software shows the real room around what is drawn ([`Session::real_room`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RealRoom {
+    /// It cannot (or Meta's passthrough failed in this session): the room stays drawn.
+    None,
+    /// The alpha-blended view (`ALPHA_BLEND`): the pictures' alpha lets the room through.
+    AlphaBlend,
+    /// Meta's passthrough (`XR_FB_passthrough`, a Quest's own runtime): the cameras' picture as
+    /// a layer under the drawn one, which is blended over it by its alpha.
+    Meta,
+}
+
+impl RealRoom {
+    /// How the real room can be shown, from the environment blend modes the runtime offers and
+    /// whether Meta's passthrough was enabled: the alpha-blended view where there is one (the
+    /// runtime's own way, nothing to start), else Meta's layer, else not at all.
+    fn of(blends: &[xr::EnvironmentBlendMode], meta: bool) -> RealRoom {
+        if blends.contains(&xr::EnvironmentBlendMode::ALPHA_BLEND) {
+            RealRoom::AlphaBlend
+        } else if meta {
+            RealRoom::Meta
+        } else {
+            RealRoom::None
+        }
+    }
+
+    /// Its name in `vr.state`.
+    pub fn name(self) -> &'static str {
+        match self {
+            RealRoom::None => "none",
+            RealRoom::AlphaBlend => "alpha_blend",
+            RealRoom::Meta => "meta_passthrough",
+        }
+    }
+
+    /// How it is shown, for the log.
+    fn describe(self) -> &'static str {
+        match self {
+            RealRoom::None => "not offered",
+            RealRoom::AlphaBlend => "offered, as the alpha-blended view",
+            RealRoom::Meta => "offered, as Meta's passthrough (XR_FB_passthrough), a layer under the drawn picture",
+        }
+    }
+}
+
+/// Meta's passthrough while it shows: the cameras' feed and its layer all around
+/// (`RECONSTRUCTION`), both made running; the frame hands the layer in under the drawn one
+/// (`interop::passthrough`). Dropped, the runtime destroys them (the layer first) and the cameras
+/// stop. Made each time the room is shown rather than paused and started again: the `openxr`
+/// crate's `Passthrough::start` calls `xrPassthroughPauseFB` (0.22), so a paused feed could not
+/// be started through it, and a stopped one gives the headset its clocks back.
+struct MetaRoom {
+    layer: xr::PassthroughLayerFB,
+    _feed: xr::Passthrough,
+}
+
+impl MetaRoom {
+    /// The cameras' feed and its layer, running.
+    fn start(instance: &xr::Instance, session: &xr::Session<xr::Vulkan>) -> Result<MetaRoom, Error> {
+        // The crate's calls take for granted that the extension is on (they panic otherwise).
+        if instance.exts().fb_passthrough.is_none() {
+            return Err(Error::Unsupported("XR_FB_passthrough is not enabled".into()));
+        }
+        let running = xr::PassthroughFlagsFB::IS_RUNNING_AT_CREATION;
+        let feed = session.create_passthrough(running).map_err(|e| Error::xr("starting the passthrough", e))?;
+        let layer = session
+            .create_passthrough_layer(&feed, running, xr::PassthroughLayerPurposeFB::RECONSTRUCTION)
+            .map_err(|e| Error::xr("making the passthrough's layer", e))?;
+        Ok(MetaRoom { layer, _feed: feed })
+    }
+}
+
+/// What the runtime's news about Meta's passthrough (`XrEventDataPassthroughStateChangedFB`)
+/// asks of the session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PassthroughNews {
+    /// It failed for good: the room stays drawn for the rest of the session.
+    GiveUp,
+    /// It must be made again: let go of it; the next frame that wants the room makes it anew.
+    Remake,
+    /// It stopped a moment, or came back: the runtime handles it, the log says so.
+    Note,
+}
+
+/// What `flags` ask of the session (the worst of them).
+fn passthrough_news(flags: xr::PassthroughStateChangedFlagsFB) -> PassthroughNews {
+    use xr::PassthroughStateChangedFlagsFB as F;
+    if flags.contains(F::NON_RECOVERABLE_ERROR) {
+        PassthroughNews::GiveUp
+    } else if flags.contains(F::REINIT_REQUIRED) {
+        PassthroughNews::Remake
+    } else {
+        PassthroughNews::Note
+    }
+}
+
 /// A running OpenXR session on the window's device.
 pub struct Session {
     // Dropped in this order: the pictures, the room, the frame handles and the session all go
     // before the device they were made on.
     eyes: Option<[Chain; 2]>,
+    /// Meta's passthrough while the real room shows that way ([`RealRoom::Meta`]).
+    meta_room: Option<MetaRoom>,
     /// The models of the controllers held (`XR_EXT_render_model`), where the runtime has them.
     /// Dropped before the controls: the runtime made them from the bound controllers.
     models: Vec<interop::RawModel>,
+    /// Meta's models of the two controllers (`XR_FB_render_model`), where the runtime has those
+    /// instead: each one's id and hand (its pose is the hand's grip).
+    fb_models: Vec<([u8; 16], usize)>,
     /// When the models are asked for again: the controllers changed (or were just attached), or
     /// asking failed.
     models_ask: ModelAsk,
     /// The controllers, once [`Session::attach_controls`] made them.
     controls: Option<controls::Controls>,
+    /// Each hand's interaction profile as the runtime last said it bound it (left first; `None`:
+    /// none yet, or no controller), read when the controls are attached and when it changes.
+    profiles: [Option<String>; 2],
     /// A space on the floor under the user, where the runtime has one.
     floor: Option<xr::Space>,
     space: xr::Space,
@@ -424,17 +629,30 @@ pub struct Session {
     instance: xr::Instance,
     events: xr::EventDataBuffer,
     life: Lifecycle,
-    /// The VR software recentred the room since [`Session::recentred`] last asked.
+    /// A recentring of the room the VR software announced, until the frame it takes effect in.
+    recentre: plan::Recentre,
+    /// The VR software recentred the room since [`Session::recentred`] last asked: a frame was
+    /// begun in the room as it now is.
     recentred: bool,
     /// Between a begun and an ended frame.
     in_frame: bool,
     blend: xr::EnvironmentBlendMode,
-    /// The VR software can show the real room around what is drawn (`ALPHA_BLEND`).
-    see_through: bool,
+    /// How the VR software can show the real room around what is drawn: [`RealRoom::None`] too
+    /// once Meta's passthrough failed in this session.
+    room: RealRoom,
     /// The real room is shown where nothing is drawn ([`Session::set_passthrough`]).
     passthrough: bool,
     format: ColorFormat,
-    eye_sizes: [[u32; 2]; 2],
+    /// Each eye's sizes as the runtime says them, and the device's largest texture side.
+    limits: [EyeLimits; 2],
+    max_side: u32,
+    /// The size each eye is drawn at ([`Session::set_render_scale`]).
+    drawn: [[u32; 2]; 2],
+    /// The size each eye's pictures are made at: the most the render setting can draw.
+    capacity: [[u32; 2]; 2],
+    refresh: Refresh,
+    /// How long a frame of the headset lasts, as the runtime last predicted it.
+    period: Option<std::time::Duration>,
     device: wgpu::Device,
 }
 
@@ -461,12 +679,13 @@ fn pixel_rect(size: [u32; 2]) -> xr::Rect2Di {
     }
 }
 
-/// One eye of the room's layer: the whole of `chain`'s picture, seen as `view` was located.
+/// One eye of the room's layer: the part of `chain`'s picture drawn this frame, seen as `view` was
+/// located.
 fn eye_layer<'a>(chain: &'a Chain, view: &xr::View) -> xr::CompositionLayerProjectionView<'a, xr::Vulkan> {
     xr::CompositionLayerProjectionView::new()
         .pose(view.pose)
         .fov(view.fov)
-        .sub_image(xr::SwapchainSubImage::new().swapchain(&chain.swapchain).image_array_index(0).image_rect(pixel_rect(chain.size)))
+        .sub_image(xr::SwapchainSubImage::new().swapchain(&chain.swapchain).image_array_index(0).image_rect(pixel_rect(chain.drawn)))
 }
 
 /// A runtime's pose as [`Pose`].
@@ -481,9 +700,76 @@ impl Session {
         texture_format(self.format)
     }
 
-    /// The size of an eye's picture (pixels).
+    /// The size `eye` is drawn at this frame (pixels): the part of its picture
+    /// ([`Picture::drawn`]) the next [`Session::eye_picture`] hands out.
     pub fn eye_size(&self, eye: usize) -> [u32; 2] {
-        self.eye_sizes.get(eye).copied().unwrap_or(self.eye_sizes[0])
+        let eye = eye.min(1);
+        let drawn = self.drawn[eye];
+        match &self.eyes {
+            Some(chains) => within(drawn, chains[eye].size),
+            None => within(drawn, self.capacity[eye]),
+        }
+    }
+
+    /// The size the eyes would be drawn at `scale` times the runtime's recommended size, within
+    /// the headset's and the device's limits (left, right); `None` where it recommends none.
+    pub fn eye_size_at(&self, scale: f32) -> Option<[[u32; 2]; 2]> {
+        let at = |l: &EyeLimits| plan::scaled_eye_size(l.recommended, l.largest, self.max_side, scale);
+        Some([at(&self.limits[0])?, at(&self.limits[1])?])
+    }
+
+    /// Draw the eyes at `scale` times the runtime's recommended size (1: as recommended), their
+    /// pictures made for `most` times it (at least `scale`): so a scale changed within `most` is a
+    /// smaller or bigger part of the same pictures, and needs no new ones. Pictures too small for
+    /// a new `most` are made again between frames (after the frame being drawn is handed in).
+    /// Called every frame with what the settings ask: only a change does anything.
+    pub fn set_render_scale(&mut self, scale: f32, most: f32) {
+        let most = if most.is_finite() { most.max(scale) } else { scale };
+        let (Some(drawn), Some(capacity)) = (self.eye_size_at(scale), self.eye_size_at(most)) else { return };
+        self.drawn = drawn;
+        if capacity != self.capacity {
+            log::info!("VR: the eyes' pictures are {} × {} for the render resolution set", capacity[0][0], capacity[0][1]);
+            self.capacity = capacity;
+        }
+    }
+
+    /// The display rates the headset offers (Hz); empty where the runtime cannot say
+    /// (`XR_FB_display_refresh_rate`).
+    pub fn refresh_rates(&self) -> &[f32] {
+        &self.refresh.offered
+    }
+
+    /// The rate the display runs at now (Hz): as the runtime reports it, else from how long it
+    /// predicts a frame lasts; `None` before the first frame where it cannot say.
+    pub fn refresh_rate(&self) -> Option<f32> {
+        self.refresh.current.or_else(|| self.period.filter(|p| !p.is_zero()).map(|p| (1.0 / p.as_secs_f64()) as f32))
+    }
+
+    /// How long a frame may take: one period of the display at the rate it runs at now.
+    pub fn frame_budget(&self) -> Option<std::time::Duration> {
+        match self.refresh.current {
+            Some(rate) => std::time::Duration::try_from_secs_f64(1.0 / f64::from(rate)).ok(),
+            None => self.period.filter(|p| !p.is_zero()),
+        }
+    }
+
+    /// Ask the display to run at `hz` (0: the headset's own) where the headset offers it
+    /// (`XR_FB_display_refresh_rate`); a rate it does not offer asks for its own. Called every
+    /// frame with what the settings ask: only a change asks the runtime. The runtime says when
+    /// the rate changed (`Session::poll`). A refusal is said in the log once.
+    pub fn request_refresh_rate(&mut self, hz: f32) {
+        if self.instance.exts().fb_display_refresh_rate.is_none() || !self.life.running {
+            return;
+        }
+        let rate = plan::refresh_request(&self.refresh.offered, hz);
+        if rate == self.refresh.asked {
+            return;
+        }
+        self.refresh.asked = rate;
+        match self.session.request_display_refresh_rate(rate) {
+            Ok(()) => log::info!("VR: the display is asked to run at {}", if rate > 0.0 { format!("{rate} Hz") } else { "its own rate".into() }),
+            Err(e) => log::warn!("VR: the display did not take the rate {rate} Hz: {e}"),
+        }
     }
 
     /// Take the runtime's news: begin the frames when it is ready for them, end them when it
@@ -496,12 +782,36 @@ impl Session {
                 None => break,
                 Some(xr::Event::SessionStateChanged(e)) => state_of(e.state()),
                 Some(xr::Event::InstanceLossPending(_)) => State::LossPending,
-                Some(xr::Event::ReferenceSpaceChangePending(_)) => {
-                    self.recentred = true;
+                // The room's space changes at a time of its own, which may be after the frame
+                // drawn now: it counts from the frame shown then ([`Session::begin_frame`]).
+                Some(xr::Event::ReferenceSpaceChangePending(e)) => {
+                    self.recentre.pending(e.change_time().as_nanos());
                     continue;
                 }
                 Some(xr::Event::InteractionRenderModelsChangedEXT) => {
                     self.models_ask.changed();
+                    continue;
+                }
+                // Other controllers picked up, or the runtime bound them: which profile it chose.
+                Some(xr::Event::InteractionProfileChanged(_)) => {
+                    self.read_profiles();
+                    continue;
+                }
+                // The headset is getting hot, or has cooled: its clocks follow on their own.
+                Some(xr::Event::PerfSettingsEXT(e)) => {
+                    log::info!("VR: the headset's {:?} is {:?} now ({:?})", e.domain(), e.to_level(), e.sub_domain());
+                    continue;
+                }
+                Some(xr::Event::PassthroughStateChangedFB(e)) => {
+                    let flags = e.flags();
+                    self.passthrough_changed(flags);
+                    continue;
+                }
+                // The frame budget follows the rate the display runs at.
+                Some(xr::Event::DisplayRefreshRateChangedFB(e)) => {
+                    let (from, to) = (e.from_display_refresh_rate(), e.to_display_refresh_rate());
+                    log::info!("VR: the display runs at {to} Hz now (it ran at {from} Hz)");
+                    self.refresh.current = Some(to).filter(|r| r.is_finite() && *r > 0.0);
                     continue;
                 }
                 Some(_) => continue,
@@ -511,6 +821,7 @@ impl Session {
                 Step::Stay | Step::Close => {}
                 Step::Begin => {
                     self.session.begin(xr::ViewConfigurationType::PRIMARY_STEREO).map_err(|e| Error::xr("beginning the session", e))?;
+                    self.raise_clocks();
                 }
                 Step::End => {
                     self.session.end().map_err(|e| Error::xr("ending the session", e))?;
@@ -547,8 +858,14 @@ impl Session {
             return Ok(None);
         }
         let state = self.waiter.wait().map_err(|e| Error::xr("waiting for the headset's frame", e))?;
+        self.period = u64::try_from(state.predicted_display_period.as_nanos()).ok().filter(|n| *n > 0).map(std::time::Duration::from_nanos);
         self.stream.begin().map_err(|e| Error::xr("beginning the frame", e))?;
         self.in_frame = true;
+        // A recentring announced takes effect in this frame or took effect before it: the head
+        // read below is in the room as it now is.
+        if self.recentre.due(state.predicted_display_time.as_nanos()) {
+            self.recentred = true;
+        }
         let located = self.session.locate_views(xr::ViewConfigurationType::PRIMARY_STEREO, state.predicted_display_time, &self.space);
         let (views, eyes) = match located {
             Ok((flags, views)) if flags.contains(xr::ViewStateFlags::ORIENTATION_VALID | xr::ViewStateFlags::POSITION_VALID) => {
@@ -576,27 +893,86 @@ impl Session {
         Ok(Some(Frame { time: state.predicted_display_time, views, should_render: state.should_render, eyes }))
     }
 
+    /// Ask for the clocks a frame's work needs: the CPU's and the GPU's kept high
+    /// (`SUSTAINED_HIGH`, the most a headset holds without overheating), as each frame lays out
+    /// SolidCraft's whole window beside drawing the eyes. A runtime that refuses keeps its own
+    /// clocks, and the log says so.
+    fn raise_clocks(&self) {
+        use xr::sys::{PerfSettingsDomainEXT as Domain, PerfSettingsLevelEXT as Level};
+        for domain in [Domain::CPU, Domain::GPU] {
+            match interop::set_performance_level(&self.instance, &self.session, domain, Level::SUSTAINED_HIGH) {
+                Ok(true) => log::info!("VR: the headset's {domain:?} clocks are kept high"),
+                Ok(false) => {}
+                Err(e) => log::info!("VR: the headset's {domain:?} clocks were not raised: {e}"),
+            }
+        }
+    }
+
     /// Read the controllers from now on ([`Session::hands`]): make the actions, suggest the
     /// bindings of [`crate::input::PROFILES`] and attach them. Once a session; a second call
     /// changes nothing. A session without it never asks the runtime for the controllers, so
     /// they stay with whatever else uses them.
     pub fn attach_controls(&mut self) -> Result<(), Error> {
         if self.controls.is_none() {
-            let hands_tracked = self.instance.exts().ext_hand_interaction.is_some();
-            self.controls = Some(controls::Controls::new(&self.instance, &self.session, hands_tracked)?);
+            self.controls = Some(controls::Controls::new(&self.instance, &self.session, self.input_extensions())?);
             self.models_ask.changed();
+            self.read_profiles();
         }
         Ok(())
+    }
+
+    /// The extensions this session has that change which controller inputs it binds.
+    pub fn input_extensions(&self) -> Offered {
+        let exts = self.instance.exts();
+        Offered {
+            hands_tracked: exts.ext_hand_interaction.is_some(),
+            touch_plus: exts.meta_touch_controller_plus.is_some(),
+            touch_proximity: exts.fb_touch_controller_proximity.is_some(),
+        }
+    }
+
+    /// Each hand's interaction profile as the runtime bound it (left first), e.g.
+    /// `/interaction_profiles/meta/touch_controller_plus`; `None` while it has bound none (no
+    /// controller, or the session not focused yet).
+    pub fn interaction_profiles(&self) -> &[Option<String>; 2] {
+        &self.profiles
+    }
+
+    /// Read each hand's interaction profile now (`xrGetCurrentInteractionProfile`); a runtime that
+    /// refuses leaves none, and the log says why.
+    fn read_profiles(&mut self) {
+        let Some(controls) = &self.controls else { return };
+        let read = |hand: xr::Path| -> Option<String> {
+            match self.session.current_interaction_profile(hand) {
+                Ok(profile) if profile != xr::Path::NULL => self.instance.path_to_string(profile).ok(),
+                Ok(_) => None,
+                Err(e) => {
+                    log::debug!("VR: the controllers' profile was not read: {e}");
+                    None
+                }
+            }
+        };
+        let profiles = controls.hand_paths().map(read);
+        if profiles != self.profiles {
+            log::info!("VR: the controllers are bound as {profiles:?} (left, right)");
+            self.profiles = profiles;
+        }
     }
 
     /// The models of the controllers held, when they changed since the last call (the user
     /// picked up other controllers, or the runtime found them): every model now, each with its
     /// asset. `None` when nothing changed, and always where the runtime does not hand out models
-    /// (`XR_EXT_render_model`); the app then draws its own marks. Asking that failed or found none
-    /// is tried again a little later, a few times ([`ModelAsk`]); meanwhile there are no models.
+    /// (`XR_EXT_render_model`, or Meta's `XR_FB_render_model`); the app then draws its own marks.
+    /// Asking that failed or found none (with Meta's, fewer than both hands' models) is tried
+    /// again a little later, a few times ([`ModelAsk`]); meanwhile there are no models.
     pub fn new_controller_models(&mut self) -> Option<Vec<ModelAsset>> {
-        if !self.models_ask.due() || self.controls.is_none() || self.instance.exts().ext_render_model.is_none() {
+        let exts = self.instance.exts();
+        let (ext, fb) = (exts.ext_render_model.is_some(), exts.fb_render_model.is_some());
+        if !self.models_ask.due() || self.controls.is_none() || !(ext || fb) {
             return None;
+        }
+        if !ext {
+            return Some(self.new_fb_models());
         }
         self.models.clear();
         let path = |p: &str| self.instance.string_to_path(p).ok();
@@ -627,10 +1003,36 @@ impl Session {
         )
     }
 
+    /// Meta's models of the two controllers now ([`Session::new_controller_models`]).
+    fn new_fb_models(&mut self) -> Vec<ModelAsset> {
+        self.fb_models.clear();
+        match interop::fb_models::controller_models(&self.instance, &self.session) {
+            Ok(models) => {
+                // A controller still off, or not found yet: asked again a little later.
+                if models.len() < interop::fb_models::PATHS.len() {
+                    self.models_ask.failed();
+                }
+                let held = |m: &interop::fb_models::FbModel| Hand::BOTH.get(m.hand).copied();
+                self.fb_models = models.iter().map(|m| (m.cache, m.hand)).collect();
+                models.into_iter().map(|m| ModelAsset { cache: m.cache, hand: held(&m), glb: m.glb, nodes: Vec::new() }).collect()
+            }
+            Err(e) => {
+                log::info!("VR: no controller models: {e}");
+                self.models_ask.failed();
+                Vec::new()
+            }
+        }
+    }
+
     /// Where each controller model (in the order [`Session::new_controller_models`] gave them)
-    /// is when `frame` is shown, and how its moving parts stand.
+    /// is when `frame` is shown, and how its moving parts stand (Meta's models: at the hand's
+    /// grip, their parts where the asset has them).
     pub fn controller_models(&self, frame: &Frame) -> Vec<ModelPose> {
         let valid = xr::SpaceLocationFlags::ORIENTATION_VALID | xr::SpaceLocationFlags::POSITION_VALID;
+        let fb = self.fb_models.iter().map(|&(cache, hand)| {
+            let pose = self.controls.as_ref().and_then(|c| c.grip(&self.session, &self.space, frame.time, hand)).filter(|p| p.axes().is_some());
+            ModelPose { cache, hand: Hand::BOTH.get(hand).copied(), pose, nodes: Vec::new() }
+        });
         self.models
             .iter()
             .map(|m| {
@@ -644,6 +1046,7 @@ impl Session {
                 let nodes = m.state(frame.time).map(|states| states.into_iter().map(|(p, v)| (pose_of(p), v)).collect()).unwrap_or_default();
                 ModelPose { cache: m.cache, hand: m.hand.map(|i| Hand::BOTH[i]), pose, nodes }
             })
+            .chain(fb)
             .collect()
     }
 
@@ -672,15 +1075,73 @@ impl Session {
     }
 
     /// Show the real room where nothing is drawn (a picture's alpha below one lets it through),
-    /// or not; where the VR software cannot (`false` back), the room stays as drawn.
+    /// or not; where the VR software cannot (`false` back), the room stays as drawn. Called every
+    /// frame with what the user wants: only a change does anything. Meta's passthrough starts
+    /// (its cameras and layer made) when the room is first wanted, and stops when it is not; one
+    /// that fails to start is said in the log and not tried again in this session, and the room
+    /// stays drawn. It never fails the session.
     pub fn set_passthrough(&mut self, on: bool) -> bool {
-        self.passthrough = on && self.see_through;
-        self.see_through
+        match self.room {
+            RealRoom::None => self.passthrough = false,
+            RealRoom::AlphaBlend => self.passthrough = on,
+            RealRoom::Meta => self.show_meta_room(on),
+        }
+        self.room != RealRoom::None
+    }
+
+    /// Start or stop Meta's passthrough as `on` asks ([`Session::set_passthrough`]).
+    fn show_meta_room(&mut self, on: bool) {
+        if on && self.meta_room.is_none() {
+            match MetaRoom::start(&self.instance, &self.session) {
+                Ok(room) => {
+                    // Meta caps a Quest 3's clocks while its passthrough runs (CPU level 3, GPU
+                    // level 2), whatever the app asked for: the frame report reads differently.
+                    log::info!(
+                        "VR: the real room shows (XR_FB_passthrough, under the drawn picture); while it does the headset caps its clocks (a Quest 3: CPU level 3, GPU level 2), so read the frame report with that in mind"
+                    );
+                    self.meta_room = Some(room);
+                }
+                Err(e) => {
+                    log::warn!("VR: the real room cannot be shown ({e}); it stays drawn for this session");
+                    self.room = RealRoom::None;
+                }
+            }
+        } else if !on && self.meta_room.take().is_some() {
+            log::info!("VR: the real room is hidden (XR_FB_passthrough stopped): the headset's clocks are its own again");
+        }
+        self.passthrough = on && self.meta_room.is_some();
+    }
+
+    /// The runtime's news about Meta's passthrough: given up for good, made again by the next
+    /// frame that wants it, or only said in the log.
+    fn passthrough_changed(&mut self, flags: xr::PassthroughStateChangedFlagsFB) {
+        match passthrough_news(flags) {
+            PassthroughNews::GiveUp => {
+                log::warn!("VR: the real room stopped for good (XR_FB_passthrough: {flags:?}); it stays drawn for this session");
+                self.meta_room = None;
+                self.passthrough = false;
+                if self.room == RealRoom::Meta {
+                    self.room = RealRoom::None;
+                }
+            }
+            PassthroughNews::Remake => {
+                log::info!("VR: the passthrough asks to be made again ({flags:?})");
+                self.meta_room = None;
+                self.passthrough = false;
+            }
+            PassthroughNews::Note => log::info!("VR: the passthrough says {flags:?}"),
+        }
     }
 
     /// Whether the real room shows where nothing is drawn: the pictures' alpha counts.
     pub fn passthrough(&self) -> bool {
         self.passthrough
+    }
+
+    /// How the VR software shows the real room ([`RealRoom::None`]: it cannot, or Meta's
+    /// passthrough failed in this session).
+    pub fn real_room(&self) -> RealRoom {
+        self.room
     }
 
     /// Vibrate `hand`'s controller (nothing before [`Session::attach_controls`]).
@@ -695,11 +1156,12 @@ impl Session {
     pub fn eye_picture(&mut self, eye: usize) -> Result<Picture, Error> {
         if self.eyes.is_none() {
             let make = |size| Chain::new(&self.session, &self.device, self.format, size);
-            self.eyes = Some([make(self.eye_sizes[0])?, make(self.eye_sizes[1])?]);
+            self.eyes = Some([make(self.capacity[0])?, make(self.capacity[1])?]);
         }
+        let drawn = self.eye_size(eye);
         let chain =
             self.eyes.as_mut().and_then(|eyes| eyes.get_mut(eye)).ok_or(Error::Xr { what: "acquiring a picture", code: format!("no eye {eye}") })?;
-        chain.acquire()
+        chain.acquire(drawn)
     }
 
     /// Hand the frame in: the eyes' pictures as the view of the room when `eyes` (both were drawn
@@ -719,18 +1181,44 @@ impl Session {
             }
             _ => None,
         };
-        // With the real room shown, the pictures' alpha says where it shows through.
+        // With the real room shown, the pictures' alpha says where it shows through. Their
+        // colours are already multiplied by it (the model's picture is, and everything drawn
+        // over it blends premultiplied), as a layer's are taken unless `UNPREMULTIPLIED_ALPHA`.
         let flags = if self.passthrough { xr::CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA } else { xr::CompositionLayerFlags::EMPTY };
         let projection =
             projection_views.as_ref().map(|views| xr::CompositionLayerProjection::new().layer_flags(flags).space(&self.space).views(views));
-        let mut layers: Vec<&xr::CompositionLayerBase<'_, xr::Vulkan>> = Vec::with_capacity(1);
+        // Meta's passthrough: the cameras' layer first, under the drawn one.
+        let meta = self
+            .meta_room
+            .as_ref()
+            .filter(|_| self.passthrough)
+            .map(|room| interop::passthrough::PassthroughLayer::new(&room.layer, xr::CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA));
+        let mut layers: Vec<&xr::CompositionLayerBase<'_, xr::Vulkan>> = Vec::with_capacity(2);
+        if let Some(meta) = &meta {
+            layers.push(meta.as_base());
+        }
         if let Some(projection) = &projection {
             layers.push(projection);
         }
-        let blend = if self.passthrough { xr::EnvironmentBlendMode::ALPHA_BLEND } else { self.blend };
+        // The alpha-blended view is the environment's blend mode; Meta's layer goes with the
+        // runtime's own (opaque).
+        let blend = if self.passthrough && self.room == RealRoom::AlphaBlend { xr::EnvironmentBlendMode::ALPHA_BLEND } else { self.blend };
         let ended = self.stream.end(frame.time, blend, &layers).map_err(|e| Error::xr("handing the frame in", e));
+        drop(layers);
+        // Between frames: pictures too small for the render setting are let go once the frame is
+        // handed in, and the next frame makes them at the size it needs.
+        if self.eyes.as_ref().is_some_and(|chains| needs_bigger(chains.iter().map(|c| c.size), &self.capacity))
+            && let Some(chains) = self.eyes.take()
+        {
+            retire(&self.device, chains);
+        }
         released.and(ended)
     }
+}
+
+/// Whether pictures of `sizes` are too small for `wanted` (eye by eye) on either side.
+fn needs_bigger(sizes: impl IntoIterator<Item = [u32; 2]>, wanted: &[[u32; 2]; 2]) -> bool {
+    sizes.into_iter().zip(wanted).any(|(have, want)| have[0] < want[0] || have[1] < want[1])
 }
 
 /// Let go of `chains`: the device frees its views of their pictures (once the drawing that used
@@ -814,6 +1302,149 @@ mod tests {
         assert!(!steps[0].ext_render_model && steps[0].khr_vulkan_enable2);
         // Nothing optional: the first refusal is the answer.
         assert!(fallbacks(&required, &required).is_empty());
+    }
+
+    /// Meta's controller models are asked for only where the runtime has no `XR_EXT_render_model`
+    /// (whose models move their parts), and go in the first refusal with the others.
+    #[test]
+    fn metas_controller_models_stand_in_for_the_cross_vendor_ones() {
+        let mut required = xr::ExtensionSet::default();
+        required.khr_vulkan_enable2 = true;
+        let mut available = required.clone();
+        available.fb_render_model = true;
+        let enabled = optional_extensions(&available, &required);
+        assert!(enabled.fb_render_model);
+        let steps = fallbacks(&enabled, &required);
+        assert!(!steps[0].fb_render_model && steps[0].khr_vulkan_enable2);
+        available.ext_render_model = true;
+        available.ext_interaction_render_model = true;
+        let enabled = optional_extensions(&available, &required);
+        assert!(enabled.ext_render_model && !enabled.fb_render_model);
+    }
+
+    /// The headset's clocks are asked for where the runtime lists them, and a refusal of only
+    /// them still falls back to the required extensions.
+    #[test]
+    fn the_clocks_are_asked_for_where_offered_and_dropped_on_a_refusal() {
+        let mut required = xr::ExtensionSet::default();
+        required.khr_vulkan_enable2 = true;
+        assert!(!optional_extensions(&required, &required).ext_performance_settings);
+        let mut available = required.clone();
+        available.ext_performance_settings = true;
+        let enabled = optional_extensions(&available, &required);
+        assert!(enabled.ext_performance_settings);
+        let steps = fallbacks(&enabled, &required);
+        assert_eq!(steps.len(), 1);
+        assert!(!steps[0].ext_performance_settings && steps[0].khr_vulkan_enable2);
+    }
+
+    /// Meta's passthrough is asked for where the runtime lists it; a refusal drops it after the
+    /// controller models and before the floor and tracked hands, and a refusal of it alone falls
+    /// back to the required extensions.
+    #[test]
+    fn metas_passthrough_is_asked_for_where_offered_and_dropped_after_the_models() {
+        let mut required = xr::ExtensionSet::default();
+        required.khr_vulkan_enable2 = true;
+        assert!(!optional_extensions(&required, &required).fb_passthrough);
+        let mut available = required.clone();
+        available.fb_passthrough = true;
+        let enabled = optional_extensions(&available, &required);
+        assert!(enabled.fb_passthrough);
+        let steps = fallbacks(&enabled, &required);
+        assert_eq!(steps.len(), 1);
+        assert!(!steps[0].fb_passthrough && steps[0].khr_vulkan_enable2);
+        // With the models, the floor and the hands: models first, then the room, then the rest.
+        available.fb_render_model = true;
+        available.ext_local_floor = true;
+        available.ext_hand_interaction = true;
+        let steps = fallbacks(&optional_extensions(&available, &required), &required);
+        assert_eq!(steps.len(), 3);
+        assert!(!steps[0].fb_render_model && steps[0].fb_passthrough && steps[0].ext_local_floor);
+        assert!(!steps[1].fb_passthrough && steps[1].ext_local_floor && steps[1].ext_hand_interaction);
+        assert!(!steps[2].ext_local_floor && !steps[2].fb_passthrough && steps[2].khr_vulkan_enable2);
+    }
+
+    /// Meta's display rates are asked for where the runtime lists them, and a refusal of only them
+    /// falls back to the required extensions.
+    #[test]
+    fn the_display_rates_are_asked_for_where_offered_and_dropped_on_a_refusal() {
+        let mut required = xr::ExtensionSet::default();
+        required.khr_vulkan_enable2 = true;
+        assert!(!optional_extensions(&required, &required).fb_display_refresh_rate);
+        let mut available = required.clone();
+        available.fb_display_refresh_rate = true;
+        let enabled = optional_extensions(&available, &required);
+        assert!(enabled.fb_display_refresh_rate);
+        let steps = fallbacks(&enabled, &required);
+        assert_eq!(steps.len(), 1);
+        assert!(!steps[0].fb_display_refresh_rate && steps[0].khr_vulkan_enable2);
+        // With the models: they go first, the rates stay with the floor.
+        available.fb_render_model = true;
+        let steps = fallbacks(&optional_extensions(&available, &required), &required);
+        assert_eq!(steps.len(), 2);
+        assert!(!steps[0].fb_render_model && steps[0].fb_display_refresh_rate);
+        assert!(!steps[1].fb_display_refresh_rate);
+    }
+
+    /// The controllers' sensor extensions (the Touch Plus profile, the Touch controller's
+    /// nearness) are asked for only where the runtime lists them, and a refusal falls back to the
+    /// required extensions without them.
+    #[test]
+    fn the_controller_sensor_extensions_are_asked_for_where_offered() {
+        let mut required = xr::ExtensionSet::default();
+        required.khr_vulkan_enable2 = true;
+        let none = optional_extensions(&required, &required);
+        assert!(!none.meta_touch_controller_plus && !none.fb_touch_controller_proximity);
+        let mut available = required.clone();
+        available.meta_touch_controller_plus = true;
+        let enabled = optional_extensions(&available, &required);
+        assert!(enabled.meta_touch_controller_plus && !enabled.fb_touch_controller_proximity);
+        available.fb_touch_controller_proximity = true;
+        let enabled = optional_extensions(&available, &required);
+        assert!(enabled.meta_touch_controller_plus && enabled.fb_touch_controller_proximity);
+        let steps = fallbacks(&enabled, &required);
+        assert_eq!(steps.len(), 1);
+        assert!(!steps[0].meta_touch_controller_plus && !steps[0].fb_touch_controller_proximity && steps[0].khr_vulkan_enable2);
+    }
+
+    /// The eyes' pictures are made again only when the render setting needs more pixels than they
+    /// have on a side: a smaller setting draws a part of the same pictures.
+    #[test]
+    fn the_pictures_are_made_again_only_for_a_bigger_setting() {
+        let have = [[1680, 1760], [1680, 1760]];
+        assert!(!needs_bigger(have, &[[1680, 1760], [1680, 1760]]));
+        assert!(!needs_bigger(have, &[[1176, 1232], [1176, 1232]]));
+        assert!(needs_bigger(have, &[[2184, 2288], [2184, 2288]]));
+        assert!(needs_bigger(have, &[[1680, 1760], [1680, 1761]]), "one side of one eye");
+        assert_eq!(within([2184, 2288], [1680, 1760]), [1680, 1760]);
+        assert_eq!(within([1176, 1232], [1680, 1760]), [1176, 1232]);
+        assert_eq!(within([0, 0], [1680, 1760]), [1, 1]);
+    }
+
+    /// The real room is the alpha-blended view where the runtime offers it (nothing to start),
+    /// else Meta's passthrough where enabled (a Quest offers only the opaque view), else none.
+    #[test]
+    fn the_real_room_is_the_alpha_blended_view_else_metas_passthrough() {
+        use xr::EnvironmentBlendMode as Blend;
+        assert_eq!(RealRoom::of(&[Blend::OPAQUE], true), RealRoom::Meta, "a Quest");
+        assert_eq!(RealRoom::of(&[Blend::OPAQUE, Blend::ALPHA_BLEND], true), RealRoom::AlphaBlend);
+        assert_eq!(RealRoom::of(&[Blend::OPAQUE, Blend::ALPHA_BLEND], false), RealRoom::AlphaBlend);
+        assert_eq!(RealRoom::of(&[Blend::OPAQUE], false), RealRoom::None);
+        assert_eq!(RealRoom::of(&[], false), RealRoom::None, "no modes reported");
+        assert_eq!(RealRoom::of(&[Blend::ADDITIVE], false), RealRoom::None);
+    }
+
+    /// The runtime's news about Meta's passthrough: a failure for good gives it up (whatever
+    /// else it says), one that asks to be made again lets go of it, the rest is only said.
+    #[test]
+    fn passthrough_news_gives_up_only_on_a_failure_for_good() {
+        use xr::PassthroughStateChangedFlagsFB as F;
+        assert_eq!(passthrough_news(F::NON_RECOVERABLE_ERROR), PassthroughNews::GiveUp);
+        assert_eq!(passthrough_news(F::NON_RECOVERABLE_ERROR | F::REINIT_REQUIRED), PassthroughNews::GiveUp);
+        assert_eq!(passthrough_news(F::REINIT_REQUIRED), PassthroughNews::Remake);
+        assert_eq!(passthrough_news(F::RECOVERABLE_ERROR), PassthroughNews::Note);
+        assert_eq!(passthrough_news(F::RESTORED_ERROR), PassthroughNews::Note);
+        assert_eq!(passthrough_news(F::EMPTY), PassthroughNews::Note);
     }
 
     /// The frames on which `ask` asks within `frames` frames, each ask failing when `fails`.

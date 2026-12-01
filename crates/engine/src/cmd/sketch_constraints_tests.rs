@@ -1938,6 +1938,114 @@ fn constraints_take_the_selection_from_their_own_specs() {
     assert!(fits(&s).is_empty(), "{:?}", fits(&s));
 }
 
+/// A body's edge or vertex selected with a sketch entity takes the relations what it projects to
+/// fits (#6348), in pick order, as its reference (projected by the command): a point and a corner
+/// Coincident; a point and a straight edge Coincident and Midpoint; a line and a straight edge
+/// Parallel, Perpendicular, Collinear, Equal, Coincident and Midpoint; a circle and a round edge
+/// Concentric, Equal, Tangent and Coincident. Applied, each ties the sketch to the body: moved
+/// after, the sketch stays tied, and the body made longer, the sketch follows. Two of the body's,
+/// or one alone, take none.
+#[test]
+fn a_selection_with_a_body_edge_or_vertex_takes_the_relations_it_fits() {
+    use crate::Sel;
+    use solidcore_record::Vec3;
+    let start = || {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "L", "expression": "40"}));
+        run(&mut s, "solid.box", json!({"length": "L", "width": 20, "height": 10}));
+        run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [70, 10, 0], "axis": "Z", "operation": "new"}));
+        run(&mut s, "sketch.create", json!({"plane": "XY"}));
+        run(&mut s, "sketch.point", json!({"point": [3, 4], "id": "p"}));
+        run(&mut s, "sketch.line", json!({"points": [[5, 30], [25, 35]], "ids": ["l"]}));
+        run(&mut s, "sketch.circle.center", json!({"center": [100, 30], "radius": 3, "id": "c"}));
+        let bodies: Vec<String> = s.model.state().bodies.iter().map(|b| b.name.clone()).collect();
+        (s, bodies)
+    };
+    let (mut s, bodies) = start();
+    let (block, roller) = (bodies[0].clone(), bodies[1].clone());
+    let fits = |s: &Session| -> Vec<&'static str> {
+        crate::command_specs().into_iter().filter(|c| c.id.starts_with("sketch.constraint.") && c.for_selection(s).is_some()).map(|c| c.id).collect()
+    };
+    let point = Sel::SketchPoint { id: "p".into() };
+    let line = Sel::SketchCurve { id: "l".into(), sketch: None };
+    let circle = Sel::SketchCurve { id: "c".into(), sketch: None };
+    let corner = Sel::Vertex { body: block.clone(), point: Vec3::new(40.0, 0.0, 0.0) };
+    // The block's front edge along X, and the roller's bottom rim, both on the sketch's plane.
+    let edge = Sel::Edge { body: block.clone(), index: 0, point: Vec3::new(20.0, 0.0, 0.0) };
+    let rim = Sel::Edge { body: roller.clone(), index: 0, point: Vec3::new(75.0, 10.0, 0.0) };
+    let sorted = |s: &mut Session, selection: Vec<Sel>| {
+        s.selection = selection;
+        let mut f = fits(s);
+        f.sort_unstable();
+        f
+    };
+    use crate::cmd::sketch_selection::model_operand;
+    assert_eq!(sorted(&mut s, vec![point.clone(), corner.clone()]), ["sketch.constraint.coincident"]);
+    assert_eq!(sorted(&mut s, vec![point.clone(), edge.clone()]), ["sketch.constraint.coincident", "sketch.constraint.midpoint"]);
+    assert_eq!(
+        sorted(&mut s, vec![line.clone(), edge.clone()]),
+        [
+            "sketch.constraint.coincident",
+            "sketch.constraint.collinear",
+            "sketch.constraint.equal",
+            "sketch.constraint.midpoint",
+            "sketch.constraint.parallel",
+            "sketch.constraint.perpendicular"
+        ]
+    );
+    assert_eq!(
+        sorted(&mut s, vec![rim.clone(), circle.clone()]),
+        ["sketch.constraint.coincident", "sketch.constraint.concentric", "sketch.constraint.equal", "sketch.constraint.tangent"]
+    );
+    // In pick order, the body's as its reference.
+    s.selection = vec![rim.clone(), circle.clone()];
+    let p = crate::find_command("sketch.constraint.concentric").and_then(|c| c.for_selection(&s)).unwrap();
+    assert_eq!(p, json!({"a": model_operand(&rim), "b": "c"}));
+    s.selection = vec![point.clone(), edge.clone()];
+    let p = crate::find_command("sketch.constraint.midpoint").and_then(|c| c.for_selection(&s)).unwrap();
+    assert_eq!(p, json!({"point": "p", "line": model_operand(&edge)}));
+    assert_eq!(model_operand(&edge), Some(json!({"edge": [20.0, 0.0, 0.0], "body": block})));
+    // Two of the body's, or one alone, tie nothing of the sketch.
+    assert!(sorted(&mut s, vec![edge.clone(), corner.clone()]).is_empty());
+    assert!(sorted(&mut s, vec![edge.clone()]).is_empty());
+    // Applied, each ties the sketch to the body.
+    let at = |s: &Session, id: &str| {
+        let sk = sketch(s);
+        sk.resolve_point(id).and_then(|i| sk.point(i)).unwrap()
+    };
+    let (mut s, _) = start();
+    for (cmd, selection) in
+        [("sketch.constraint.coincident", vec![point.clone(), corner.clone()]), ("sketch.constraint.parallel", vec![line.clone(), edge.clone()])]
+    {
+        s.selection = selection;
+        let p = crate::find_command(cmd).and_then(|c| c.for_selection(&s)).unwrap();
+        let undo = s.undo.len();
+        run(&mut s, cmd, p);
+        assert_eq!(s.undo.len(), undo + 1, "{cmd}: one undo step, the projection with the relation");
+    }
+    s.selection = vec![circle.clone(), rim.clone()];
+    let p = crate::find_command("sketch.constraint.concentric").and_then(|c| c.for_selection(&s)).unwrap();
+    run(&mut s, "sketch.constraint.concentric", p);
+    s.selection = vec![circle.clone(), rim.clone()];
+    let p = crate::find_command("sketch.constraint.equal").and_then(|c| c.for_selection(&s)).unwrap();
+    run(&mut s, "sketch.constraint.equal", p);
+    assert!(at(&s, "p").dist(Vec2::new(40.0, 0.0)) < 1e-6, "on the corner: {:?}", at(&s, "p"));
+    let (a, b) = (at(&s, "l.start"), at(&s, "l.end"));
+    assert!((a.y - b.y).abs() < 1e-6, "level with the edge: {a:?} {b:?}");
+    assert!(at(&s, "c.center").dist(Vec2::new(70.0, 10.0)) < 1e-6, "on the rim's axis: {:?}", at(&s, "c.center"));
+    let sk = sketch(&s);
+    assert!((sk.radius(sk.curve_index("c").unwrap()).unwrap() - 5.0).abs() < 1e-6, "as big as the rim");
+    // Moved, the line stays level and the circle where it is.
+    run(&mut s, "sketch.move_point", json!({"point": "l.end", "to": [30, 50]}));
+    let (a, b) = (at(&s, "l.start"), at(&s, "l.end"));
+    assert!((a.y - b.y).abs() < 1e-6, "still level: {a:?} {b:?}");
+    run(&mut s, "sketch.move_point", json!({"point": "c.center", "to": [90, 40]}));
+    assert!(at(&s, "c.center").dist(Vec2::new(70.0, 10.0)) < 1e-6, "held on the axis: {:?}", at(&s, "c.center"));
+    // The block made longer: the point follows its corner.
+    run(&mut s, "parameters.change", json!({"name": "L", "expression": "50"}));
+    assert!(at(&s, "p").dist(Vec2::new(50.0, 0.0)) < 1e-6, "follows the corner: {:?}", at(&s, "p"));
+}
+
 /// A point placed by a parameter expression (#16554): the inspection says why it is fixed,
 /// Unfix frees it as plain numbers, and moving it before that is refused with the expression.
 #[test]

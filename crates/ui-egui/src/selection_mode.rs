@@ -62,9 +62,18 @@ pub(crate) fn from_render_filter(filter: Option<&str>) -> PickMode {
 }
 
 /// The mode a click picks by: the setting, or in Render's product view Render's own pick filter
-/// (`UiState::render_pick`, #17512), which never changes the setting.
+/// (`UiState::render_pick`, #17512), which never changes the setting. While a headset's ray has
+/// the pointer (`vr_point`) it picks faces, edges and corners whatever the window's setting: the
+/// headset's own filter narrows them, and whole parts are its own too (`vr_pick`), so what the
+/// ray lights is what its Select takes.
 pub(crate) fn picks(app: &SolveApp) -> PickMode {
-    if crate::render_workspace::active(app) { from_render_filter(Some(&app.ui.render_pick)) } else { app.ui.pick_mode }
+    if crate::render_workspace::active(app) {
+        from_render_filter(Some(&app.ui.render_pick))
+    } else if app.viewport.stereo.pointing {
+        PickMode::Faces
+    } else {
+        app.ui.pick_mode
+    }
 }
 
 /// The Solid pick filters of the Selection mode menu: (id, English label).

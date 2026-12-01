@@ -1,0 +1,42 @@
+{
+  "en": {
+    "prefs.vr.sec_select": "Selecting",
+    "prefs.vr.select_all": "All",
+    "prefs.vr.select_corners": "Corners",
+    "prefs.vr.select_edges": "Edges",
+    "prefs.vr.select_faces": "Faces",
+    "prefs.vr.select_filter": "The ray selects",
+    "prefs.vr.select_hint": "With no tool running, the corner, edge or face under the ray lights up and the trigger selects it. Hold the other hand's grip to add to the selection, or to take out what is in it. A second press straight after selects its whole part, and a press on nothing clears the selection. The grab sphere selects what it is on the same way, with the right trigger or the right grip; the grip held and pulled out of a sketch's closed shape or a flat face starts Extrude on it. At a reach of 1 an edge is taken within 0.9° of the ray and a corner within 1.1°.",
+    "prefs.vr.select_parts": "Parts",
+    "prefs.vr.select_reach": "Reach on corners and edges",
+    "vr.over_axis": "Axis",
+    "vr.over_corner": "Corner",
+    "vr.over_curve": "Curve",
+    "vr.over_edge": "Edge",
+    "vr.over_edge_length": "Edge {length}",
+    "vr.over_face": "Face",
+    "vr.over_plane": "Plane",
+    "vr.over_point": "Point",
+    "vr.over_profile": "Profile"
+  },
+  "de": {
+    "prefs.vr.sec_select": "Auswählen",
+    "prefs.vr.select_all": "Alles",
+    "prefs.vr.select_corners": "Ecken",
+    "prefs.vr.select_edges": "Kanten",
+    "prefs.vr.select_faces": "Flächen",
+    "prefs.vr.select_filter": "Der Strahl wählt",
+    "prefs.vr.select_hint": "Wenn kein Werkzeug läuft, leuchtet die Ecke, Kante oder Fläche unter dem Strahl auf, und der Trigger wählt sie aus. Mit gehaltenem Griff der anderen Hand wird zur Auswahl hinzugefügt oder daraus entfernt. Ein zweiter Druck gleich danach wählt das ganze Teil, ein Druck ins Leere hebt die Auswahl auf. Die Greifkugel wählt mit dem rechten Trigger oder dem rechten Griff genauso aus, worauf sie liegt; der Griff, gehalten und aus einer geschlossenen Skizzenform oder einer ebenen Fläche herausgezogen, startet darauf die Extrusion. Bei Reichweite 1 wird eine Kante bis 0,9° neben dem Strahl genommen und eine Ecke bis 1,1°.",
+    "prefs.vr.select_parts": "Teile",
+    "prefs.vr.select_reach": "Reichweite an Ecken und Kanten",
+    "vr.over_axis": "Achse",
+    "vr.over_corner": "Ecke",
+    "vr.over_curve": "Kurve",
+    "vr.over_edge": "Kante",
+    "vr.over_edge_length": "Kante {length}",
+    "vr.over_face": "Fläche",
+    "vr.over_plane": "Ebene",
+    "vr.over_point": "Punkt",
+    "vr.over_profile": "Profil"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "en": {
+    "vr.stick_snap_coarser": "Snap ×10",
+    "vr.stick_snap_finer": "Snap ÷10",
+    "vr.stick_tool_before": "Shape before",
+    "vr.stick_tool_next": "Next shape",
+    "vr.stick_way_before": "Way before",
+    "vr.stick_way_next": "Next way"
+  }
+}

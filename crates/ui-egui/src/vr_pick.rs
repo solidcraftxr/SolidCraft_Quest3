@@ -1,13 +1,26 @@
 //! What a VR controller's ray points at (#2172, docs/vr.md): the part under it, its name, the
 //! bodies to light while it is pointed at, and selecting it as the Browser would. The selection
-//! is the design's own, so the desktop window shows it too.
+//! is the design's own, so the desktop window shows it too. The corners, edges and faces the ray
+//! selects with nothing open are `vr_point`'s; the part actions here (hide, isolate, show) act on
+//! the parts those belong to ([`selected_parts`]).
 
 use solidcore_record::Vec3;
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
 
 use crate::SolveApp;
-use crate::vr_settings::ActsOn;
+
+/// What a part action (hide, isolate, show) acts on ([`acted_on`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ActsOn {
+    /// The selection while there is one, whatever the ray points at; the part pointed at when
+    /// nothing is selected.
+    #[default]
+    Selection,
+    /// The part pointed at (with the whole selection when it is in it); the selection when the
+    /// ray points at no part.
+    Pointed,
+}
 
 /// What a ray stops at.
 #[derive(Clone, Debug, PartialEq)]
@@ -132,45 +145,60 @@ pub fn toggle(app: &mut SolveApp, part: Option<&Part>) {
     crate::viewport::select(app, part.map(|p| p.sel.clone()), part.is_some(), true);
 }
 
-/// What an action on `pointed` acts on: the whole selection when `pointed` is in it (as the
-/// desktop's menu on a selected item acts on the selection), else `pointed` alone. Selected items
-/// that are not parts (faces, features, sketches) are left out.
-pub fn targets(app: &SolveApp, pointed: &Part) -> Vec<Part> {
-    if !is_selected(app, pointed) {
-        return vec![pointed.clone()];
+/// The trigger pulled on `part` with whole parts asked for (docs/vr.md, "Selecting"), as it is
+/// pulled on a corner, an edge or a face (`vr_point::select`): the part is selected alone, in
+/// place of what was selected, and on nothing the selection is cleared; with `add` (the other
+/// hand's grip is held) it joins the selection or leaves it ([`toggle`]), and on nothing nothing
+/// changes.
+pub fn select(app: &mut SolveApp, part: Option<&Part>, add: bool) {
+    match (part, add) {
+        (Some(_), true) => toggle(app, part),
+        (Some(part), false) => crate::viewport::select(app, Some(part.sel.clone()), false, false),
+        (None, true) => {}
+        (None, false) => toggle(app, None),
     }
-    let mut parts = Vec::new();
-    for sel in &app.session.selection {
-        let part = match sel {
-            Sel::Occurrence { path } => {
-                let Some(part) = placement(app, path) else { continue };
-                part
-            }
-            Sel::Body { name } => Part { sel: sel.clone(), name: name.clone(), bodies: vec![name.clone()] },
-            _ => continue,
-        };
-        parts.push(part);
-    }
-    if parts.is_empty() { vec![pointed.clone()] } else { parts }
 }
 
-/// The parts selected now (placements and bodies; faces, features and sketches left out).
+/// What an action on `pointed` acts on: the whole selection's parts ([`selected_parts`]) when
+/// `pointed` is among them, selected itself or through one of its faces, edges or corners (as the
+/// desktop's menu on a selected item acts on the selection), else `pointed` alone.
+pub fn targets(app: &SolveApp, pointed: &Part) -> Vec<Part> {
+    let selected = selected_parts(app);
+    let among = is_selected(app, pointed) || selected.iter().any(|p| crate::selection::same_item(&p.sel, &pointed.sel));
+    if among && !selected.is_empty() { selected } else { vec![pointed.clone()] }
+}
+
+/// The parts selected now, each once, in the selection's order: the placements and bodies
+/// selected, and the parts the selected faces, edges and corners belong to (the part their body
+/// is picked as, [`part_of`]), so the part actions act on what holds the selection. Features,
+/// sketches, profiles and reference geometry are no part's and are left out.
 pub fn selected_parts(app: &SolveApp) -> Vec<Part> {
-    let mut parts = Vec::new();
+    let mut parts: Vec<Part> = Vec::new();
+    // The bodies whose faces, edges and corners were seen: finding a body's part walks the
+    // assembly, and a selection can hold many pieces of one body.
+    let mut seen = std::collections::HashSet::new();
     for sel in &app.session.selection {
-        match sel {
-            Sel::Occurrence { path } => parts.extend(placement(app, path)),
-            Sel::Body { name } => parts.push(Part { sel: sel.clone(), name: name.clone(), bodies: vec![name.clone()] }),
-            _ => {}
+        let part = match sel {
+            Sel::Occurrence { path } => placement(app, path),
+            Sel::Body { name } => Some(Part { sel: sel.clone(), name: name.clone(), bodies: vec![name.clone()] }),
+            Sel::Face { body, .. } | Sel::Edge { body, .. } | Sel::Vertex { body, .. } if !body.is_empty() && seen.insert(body.as_str()) => {
+                Some(part_of(app, body))
+            }
+            _ => None,
+        };
+        // A part can only come twice through a piece of it: a selection of parts alone (it can
+        // hold thousands) is not searched.
+        if let Some(part) = part.filter(|part| seen.is_empty() || !parts.iter().any(|p| p.sel == part.sel)) {
+            parts.push(part);
         }
     }
     parts
 }
 
 /// What an action on the parts acts on, as `acts` says: with [`ActsOn::Selection`] the parts
-/// selected while there are any, else the part `pointed` at; with [`ActsOn::Pointed`] the part
-/// pointed at (with the selection, when it is in it), else the selection. Empty: nothing to act
-/// on.
+/// selected while there are any ([`selected_parts`]: also those a selected face, edge or corner
+/// belongs to), else the part `pointed` at; with [`ActsOn::Pointed`] the part pointed at (with the
+/// selection, when it is in it), else the selection. Empty: nothing to act on.
 pub fn acted_on(app: &SolveApp, pointed: Option<&Part>, acts: ActsOn) -> Vec<Part> {
     let selected = selected_parts(app);
     match (pointed, acts) {

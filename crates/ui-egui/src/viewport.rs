@@ -1022,6 +1022,8 @@ fn sketch_scene_key(app: &SolveApp, proj: &Proj) -> u64 {
     // The open sketch follows a dimension's typed value.
     crate::dim_view::preview_solve(app).hash(&mut h);
     crate::sketch_display::projection_key(proj, app.viewport.pixels_per_point()).hash(&mut h);
+    // A headset showing the picture has the sketch's curves whole (`build_sketch_scene`).
+    app.viewport.stereo.on.hash(&mut h);
     h.finish()
 }
 
@@ -3177,9 +3179,13 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
         // Sampled here, past the display cache: the open sketch as a typed value leaves it, or a
         // failed sketch no world state holds.
         let here = failed || (active && typed.is_some());
+        // While a headset shows this picture its eyes look anywhere, not where this view does:
+        // the curves are sampled whole (`sketch_display::curve_whole`), not cut to this view.
+        let whole = app.viewport.stereo.on;
+        let mut whole_budget = crate::sketch_display::WHOLE_VERTICES;
         // Its curves are sampled before its profiles, which share their budget: past it a fill
         // goes missing rather than a curve.
-        let mut typed_curves: std::collections::HashMap<usize, Vec<Vec<Vec3>>> = if here {
+        let mut typed_curves: std::collections::HashMap<usize, Vec<Vec<Vec3>>> = if here && !whole {
             (0..ss.sketch.curves.len())
                 .filter(|i| solidcraft_engine::view::sketch_curve_visible(&ss.sketch, *i))
                 .map(|i| (i, uncached.curve(&ss.sketch, i, &ss.plane, proj, ppp)))
@@ -3218,8 +3224,10 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
         // them, before the virtual corners and 3D curves: `owners` names each part's curve.
         let conflict = if active { Conflict::of(app, &ss.sketch, &ss.report) } else { Conflict::default() };
         let mut owners = Vec::new();
-        let lines = sketch_lines_with_sampler(&ss.sketch, &ss.plane, active, &ss.report.curve_determined, |_, index, plane| {
-            let parts = if here {
+        let lines = sketch_lines_with_sampler(&ss.sketch, &ss.plane, active, &ss.report.curve_determined, |sketch, index, plane| {
+            let parts = if whole {
+                crate::sketch_display::curve_whole(sketch, index, plane, Some(proj), &mut whole_budget)
+            } else if here {
                 typed_curves.remove(&index).unwrap_or_default()
             } else {
                 crate::sketch_display::curve_sample(app, sid, index, plane, proj).parts.clone()
@@ -3300,7 +3308,13 @@ fn selected_spline_handle_mirrors(sk: &solidcraft_engine::sketch::Sketch, select
     mirrors
 }
 
-fn point_drag_mapping(sk: &solidcraft_engine::sketch::Sketch, id: &str, hit_at: Vec2, pointer_at: Vec2, selection: &[Sel]) -> (Vec2, bool) {
+pub(crate) fn point_drag_mapping(
+    sk: &solidcraft_engine::sketch::Sketch,
+    id: &str,
+    hit_at: Vec2,
+    pointer_at: Vec2,
+    selection: &[Sel],
+) -> (Vec2, bool) {
     let Some(index) = sk.resolve_point(id) else { return (Vec2::ZERO, false) };
     let Some(point) = sk.point(index) else { return (Vec2::ZERO, false) };
     let mirrored = selected_spline_handle_mirrors(sk, selection)
@@ -4721,8 +4735,9 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
     }
     // A section hides the material on the side any plane's normal points at: nothing there is
     // picked, and where the cut crosses a body its cap hides what lies behind it (#6328), as
-    // `view.pick` answers.
-    let section = section_planes(app);
+    // `view.pick` answers. A headset's ray picks through the headset's own section while it has
+    // one (`vr_point`): what the eyes there do not see is not picked.
+    let section = app.viewport.stereo.cut.clone().unwrap_or_else(|| section_planes(app));
     let kept = |p: Vec3| crate::view_pick::section_keeps(&section, p);
     let walk_eps = 1e-6 * (1.0 + scene_radius(app));
     // Nearest face along the ray (hides what is behind it); with `all`, every body's nearest.
@@ -5570,7 +5585,7 @@ fn list_hover(app: &mut SolveApp) {
 pub(crate) const JOINT_EDGE_REACH: f32 = 3.0;
 
 /// What lights up under the pointer while a tool runs: the nearest hit its click takes.
-fn tool_hover(app: &SolveApp, hits: &[Hit]) -> Option<Hit> {
+pub(crate) fn tool_hover(app: &SolveApp, hits: &[Hit]) -> Option<Hit> {
     let cmd = app.tool.as_ref()?.cmd;
     hits.iter().find(|h| crate::sketch_tools::takes(cmd, h)).cloned()
 }
@@ -6027,6 +6042,7 @@ fn highlight_geometry_key(app: &SolveApp) -> u64 {
     (std::sync::Arc::as_ptr(&crate::open_meshing::shown_world(app)) as usize).hash(&mut h);
     serde_json::to_string(&selected).unwrap_or_default().hash(&mut h);
     hover_drawn(&app.viewport.hover).hash(&mut h);
+    hover_drawn(&app.viewport.stereo.touch).hash(&mut h);
     hover_drawn(&crate::snap_wake::lit_face(app)).hash(&mut h);
     hovered_body(app).hash(&mut h);
     app.preferences.show_selected_hidden_edges.hash(&mut h);
@@ -6123,6 +6139,7 @@ fn highlight_key_with_projection(app: &SolveApp, projection: impl FnOnce() -> Pr
     // Neither changes the key of the cached world-space feedback block.
     let projected = selected.iter().any(|s| matches!(s, Sel::Profile { .. } | Sel::SketchCurve { .. } | Sel::ExternalSketchCurve { .. }))
         || matches!(app.viewport.hover, Some(Hit::Profile { .. }))
+        || matches!(app.viewport.stereo.touch, Some(Hit::Profile { .. }))
         || !selected_sketches(app, &selected).is_empty();
     let long_axes = app.preferences.origin_axes_across_view && !crate::render_workspace::active(app) && !origin_axes(app).is_empty();
     if projected || long_axes {
@@ -6718,6 +6735,7 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
         .filter(|id| crate::sketch_view::active_sketch(app) != Some(*id) && !sketches.contains(id) && st.sketch(*id).is_some());
     let projected = sel.iter().any(|s| matches!(s, Sel::Profile { .. } | Sel::SketchCurve { .. } | Sel::ExternalSketchCurve { .. }))
         || matches!(hover, Some(Hit::Profile { .. }))
+        || matches!(app.viewport.stereo.touch, Some(Hit::Profile { .. }))
         || !sketches.is_empty()
         || hover_sketch.is_some();
     if !projected
@@ -7165,6 +7183,45 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
         }
         _ => {}
     }
+    // What a headset's grab sphere is on (`vr_point::touch`): lit beside the pointer's hover, in
+    // the colour the sphere itself takes while it touches, so the two are told apart and show at
+    // once. A face is tinted halfway to that colour and outlined, an edge drawn over in it. (A
+    // corner's dot is the headset's own to draw, as the pointer's is.)
+    if let Some(touch) = app.viewport.stereo.touch.as_ref() {
+        let touched = EdgeColours::new(&mut feedback, t.error, t.error.gamma_multiply(0.5));
+        match touch {
+            Hit::Face { body, index, .. } if !replaced(body) => {
+                if let Some(b) = st.body(body).filter(|_| app.body_visible(body)) {
+                    let base = body_color(&s.doc, b).unwrap_or(t.body);
+                    let half = |from: u8, to: u8| ((u16::from(from) + u16::from(to)) / 2) as u8;
+                    let tint = [half(base.r(), t.error.r()), half(base.g(), t.error.g()), half(base.b(), t.error.b()), 255];
+                    face_tris(&mut feedback, &shown(b), *index, tint, true);
+                    let m = drawn(b);
+                    for (ei, e) in m.edges.iter().enumerate() {
+                        if m.edge_pickable(ei) && m.edge_faces.get(ei).is_some_and(|fs| fs.iter().any(|f| *f as usize == *index)) {
+                            edge_lines(&mut feedback, e, touched, 2.0, &[]);
+                        }
+                    }
+                }
+            }
+            Hit::Edge { body, index, mid, .. } if !moving(body) => {
+                if let Some(b) = st.body(body).filter(|_| app.body_visible(body)) {
+                    let m = drawn(b);
+                    for i in edge_pieces(b, &m, *index) {
+                        if let Some(e) = if i == *index { edge_of(&m, i, *mid) } else { m.edges.get(i) } {
+                            edge_lines(&mut feedback, e, touched, 3.0, &edge_normals(&m, e));
+                        }
+                    }
+                }
+            }
+            // A sketch's profile: filled as the pointer's is, in the sphere's colour.
+            Hit::Profile { sketch, index } if crate::dim_view::previewed_sketch(app) != Some(*sketch) => {
+                let fill = Color32::from_rgba_unmultiplied(t.error.r(), t.error.g(), t.error.b(), t.hover_profile.a().max(60));
+                profile_fill(&mut feedback, app, *sketch, *index, fill, t.error);
+            }
+            _ => {}
+        }
+    }
     feedback.hover_instanced = hover_instances.finish();
     feedback.hover_face_instanced = hover_face_instances.finish();
     feedback.selected_face_instanced = selected_face_instances.finish();
@@ -7486,6 +7543,10 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     let hover_frozen = crate::navigation::hover_is_frozen(&input, app);
     let CameraInput { hover, scroll, mods, middle, secondary_down, primary_down, primary_pressed, inside, axes, pinch, pan, primary_nav, mode } =
         input;
+    // A headset's ray pointing into the design has the pointer (`vr_point`): the mouse resting
+    // over the view lights nothing and clicks nothing meanwhile.
+    let ray_points = app.viewport.stereo.pointing;
+    let hover = hover.filter(|_| !ray_points);
     app.viewport.layer = Some(ui.layer_id());
     app.viewport.axes = Some(axes);
     app.viewport.physical_scale = ui.ctx().pixels_per_point();
@@ -7591,7 +7652,8 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     };
     // The view moved under a still pointer: the highlight under it stays on the face it
     // was on instead of going off (#2130). It is picked again when the gesture ends.
-    if !(hover_frozen && inside) {
+    // The ray's hover is the headset's to set.
+    if !(hover_frozen && inside) && !ray_points {
         app.viewport.hover = cand.as_ref().map(|c| c.0.clone());
     }
     wake_centre(app, &hits, hover, &proj);
@@ -9068,7 +9130,7 @@ fn point_at_midpoint(app: &SolveApp, hit: Hit) -> Hit {
     }
 }
 
-fn dragged_with(app: &SolveApp, id: &str) -> Vec<String> {
+pub(crate) fn dragged_with(app: &SolveApp, id: &str) -> Vec<String> {
     fn geometry(s: &Sel) -> Option<&str> {
         match s {
             Sel::SketchPoint { id } | Sel::SketchCurve { id, .. } => Some(id.as_str()),

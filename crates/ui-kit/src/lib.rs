@@ -50,6 +50,7 @@ pub mod file_view;
 mod framing;
 mod grid;
 mod grid_tsv;
+pub mod hand_scrub;
 mod history;
 mod history_group;
 pub mod icons;

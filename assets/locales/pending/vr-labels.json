@@ -1,0 +1,16 @@
+{
+  "en": {
+    "vr.label_arc": "R {radius} · {angle}",
+    "vr.label_diameter": "Ø{diameter}",
+    "vr.label_radius": "R {radius}",
+    "vr.readout_step": "Step {step}",
+    "vr.readout_step_snap": "Step {step} · snap"
+  },
+  "de": {
+    "vr.label_arc": "R {radius} · {angle}",
+    "vr.label_diameter": "Ø{diameter}",
+    "vr.label_radius": "R {radius}",
+    "vr.readout_step": "Schritt {step}",
+    "vr.readout_step_snap": "Schritt {step} · Raster"
+  }
+}

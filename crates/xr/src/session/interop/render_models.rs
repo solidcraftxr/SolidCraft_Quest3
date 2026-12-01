@@ -240,7 +240,8 @@ fn read_asset(fns: xr::raw::RenderModelEXT, asset: sys::RenderModelAssetEXT, nod
         .iter()
         .map(|n| {
             // The runtime ends each name with a zero within the array; one that does not is cut.
-            let bytes: Vec<u8> = n.unique_name.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+            // A C char is signed on x86 and unsigned on ARM (Android): its byte, either way.
+            let bytes: Vec<u8> = n.unique_name.iter().take_while(|c| **c != 0).map(|c| c.to_ne_bytes()[0]).collect();
             String::from_utf8_lossy(&bytes).into_owned()
         })
         .collect();

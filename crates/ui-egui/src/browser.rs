@@ -3928,6 +3928,185 @@ pub fn answer_capture(app: &mut SolveApp, action: &str) -> Result<(), String> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------------------
+// The headset's Browser menu (`vr_browser_menu`, docs/vr.md): this Browser's own rows, eyes and
+// clicks, so the menu at the hand and the tree never disagree
+// ---------------------------------------------------------------------------------------------
+
+/// One row of the design's own Bodies, Sketches or Construction folder as the headset's Browser
+/// menu lists it: the row this Browser draws, with its eye and its click.
+pub(crate) struct VrRow {
+    folder: &'static str,
+    entry: Entry,
+}
+
+impl VrRow {
+    /// Its key in the tree (`b:<body>`, `s:<id>`, `p:<id>`).
+    pub(crate) fn row_key(&self) -> &str {
+        &self.entry.row_key
+    }
+
+    pub(crate) fn label(&self) -> &str {
+        &self.entry.label
+    }
+
+    pub(crate) fn icon(&self) -> &'static str {
+        self.entry.icon
+    }
+
+    /// What its menu is about.
+    pub(crate) fn target(&self) -> Option<&Target> {
+        self.entry.target.as_ref()
+    }
+
+    /// The bodies lit while its row is pointed at.
+    pub(crate) fn bodies(&self) -> &[String] {
+        &self.entry.bodies
+    }
+
+    /// What a click on it selects.
+    pub(crate) fn sel(&self) -> Option<&Sel> {
+        self.entry.sel.as_ref()
+    }
+
+    /// Its eye as it is now.
+    pub(crate) fn visible(&self, app: &SolveApp) -> bool {
+        self.entry.is_visible(app)
+    }
+
+    pub(crate) fn selected(&self, app: &SolveApp) -> bool {
+        self.entry.is_selected(app)
+    }
+
+    /// Its eye pressed: shown or hidden, one undo step.
+    pub(crate) fn set_visible(&self, app: &mut SolveApp, on: bool) {
+        set_visible(app, self.folder, &[&self.entry], on);
+    }
+
+    /// A plain click on its row ([`entry_row`]): a pick for an open dialog that takes it, else
+    /// it is selected alone.
+    pub(crate) fn click(&self, app: &mut SolveApp) {
+        let Some(sel) = self.entry.sel.clone() else { return };
+        let sketch = match &sel {
+            Sel::Feature { id } if self.folder == "sketches" => Some(*id),
+            _ => None,
+        };
+        if self.folder == "construction" || (self.folder == "bodies" && app.dialog.is_some()) {
+            pick_from_browser(app, sel);
+        } else if !sketch.is_some_and(|id| pick_sketch_into_dialog(app, id)) {
+            click_select(app, None, Some(sel));
+        }
+    }
+}
+
+/// The rows of the design's own `folder` (`bodies`, `sketches` or `construction`) in the order
+/// this Browser draws them, its groups' rows in their groups' places.
+pub(crate) fn vr_rows(app: &mut SolveApp, folder: &'static str) -> Vec<VrRow> {
+    fn flatten(rows: Vec<cache::Row>, folder: &'static str, out: &mut Vec<VrRow>) {
+        for row in rows {
+            match row {
+                cache::Row::Item(entry) => out.push(VrRow { folder, entry: *entry }),
+                cache::Row::Group(group) => flatten(group.rows, folder, out),
+            }
+        }
+    }
+    prepare_model(app);
+    let mut cache = app.tree.cache.take().unwrap_or_default();
+    cache.prepare(app);
+    let data = cache.folder(app, 0, None, folder);
+    app.tree.cache = Some(cache);
+    let mut out = Vec::with_capacity(data.count);
+    flatten(data.rows, folder, &mut out);
+    out
+}
+
+/// One row of the design's Origin folder as the headset's Browser menu lists it
+/// ([`origin_rows`]): its key (`O`, `X`, `XY`…), the name shown, its icon, what a click selects
+/// and what its menu is about.
+pub(crate) struct VrOrigin {
+    pub(crate) name: &'static str,
+    pub(crate) label: String,
+    pub(crate) icon: &'static str,
+    pub(crate) sel: Sel,
+    pub(crate) target: Target,
+}
+
+/// The design's Origin rows: the point, the axes and the planes, as this Browser lists them.
+pub(crate) fn vr_origin_rows(app: &SolveApp) -> Vec<VrOrigin> {
+    origin_things()
+        .into_iter()
+        .map(|(name, icon, _)| {
+            let (sel, target) = match icon {
+                "plane" => (Sel::Plane { name: name.into() }, Target::OriginPlane { name: name.into() }),
+                "axis" => (Sel::Axis { name: name.into() }, Target::OriginAxis { name: name.into() }),
+                _ => (Sel::Vertex { body: String::new(), point: solidcore_record::Vec3::ZERO }, Target::OriginPoint { name: name.into() }),
+            };
+            VrOrigin { name, label: app.preferences.origin_plane_names.label(name).to_string(), icon, sel, target }
+        })
+        .collect()
+}
+
+/// A plain click on an Origin row ([`origin_rows`]): a pick for an open dialog, else selected.
+pub(crate) fn vr_click_origin(app: &mut SolveApp, sel: Sel) {
+    if app.dialog.is_some() {
+        pick_from_browser(app, sel);
+    } else {
+        click_select(app, None, Some(sel));
+    }
+}
+
+/// The bodies feature `id` of the design's own component made, by their names in the world: what
+/// its eye in the Features folder shows and hides.
+pub(crate) fn vr_feature_bodies(app: &mut SolveApp, id: u64) -> Vec<String> {
+    prepare_model(app);
+    match app.tree.model.as_mut().filter(|model| model.matches(&app.session)) {
+        Some(model) => model.feature_bodies(id, Some((0, &[]))).to_vec(),
+        None => app.session.feature_bodies(&[id], Some((0, &[]))),
+    }
+}
+
+/// A plain click on a feature's row in the Features folder: a pick for an open dialog that takes
+/// features, else it is selected alone.
+pub(crate) fn vr_click_feature(app: &mut SolveApp, id: u64) {
+    if !crate::timeline::pick_feature_into_dialog(app, id, egui::Modifiers::NONE) {
+        click_select(app, None, Some(Sel::Feature { id }));
+    }
+}
+
+/// The design's top-level placements in the order this Browser lists them: each one's path and
+/// the name its row shows.
+pub(crate) fn vr_placements(app: &mut SolveApp) -> Vec<(Vec<u64>, String)> {
+    prepare_model(app);
+    let mut cache = app.tree.cache.take().unwrap_or_default();
+    cache.prepare(app);
+    let mut out = Vec::new();
+    for path in cache.root.children.clone() {
+        if let Some((path, node)) = cache.take_occurrence(app, &path) {
+            out.push((path.clone(), node.label.clone()));
+            cache.occurrences.insert(path, node);
+        }
+    }
+    app.tree.cache = Some(cache);
+    out
+}
+
+/// A plain click on a placement's row ([`occurrence_rows`]): a pick for an open dialog that takes
+/// components or bodies, else it is selected alone.
+pub(crate) fn vr_click_placement(app: &mut SolveApp, path: &[u64]) {
+    let sel = Sel::Occurrence { path: path.to_vec() };
+    if app.dialog.as_ref().is_some_and(|d| d.takes_components()) || crate::dialogs_move::picks_components(app) {
+        if let Some(mut d) = app.dialog.take() {
+            d.pick(&app.session, sel);
+            app.dialog = Some(d);
+        }
+        return;
+    }
+    let names = app.session.occurrence_bodies(path, true).unwrap_or_default();
+    if !offer_bodies(app, &names, Take::Toggle) {
+        click_select(app, None, Some(sel));
+    }
+}
+
 /// The names the Bodies folder lists at the top level, for tests.
 #[cfg(test)]
 pub(crate) fn body_rows(app: &SolveApp) -> Vec<String> {

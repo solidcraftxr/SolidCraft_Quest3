@@ -357,3 +357,61 @@ fn zoomed_in_ring_fill_fits_the_hover_highlight_budget() {
     }
     assert_eq!(h.app.session.doc.to_json(), baseline);
 }
+
+/// A headset shows the sketch scene from its own eyes, which look anywhere: while it does
+/// (`stereo.on`) every sketch curve is in the scene whole, a circle far bigger than the window's
+/// view all the way round and a construction line from end to end. Sampled for the window's view
+/// alone they are cut to it: what a headset showed as a sketch's lines stopping at an invisible
+/// square while its profiles' fill went on.
+#[test]
+fn a_headsets_sketch_curves_are_whole_beyond_the_windows_view() {
+    let mut h = Harness::new();
+    h.app.set_origin_shown(false);
+    h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+    h.app.run("sketch.circle.center", json!({"center":[0,0],"radius":500})).unwrap();
+    let made = h.app.run("sketch.line", json!({"points":[[-400,-300],[400,-300]]})).unwrap();
+    let line = made["curves"][0].as_str().unwrap().to_string();
+    h.app.run("sketch.construction", json!({"curves":[line],"value":true})).unwrap();
+    h.settle();
+    // The window looks closely at a small piece of the circle.
+    h.app.cam.target = Vec3::new(480.0, 0.0, 0.0);
+    h.app.cam.distance = 40.0;
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    let segments = |h: &Harness| -> Vec<(Vec3, Vec3)> {
+        let scene = crate::viewport::build_sketch_scene(&h.app, &projection(&h.app, rect));
+        let point = |b: &[u8]| {
+            let f = |i: usize| b.get(i..i + 4).and_then(|w| w.try_into().ok()).map_or(f32::NAN, f32::from_le_bytes);
+            Vec3::new(f64::from(f(0)), f64::from(f(4)), f64::from(f(8)))
+        };
+        scene.lines.chunks(32).chain(scene.overlay.chunks(32)).filter(|r| r.len() == 32).map(|r| (point(&r[0..12]), point(&r[12..24]))).collect()
+    };
+    let off = |segs: &[(Vec3, Vec3)], p: Vec3| {
+        segs.iter()
+            .map(|(a, b)| {
+                let ab = *b - *a;
+                let t = if ab.dot(ab) > 0.0 { ((p - *a).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0) } else { 0.0 };
+                (*a + ab * t).dist(p)
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    let round = |segs: &[(Vec3, Vec3)]| {
+        (0..72)
+            .filter(|k| {
+                let a = f64::from(*k) * std::f64::consts::TAU / 72.0;
+                off(segs, Vec3::new(500.0 * a.cos(), 500.0 * a.sin(), 0.0)) > 0.5
+            })
+            .count()
+    };
+    h.app.viewport.stereo.on = false;
+    let cut = segments(&h);
+    assert!(round(&cut) > 0, "for the window's view alone the circle is cut to it");
+    h.app.viewport.stereo.on = true;
+    let whole = segments(&h);
+    assert_eq!(round(&whole), 0, "the whole circle for a headset");
+    // The construction line (dashed) from end to end.
+    let on_line: Vec<f64> =
+        whole.iter().filter(|(a, b)| (a.y + 300.0).abs() < 1e-3 && (b.y + 300.0).abs() < 1e-3).flat_map(|(a, b)| [a.x, b.x]).collect();
+    let (least, most) = on_line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, m), x| (l.min(*x), m.max(*x)));
+    assert!(least < -399.0 && most > 399.0, "the construction line from end to end: {least} .. {most}");
+    assert!(round(&whole) == 0 && whole.len() < 200_000, "bounded: {} segments", whole.len());
+}

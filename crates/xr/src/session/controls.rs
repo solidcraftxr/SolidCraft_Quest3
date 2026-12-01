@@ -4,7 +4,8 @@
 use openxr as xr;
 
 use super::{Error, pose_of};
-use crate::input::{Control, Hand, HandInput, PROFILES, Pulse};
+use crate::input::{Control, Hand, HandInput, Offered, PROFILES, Pulse, Sensors};
+use crate::view::Pose;
 
 /// The viewer's actions, the hands' paths, and a space for each hand's two poses.
 pub(super) struct Controls {
@@ -20,6 +21,10 @@ pub(super) struct Controls {
     haptic: xr::Action<xr::Haptic>,
     /// Stick click, the two face buttons and the menu button, in that order.
     clicks: [xr::Action<bool>; 4],
+    /// The touch and nearness sensors, in [`Control::TOUCHES`]' order.
+    touches: [xr::Action<bool>; 7],
+    /// The trigger's force, curl and slide, in [`Control::AMOUNTS`]' order.
+    amounts: [xr::Action<f32>; 3],
     set: xr::ActionSet,
     /// Each hand's user path, left first.
     hands: [xr::Path; 2],
@@ -27,9 +32,12 @@ pub(super) struct Controls {
 
 impl Controls {
     /// Make the actions, suggest [`PROFILES`] to the runtime, and attach them to `session`. A
-    /// profile the runtime refuses is left out (it says so in the log); none taken is an error.
-    /// Tracked hands are suggested only with `hands` (the runtime has `XR_EXT_hand_interaction`).
-    pub(super) fn new(instance: &xr::Instance, session: &xr::Session<xr::Vulkan>, hands_tracked: bool) -> Result<Controls, Error> {
+    /// profile the runtime refuses is asked again without its sensors ([`Control::is_sensor`]),
+    /// as it was before they were bound, and left out where that is refused too (the log says
+    /// so); none taken is an error. Tracked hands and the Touch Plus controller are suggested
+    /// only where the runtime has their extensions, and the Touch controller's nearness sensors
+    /// likewise (`offered`).
+    pub(super) fn new(instance: &xr::Instance, session: &xr::Session<xr::Vulkan>, offered: Offered) -> Result<Controls, Error> {
         let path = |p: &str| instance.string_to_path(p).map_err(|e| Error::xr("naming a controller input", e));
         let hands = [path(Hand::Left.path())?, path(Hand::Right.path())?];
         let set = instance.create_action_set("viewer", "SolidCraft VR viewer", 0).map_err(|e| Error::xr("making the controls", e))?;
@@ -42,28 +50,52 @@ impl Controls {
         let haptic = set.create_action::<xr::Haptic>(Control::Haptic.name(), Control::Haptic.label(), &hands).map_err(make_error)?;
         let click = |c: Control| set.create_action::<bool>(c.name(), c.label(), &hands).map_err(make_error);
         let clicks = [click(Control::StickClick)?, click(Control::Primary)?, click(Control::Secondary)?, click(Control::Menu)?];
+        let [t0, t1, t2, t3, t4, t5, t6] = Control::TOUCHES;
+        let touches = [click(t0)?, click(t1)?, click(t2)?, click(t3)?, click(t4)?, click(t5)?, click(t6)?];
+        let amount = |c: Control| set.create_action::<f32>(c.name(), c.label(), &hands).map_err(make_error);
+        let [a0, a1, a2] = Control::AMOUNTS;
+        let amounts = [amount(a0)?, amount(a1)?, amount(a2)?];
 
+        // Suggest `list` (each control's full input path) for the profile at `profile_path`.
+        let suggest = |profile_path: &str, list: Vec<(Control, String)>| -> Result<(), Error> {
+            let mut bindings = Vec::with_capacity(list.len());
+            for (control, at) in list {
+                let at = path(&at)?;
+                let touch = Control::TOUCHES.iter().position(|c| *c == control).and_then(|i| touches.get(i));
+                let amount = Control::AMOUNTS.iter().position(|c| *c == control).and_then(|i| amounts.get(i));
+                bindings.push(match control {
+                    Control::Grip => xr::Binding::new(&grip, at),
+                    Control::Aim => xr::Binding::new(&aim, at),
+                    Control::Trigger => xr::Binding::new(&trigger, at),
+                    Control::Squeeze => xr::Binding::new(&squeeze, at),
+                    Control::Stick => xr::Binding::new(&stick, at),
+                    Control::Haptic => xr::Binding::new(&haptic, at),
+                    Control::StickClick => xr::Binding::new(&clicks[0], at),
+                    Control::Primary => xr::Binding::new(&clicks[1], at),
+                    Control::Secondary => xr::Binding::new(&clicks[2], at),
+                    Control::Menu => xr::Binding::new(&clicks[3], at),
+                    _ => match (touch, amount) {
+                        (Some(action), _) => xr::Binding::new(action, at),
+                        (None, Some(action)) => xr::Binding::new(action, at),
+                        (None, None) => continue,
+                    },
+                });
+            }
+            instance.suggest_interaction_profile_bindings(path(profile_path)?, &bindings).map_err(|e| Error::xr("suggesting bindings", e))
+        };
         let mut taken = 0;
-        for profile in PROFILES.iter().filter(|p| p.suggested(hands_tracked)) {
-            let suggested = (|| -> Result<(), Error> {
-                let mut bindings = Vec::with_capacity(2 * profile.bindings.len() + profile.extra.len());
-                for (control, at) in profile.paths() {
-                    let at = path(&at)?;
-                    bindings.push(match control {
-                        Control::Grip => xr::Binding::new(&grip, at),
-                        Control::Aim => xr::Binding::new(&aim, at),
-                        Control::Trigger => xr::Binding::new(&trigger, at),
-                        Control::Squeeze => xr::Binding::new(&squeeze, at),
-                        Control::Stick => xr::Binding::new(&stick, at),
-                        Control::Haptic => xr::Binding::new(&haptic, at),
-                        Control::StickClick => xr::Binding::new(&clicks[0], at),
-                        Control::Primary => xr::Binding::new(&clicks[1], at),
-                        Control::Secondary => xr::Binding::new(&clicks[2], at),
-                        Control::Menu => xr::Binding::new(&clicks[3], at),
-                    });
+        for profile in PROFILES.iter().filter(|p| p.suggested(offered)) {
+            let all: Vec<(Control, String)> = profile.paths(offered).collect();
+            let basic: Vec<(Control, String)> = profile.basic_paths(offered).collect();
+            let fewer = basic.len() < all.len();
+            let suggested = match suggest(profile.path, all) {
+                Ok(()) => Ok(()),
+                Err(e) if fewer => {
+                    log::info!("VR: {} refused with its touch sensors ({e}); suggested without them", profile.path);
+                    suggest(profile.path, basic)
                 }
-                instance.suggest_interaction_profile_bindings(path(profile.path)?, &bindings).map_err(|e| Error::xr("suggesting bindings", e))
-            })();
+                Err(e) => Err(e),
+            };
             match suggested {
                 Ok(()) => taken += 1,
                 Err(e) => log::info!("VR: no bindings for {}: {e}", profile.path),
@@ -77,7 +109,12 @@ impl Controls {
             action.create_space(session, hand, xr::Posef::IDENTITY).map_err(|e| Error::xr("following a controller", e))
         };
         let spaces = [[space(&grip, hands[0])?, space(&aim, hands[0])?], [space(&grip, hands[1])?, space(&aim, hands[1])?]];
-        Ok(Controls { spaces, grip, aim, trigger, squeeze, stick, haptic, clicks, set, hands })
+        Ok(Controls { spaces, grip, aim, trigger, squeeze, stick, haptic, clicks, touches, amounts, set, hands })
+    }
+
+    /// Each hand's user path, left first.
+    pub(super) fn hand_paths(&self) -> [xr::Path; 2] {
+        self.hands
     }
 
     /// Both hands at `time`, in `room`, left first. A hand whose controller is off, not tracked
@@ -106,8 +143,46 @@ impl Controls {
                 HandInput::new(locate(&self.grip, grip_space), locate(&self.aim, aim_space), value(&self.trigger), value(&self.squeeze), stick);
             let [stick_click, primary, secondary, menu] =
                 self.clicks.each_ref().map(|a| a.state(session, path).ok().is_some_and(|s| s.is_active && s.current_state));
-            HandInput { has_stick: stick_state.is_some(), stick_click, primary, secondary, menu, ..hand }
+            HandInput { has_stick: stick_state.is_some(), stick_click, primary, secondary, menu, sensors: self.sensors(session, path), ..hand }
         })
+    }
+
+    /// What hand `path`'s controller offers and senses ([`Sensors`]): which controls the runtime
+    /// binds there now, its touch and nearness sensors, and the trigger's force, curl and slide.
+    fn sensors(&self, session: &xr::Session<xr::Vulkan>, path: xr::Path) -> Sensors {
+        let bit = |on: bool, control: Control| if on { control.bit() } else { 0 };
+        let value = |action: &xr::Action<f32>| action.state(session, path).ok().is_some_and(|s| s.is_active);
+        let mut offered = bit(self.grip.is_active(session, path).unwrap_or(false), Control::Grip)
+            | bit(self.aim.is_active(session, path).unwrap_or(false), Control::Aim)
+            | bit(value(&self.trigger), Control::Trigger)
+            | bit(value(&self.squeeze), Control::Squeeze)
+            | bit(self.stick.state(session, path).ok().is_some_and(|s| s.is_active), Control::Stick);
+        for (action, control) in self.clicks.iter().zip([Control::StickClick, Control::Primary, Control::Secondary, Control::Menu]) {
+            offered |= bit(action.state(session, path).ok().is_some_and(|s| s.is_active), control);
+        }
+        let mut on = 0;
+        for (action, control) in self.touches.iter().zip(Control::TOUCHES) {
+            let state = action.state(session, path).ok().filter(|s| s.is_active);
+            offered |= bit(state.is_some(), control);
+            on |= bit(state.is_some_and(|s| s.current_state), control);
+        }
+        let amounts = self.amounts.each_ref().map(|a| a.state(session, path).ok().filter(|s| s.is_active));
+        for (state, control) in amounts.iter().zip(Control::AMOUNTS) {
+            offered |= bit(state.is_some(), control);
+        }
+        Sensors::new(offered, on, amounts.map(|s| s.map_or(0.0, |s| s.current_state)))
+    }
+
+    /// Where hand `hand` (its index, left first) holds its controller at `time`, in `room`;
+    /// `None` while it is not tracked.
+    pub(super) fn grip(&self, session: &xr::Session<xr::Vulkan>, room: &xr::Space, time: xr::Time, hand: usize) -> Option<Pose> {
+        let (path, [space, _]) = (self.hands.get(hand)?, self.spaces.get(hand)?);
+        if !self.grip.is_active(session, *path).unwrap_or(false) {
+            return None;
+        }
+        let location = space.locate(room, time).ok()?;
+        let valid = xr::SpaceLocationFlags::ORIENTATION_VALID | xr::SpaceLocationFlags::POSITION_VALID;
+        location.location_flags.contains(valid).then(|| pose_of(location.pose))
     }
 
     /// Vibrate `hand`'s controller with `pulse`, kept within [`Pulse::bounded`]. A runtime that

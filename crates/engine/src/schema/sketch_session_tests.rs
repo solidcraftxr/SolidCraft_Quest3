@@ -53,7 +53,7 @@ fn schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<DeleteParams>(), &["entities", "sketch"]);
     assert_keys(input_schema_for::<MovePointParams>(), &["point", "sketch", "to"]);
     assert_keys(input_schema_for::<MovePointsParams>(), &["moves", "sketch", "tolerance"]);
-    assert_keys(input_schema_for::<DragParams>(), &["entity", "from", "live", "sketch", "to", "with"]);
+    assert_keys(input_schema_for::<DragParams>(), &["entity", "from", "live", "sketch", "to", "turn", "with"]);
     assert_keys(input_schema_for::<DragEndParams>(), &["constraint", "sketch"]);
     assert_keys(input_schema_for::<DimensionTextParams>(), &["at", "dimension", "reset", "sketch"]);
     assert_keys(
@@ -410,9 +410,12 @@ fn the_schemas_take_what_the_handlers_read() {
             (json!({"entity": "l1", "to": [1, 2]}), true),
             (json!({"entity": "c1", "from": [0, 0], "to": [1, 2], "with": ["p1"], "live": true, "sketch": "S"}), true),
             (json!({"entity": "c1", "from": null, "to": [1, 2], "with": null}), true),
+            (json!({"entity": "l1", "to": [1, 2], "turn": -12.5}), true),
+            (json!({"entity": "l1", "to": [1, 2], "turn": null}), true),
             (json!({"entity": "l1"}), false),
             (json!({"to": [1, 2]}), false),
             (json!({"entity": "l1", "to": [1, 2], "with": "p1"}), false),
+            (json!({"entity": "l1", "to": [1, 2], "turn": "a lot"}), false),
         ],
     );
     takes(

@@ -72,6 +72,40 @@ pub fn curve_with_budget(sketch: &Sketch, index: usize, plane: &Plane, proj: &Pr
     out
 }
 
+/// How far a whole curve's chords stray at most from it, as a share of each of its pieces' size
+/// ([`curve_whole`]): a circle of any size in about 110 chords.
+pub const WHOLE_TURN: f64 = 2e-4;
+
+/// The most vertices one sketch's curves are sampled whole in ([`curve_whole`]): past it the
+/// rest of its curves go undrawn rather than the picture growing without bound (about 2400
+/// whole circles).
+pub const WHOLE_VERTICES: usize = 262_144;
+
+/// Curve `index` of `sketch` on `plane` sampled whole, for no view: each exact piece at
+/// [`WHOLE_TURN`] of its own size, so it is all there however big and wherever it is looked at
+/// from. For a picture other cameras than the window's draw (a headset's eyes, which look
+/// anywhere): sampled for the window's view (`curve_with_budget`) a curve is cut to what that view
+/// sees. An infinite line reaches past `proj`'s view as the window draws it (with no view, it is
+/// its two points). Each vertex is taken from `budget`; a piece that does not fit is left out.
+pub fn curve_whole(sketch: &Sketch, index: usize, plane: &Plane, proj: Option<&Proj>, budget: &mut usize) -> Vec<Vec<Vec3>> {
+    let pieces = match proj {
+        Some(proj) => display_segs(sketch, index, plane, proj),
+        None => sketch.exact_pieces(index),
+    };
+    let mut out = Vec::new();
+    for piece in pieces {
+        let size = piece.start().dist(piece.point_at(0.5)).max(piece.point_at(0.25).dist(piece.point_at(0.75)));
+        let tol = (size * WHOLE_TURN).max(1e-9);
+        let points: Vec<Vec3> = piece.polyline(tol).into_iter().map(|q| plane.to_world(q)).collect();
+        if points.len() < 2 || points.len() > *budget || !points.iter().all(|p| p.is_finite()) {
+            continue;
+        }
+        *budget -= points.len();
+        out.push(points);
+    }
+    out
+}
+
 pub fn curve_unclipped(sketch: &Sketch, index: usize, plane: &Plane, proj: &Proj, ppp: f32) -> SampledPath {
     let mut budget = SamplingBudget::new(4096, 65_536);
     let mut out = SampledPath { parts: Vec::new(), quality: SamplingQuality::Complete, vertex_count: 0 };

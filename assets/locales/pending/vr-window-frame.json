@@ -1,0 +1,50 @@
+{
+  "en": {
+    "vr.window_more": "More",
+    "vr.window_close": "Close",
+    "vr.window_in_front": "Move in front of me",
+    "vr.window_reset_size": "Reset size"
+  },
+  "ar": {
+    "vr.window_more": "المزيد",
+    "vr.window_close": "إغلاق",
+    "vr.window_in_front": "انقلها أمامي",
+    "vr.window_reset_size": "إعادة تعيين الحجم"
+  },
+  "de": {
+    "vr.window_more": "Mehr",
+    "vr.window_close": "Schließen",
+    "vr.window_in_front": "Vor mich holen",
+    "vr.window_reset_size": "Größe zurücksetzen"
+  },
+  "he": {
+    "vr.window_more": "עוד",
+    "vr.window_close": "סגירה",
+    "vr.window_in_front": "להזיז לפניי",
+    "vr.window_reset_size": "איפוס גודל"
+  },
+  "ja": {
+    "vr.window_more": "その他",
+    "vr.window_close": "閉じる",
+    "vr.window_in_front": "目の前に移動",
+    "vr.window_reset_size": "サイズをリセット"
+  },
+  "ko": {
+    "vr.window_more": "더 보기",
+    "vr.window_close": "닫기",
+    "vr.window_in_front": "내 앞으로 옮기기",
+    "vr.window_reset_size": "크기 초기화"
+  },
+  "vi": {
+    "vr.window_more": "Thêm",
+    "vr.window_close": "Đóng",
+    "vr.window_in_front": "Đưa ra trước mặt tôi",
+    "vr.window_reset_size": "Đặt lại kích thước"
+  },
+  "zh": {
+    "vr.window_more": "更多",
+    "vr.window_close": "关闭",
+    "vr.window_in_front": "移到我面前",
+    "vr.window_reset_size": "重置大小"
+  }
+}

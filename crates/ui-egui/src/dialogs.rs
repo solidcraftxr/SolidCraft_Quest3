@@ -4409,6 +4409,101 @@ pub(crate) fn corner_confirms(d: &Dialog) -> bool {
     !matches!(d.kind, Kind::ConfirmDelete { .. } | Kind::PluginPick { .. })
 }
 
+/// What another presentation of the open dialog shows around its rows ([`detached_rows`]): the
+/// headset's tools window (`vr_tools`), which has no card of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DetachedDialog {
+    /// Its title, as the card heads it, in the user's language.
+    pub title: String,
+    /// Its command's icon ("" without one).
+    pub icon: &'static str,
+    /// Its primary action's catalogue key, `None` where it has none (a sketch is finished from its
+    /// tools; Measure only closes).
+    pub ok: Option<&'static str>,
+    /// Whether the primary action can be taken now: the card worked out last frame that the inputs
+    /// make a feature.
+    pub ok_enabled: bool,
+    /// Its closing action's catalogue key, `None` where closing it there would lose work it does
+    /// not say (an open sketch).
+    pub close: Option<&'static str>,
+}
+
+/// The open dialog as another presentation heads it ([`DetachedDialog`]), `None` without one or
+/// for one the view's corner does not answer (a deletion's question asks in a modal card, a
+/// plugin's picks in the plugin's window): those stay on the desktop.
+pub(crate) fn detached(app: &SolveApp) -> Option<DetachedDialog> {
+    let d = app.dialog.as_ref().filter(|d| corner_confirms(d))?;
+    let spec = if press_pull_extrude(d) {
+        solidcraft_engine::find_command("solid.press_pull")
+    } else {
+        dense::command(&d.kind).and_then(solidcraft_engine::find_command)
+    };
+    let raw_title = title_of(d);
+    let title = if d.editing.is_some() {
+        solidcraft_ui_text::format("dialog.edit_title", &[("title", tr(raw_title))])
+    } else {
+        spec.as_ref().map_or_else(|| tr(raw_title).to_string(), |s| tr(s.label).to_string())
+    };
+    let (ok, close) = action_labels(&d.kind);
+    let has_ok = !matches!(d.kind, Kind::Sketch | Kind::Measure { .. });
+    Some(DetachedDialog {
+        title,
+        icon: spec.as_ref().map_or("", |s| s.icon),
+        ok: (has_ok && !ok.is_empty()).then_some(ok),
+        ok_enabled: app.viewport.corner_ok,
+        close: (!matches!(d.kind, Kind::Sketch)).then_some(close),
+    })
+}
+
+/// The open dialog's rows drawn into `ui`, of a context other than the window's (the headset's
+/// tools window, `vr_tools`): the rows its card shows, editing the same dialog, which [`show`]
+/// previews and applies in the window's frame as it does the card's edits. OK and Cancel are not
+/// drawn here: another presentation presses the view's corner ones (#6709), which [`show`] takes
+/// in the window's next frame. Nothing for a dialog [`detached`] leaves on the desktop.
+pub(crate) fn detached_rows(app: &mut SolveApp, ui: &mut egui::Ui) {
+    let Some(mut d) = app.dialog.take() else { return };
+    if corner_confirms(&d) {
+        let ctx = ui.ctx().clone();
+        d.sync_fillet_chain(&app.session);
+        let _ = crate::ui_kit::value_fields(&ctx, || dense::rows(app, &ctx, &mut d, ui));
+        d.sync_fillet_chain(&app.session);
+    }
+    app.dialog = Some(d);
+}
+
+/// How an OK asked of the open dialog from another presentation stands (the headset's Confirm,
+/// `vr_tools::confirm`), read in the frames after it was asked ([`asked_ok`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AskedOk {
+    /// Not answered yet: the window's frame has not taken it, the feature is being computed, or
+    /// the dialog waits for its operation's check.
+    Waiting,
+    /// The dialog closed: OK was applied (or the dialog was closed meanwhile).
+    Closed,
+    /// OK was refused: the dialog stays and says this, as the card shows it.
+    Refused(String),
+    /// The dialog stays with nothing to say: OK did not run (it cannot be taken now, or a question
+    /// of the dialog's own is in the way).
+    Kept,
+}
+
+/// How the OK asked of the open dialog stands ([`AskedOk`]): of [`confirm`] (`ui.dialog_ok`) or
+/// of the view's corner OK.
+pub(crate) fn asked_ok(app: &SolveApp) -> AskedOk {
+    let Some(d) = app.dialog.as_ref().filter(|d| corner_confirms(d)) else { return AskedOk::Closed };
+    let asked = d.confirm || app.viewport.corner == Some(crate::ui_kit::Action::Ok);
+    if asked || app.applying.is_some() || d.op_auto.ok_waiting.is_some() {
+        return AskedOk::Waiting;
+    }
+    d.error.as_deref().map_or(AskedOk::Kept, |error| AskedOk::Refused(shown_error(error)))
+}
+
+/// Whether Dialog OK ([`confirm`], `ui.dialog_ok`) runs OK in the open dialog, as Enter does
+/// there ([`enter_applies`]).
+pub(crate) fn enter_runs_ok(app: &SolveApp) -> bool {
+    app.dialog.as_ref().is_some_and(enter_applies)
+}
+
 /// Show the active dialog (if any), docked flush to an edge of the viewport just below the axis
 /// view, sized to its content. The right edge is its place, except while a sketch is open: the
 /// Sketch Palette keeps the right there, and the dialog takes the left so both stay on screen.

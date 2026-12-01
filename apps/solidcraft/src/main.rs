@@ -50,13 +50,14 @@ mod space_mouse;
 mod startup;
 #[cfg(unix)]
 mod system_quit;
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-mod vr;
 #[cfg(any(target_os = "windows", test))]
 mod window_fit;
 
 use solidcraft_engine::{Session, io};
 use solidcraft_ui_egui::{Services, SolveApp};
+// The VR view (docs/vr.md), shared with the standalone headset app.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+use solidcraft_vr_ui as vr;
 
 /// Windows: put the restored window back inside the monitor's work area if it is out of reach
 /// (a gone monitor, another scale, a taskbar edge). Sizes are in points, the work area in pixels.
@@ -429,6 +430,12 @@ impl eframe::App for App {
         }
         #[cfg(target_os = "macos")]
         macos_fullscreen_title_bar();
+        // Keys for a field of the headset's window (its tools' dialog) go there, not to the
+        // window's shortcuts; before the app's own hook, so the control channel's keys stay here.
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        if let Some(vr) = &mut self.vr {
+            vr.take_keys(raw);
+        }
         // Before the app's own hook, which adds the control channel's events.
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         if let Some(space_mouse) = &mut self.space_mouse {
@@ -940,6 +947,8 @@ fn services(cc: &eframe::CreationContext<'_>, folder: &DialogFolder) -> Services
         vr_connected: false,
         vr_disconnect: false,
         vr_passthrough: None,
+        vr_display: None,
+        vr_controller_inputs: Default::default(),
         window_system: window_system_now(),
         // Linux: the desktop's dark or light setting, which the window is not told on every
         // desktop (#7944). Windows and macOS: the window's own theme.

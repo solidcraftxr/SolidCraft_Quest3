@@ -1,0 +1,659 @@
+//! The tool arc's 3D icons in the frame (`solidcraft_vr::icon_models`, the user's sculpted icons):
+//! read beside the frame from the files the host hands over ([`Files`]: the app's package on a
+//! standalone headset, the repository's folder on a computer), put on the GPU a slice a frame into
+//! one vertex buffer and one index buffer for every icon, and drawn on the cards that show them:
+//! lit, each part in its role's colour (the neutral ones from the theme, the accent from the VR
+//! accent setting, the glass see-through), one draw a card (two with glass), all with one pipeline
+//! and one bind group, in the room's depth as the controllers are (what is nearer hides them). A
+//! card whose tool has no model, or before the models are on the GPU, shows its flat icon as
+//! before.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use egui_wgpu::{self, wgpu};
+use solidcraft_vr::icon_models::{self, Role, Span};
+use solidcraft_vr::model::Mat4;
+
+/// Reads a file of the icons' folder (`exports/`: `icons.json` and the parts) by its name. Called
+/// beside the frame, never in it.
+pub type Files = Box<dyn FnMut(&str) -> Result<Vec<u8>, String> + Send>;
+
+/// The largest file of the icons' folder taken (bytes): a host need not read a bigger one whole.
+pub const MAX_FILE: u64 = icon_models::MAX_PART_BYTES as u64;
+
+/// The icons as the GPU takes them: every icon's vertices and indices, each icon's place in them,
+/// and the icon each icon id shows.
+pub struct Loaded {
+    pub vertices: Vec<u8>,
+    pub indices: Vec<u8>,
+    pub spans: Vec<Span>,
+    pub ids: HashMap<String, usize>,
+    /// Each vertex's outline way ([`outline_ways`]), three `f32` a vertex; anything else (none)
+    /// draws no outlines.
+    pub edges: Vec<u8>,
+}
+
+/// Each vertex's outline way: the normals of every vertex of the same icon at the same place
+/// (to a hundred-thousandth of the icon's size) added up, at length 1, so an outline pushed
+/// along it stays closed where faces meet at a hard corner; a vertex whose sum is nothing keeps
+/// its own normal. Three `f32` a vertex of `vertices` ([`icon_models::VERTEX_BYTES`] each:
+/// its place, its normal, its role), the icons' vertices where `spans` say.
+pub fn outline_ways(vertices: &[u8], spans: &[Span]) -> Vec<u8> {
+    let stride = icon_models::VERTEX_BYTES as usize;
+    let count = vertices.len() / stride;
+    let float = |v: usize, k: usize| {
+        let at = v * stride + 4 * k;
+        vertices.get(at..at + 4).map_or(0.0, |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let mut starts: Vec<usize> = spans.iter().map(|s| s.base_vertex as usize).filter(|b| *b < count).collect();
+    starts.push(0);
+    starts.sort_unstable();
+    starts.dedup();
+    let mut ways = vec![[0.0_f32; 3]; count];
+    for (k, &start) in starts.iter().enumerate() {
+        let end = starts.get(k + 1).copied().unwrap_or(count).min(count);
+        let key = |v: usize| [0, 1, 2].map(|i| (float(v, i) * 1e5).round() as i64);
+        let mut sums: HashMap<[i64; 3], [f32; 3]> = HashMap::new();
+        for v in start..end {
+            let sum = sums.entry(key(v)).or_insert([0.0; 3]);
+            for (i, s) in sum.iter_mut().enumerate() {
+                *s += float(v, 3 + i);
+            }
+        }
+        for (v, way) in ways.iter_mut().enumerate().take(end).skip(start) {
+            let s = sums.get(&key(v)).copied().unwrap_or([0.0; 3]);
+            let length = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+            *way = if length > 1e-6 && length.is_finite() { s.map(|c| c / length) } else { [float(v, 3), float(v, 4), float(v, 5)] };
+        }
+    }
+    ways.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+impl Loaded {
+    /// The icon `icon` (an icon id) shows, where it has a model.
+    pub fn of(&self, icon: &str) -> Option<usize> {
+        self.ids.get(icon).copied()
+    }
+}
+
+/// The icons read with `files`, the log saying what was left out and why.
+fn read(mut files: Files) -> Option<Loaded> {
+    let began = std::time::Instant::now();
+    let library = match icon_models::load(&mut *files) {
+        Ok(library) => library,
+        Err(e) => {
+            log::info!("VR: the tool arc's 3D icons were not read ({e}): it shows the flat icons");
+            return None;
+        }
+    };
+    for (id, why) in library.skipped.iter().take(SKIPS_TOLD) {
+        log::info!("VR: the 3D icon `{id}` was left out: {why}");
+    }
+    if library.skipped.len() > SKIPS_TOLD {
+        log::info!("VR: {} more 3D icons were left out", library.skipped.len() - SKIPS_TOLD);
+    }
+    let vertices = library.vertex_bytes();
+    let edges = outline_ways(&vertices, &library.icons);
+    let loaded = Loaded { vertices, indices: library.index_bytes(), spans: library.icons, ids: library.ids, edges };
+    log::info!(
+        "VR: {} 3D icons read for {} icon ids in {} ms ({} kB of vertices, {} kB of indices)",
+        loaded.spans.len(),
+        loaded.ids.len(),
+        began.elapsed().as_millis(),
+        loaded.vertices.len() / 1024,
+        loaded.indices.len() / 1024
+    );
+    Some(loaded)
+}
+
+/// How many left-out icons the log names one by one.
+const SKIPS_TOLD: usize = 12;
+
+/// Reads the icons on a thread of their own: reading and parsing them takes far longer than a
+/// frame may.
+#[derive(Default)]
+pub struct Reader {
+    job: Option<std::sync::mpsc::Receiver<Option<Loaded>>>,
+}
+
+impl Reader {
+    /// Start reading the icons with `files`. Where no thread can be started, nothing is read: the
+    /// arc keeps its flat icons.
+    pub fn start(files: Files) -> Reader {
+        let (send, receive) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new().name("sc_vr_icons".into()).spawn(move || {
+            let _ = send.send(read(files));
+        });
+        match spawned {
+            Ok(_) => Reader { job: Some(receive) },
+            Err(e) => {
+                log::info!("VR: the tool arc's 3D icons were not read: {e}");
+                Reader::default()
+            }
+        }
+    }
+
+    /// The icons read, once; `None` while they are read, when nothing is, or when none could be.
+    pub fn poll(&mut self) -> Option<Loaded> {
+        let result = self.job.as_ref()?.try_recv();
+        match result {
+            Ok(loaded) => {
+                self.job = None;
+                loaded
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.job = None;
+                None
+            }
+        }
+    }
+
+    /// Wait for the icons (tests).
+    #[cfg(test)]
+    fn wait(&mut self) -> Option<Loaded> {
+        self.job.take()?.recv().ok().flatten()
+    }
+}
+
+/// One icon to draw this frame: which ([`Loaded::of`]), where (columns, metres in the room, the
+/// icon of unit size), how opaque its card is (1: not faded; less: a tool that cannot start,
+/// greyed toward the card), and how strongly it is highlighted as the one the hand is on (0 to 1:
+/// an outline in the accent round its shape, its own colours as they are, as wide as this share of
+/// its full width).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Draw {
+    pub icon: usize,
+    pub world: Mat4,
+    pub opacity: f32,
+    pub glow: f32,
+}
+
+/// The most icons drawn in a frame: a card for every place of the arc (its row, a column above
+/// and one below, the arranging's palette past them).
+pub const MAX_SHOWN: usize = 80;
+
+/// The colours the icons are painted in (linear, with their opacity): each role's
+/// ([`Role::index`]), then the card's body (what a faded icon greys toward).
+pub type Colours = [[f32; 4]; 6];
+
+/// How see-through the glass parts are (their opacity face-on).
+const GLASS: f32 = 0.35;
+
+/// The icons' colours in theme `t` with the VR `accent`: the neutral roles between the card's body
+/// and the theme's icon ink (light the nearest the ink, so it stands out on the card in a light
+/// theme and a dark one alike), the accent the accent, the glass a pale neutral.
+pub fn colours(t: &solidcraft_theme::Tokens, accent: egui::Color32) -> Colours {
+    let body = t.dialog_body.to_opaque();
+    let ink = t.icon.to_opaque();
+    let tone = |k: f32| {
+        let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * k).round().clamp(0.0, 255.0) as u8;
+        egui::Color32::from_rgb(mix(body.r(), ink.r()), mix(body.g(), ink.g()), mix(body.b(), ink.b()))
+    };
+    let linear = |c: egui::Color32, a: f32| {
+        let l = egui::Rgba::from(c);
+        [l.r(), l.g(), l.b(), a]
+    };
+    let mut out = [[0.0; 4]; 6];
+    out[Role::Light.index()] = linear(tone(0.92), 1.0);
+    out[Role::Mid.index()] = linear(tone(0.66), 1.0);
+    out[Role::Dark.index()] = linear(tone(0.4), 1.0);
+    out[Role::Accent.index()] = linear(accent.to_opaque(), 1.0);
+    out[Role::Glass.index()] = linear(tone(0.8), GLASS);
+    out[5] = linear(body, 1.0);
+    out
+}
+
+/// The icons' uniform: the head (`vec4<f32>`), the colours ([`Colours`], six `vec4<f32>`), then
+/// for each drawn icon its place (`mat4x4<f32>`) and its look (`vec4<f32>`: its opacity).
+const UNIFORM: u64 = 16 + 6 * 16 + MAX_SHOWN as u64 * (64 + 16);
+
+/// How many bytes of the icons go to the GPU in a frame, until all are there.
+const UPLOAD_PER_FRAME: usize = 1 << 20;
+
+const SHADER: &str = r#"
+struct V { view_proj: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> v: V;
+
+struct Item { world: mat4x4<f32>, look: vec4<f32> };
+struct Icons {
+    head: vec4<f32>,
+    // light, mid, dark, accent, glass, then the card's body.
+    colours: array<vec4<f32>, 6>,
+    items: array<Item, 80>,
+};
+@group(0) @binding(1) var<uniform> icons: Icons;
+
+struct O {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) at: vec3<f32>,
+    @location(2) @interpolate(flat) role: u32,
+    @location(3) @interpolate(flat) item: u32,
+};
+
+@vertex
+fn vs_icon(@location(0) at: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) role: f32, @builtin(instance_index) item: u32) -> O {
+    var o: O;
+    o.item = min(item, 79u);
+    let m = icons.items[o.item].world;
+    let world = m * vec4<f32>(at, 1.0);
+    o.pos = v.view_proj * world;
+    // Turned and scaled the same every way: the normal turns with the place.
+    o.normal = (m * vec4<f32>(normal, 0.0)).xyz;
+    o.at = world.xyz;
+    o.role = u32(clamp(role + 0.5, 0.0, 4.0));
+    return o;
+}
+
+// Matte, lit from above the head (a key toward the viewer, a little sky), as the room's light;
+// a faded card's icon greyed toward the card; glass more solid where it is seen edge-on.
+fn shade(i: O) -> vec4<f32> {
+    let n = normalize(i.normal + vec3<f32>(0.0, 1e-6, 0.0));
+    let toward = normalize(icons.head.xyz - i.at + vec3<f32>(0.0, 1e-6, 0.0));
+    let key = normalize(toward + vec3<f32>(0.0, 0.9, 0.0));
+    let light = 0.3 + 0.55 * max(dot(n, key), 0.0) + 0.15 * (0.5 + 0.5 * n.y);
+    let paint = icons.colours[i.role];
+    let lit = paint.rgb * light;
+    let opacity = clamp(icons.items[i.item].look.x, 0.0, 1.0);
+    let grey = vec3<f32>(dot(lit, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    let rgb = mix(icons.colours[5].rgb, mix(grey, lit, opacity), 0.35 + 0.65 * opacity);
+    let rim = pow(1.0 - abs(dot(n, toward)), 2.0);
+    return vec4<f32>(rgb, clamp(paint.a + (1.0 - paint.a) * rim * 0.8, 0.0, 1.0));
+}
+
+@fragment
+fn fs_icon(i: O) -> @location(0) vec4<f32> {
+    return vec4<f32>(shade(i).rgb, 1.0);
+}
+
+// The outline of the one the hand is on: the icon's back faces (its front ones culled), each
+// corner pushed out on the screen along its outline way (the normals of every corner at its
+// place, added up, so hard corners stay closed) by a share of the view's height, so the rim is
+// as wide at any size or distance; the share eased in with the highlight. Glass corners fall to
+// one point (no outline round see-through parts). Drawn before the icons, writing no depth: the
+// icons cover all but the rim round their whole shape.
+const OUTLINE: f32 = 0.0026;
+
+@vertex
+fn vs_outline(@location(0) at: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) role: f32, @location(3) edge: vec3<f32>, @builtin(instance_index) item: u32) -> O {
+    var o: O;
+    o.item = min(item, 79u);
+    let m = icons.items[o.item].world;
+    let world = m * vec4<f32>(at, 1.0);
+    let clip = v.view_proj * world;
+    let way = (m * vec4<f32>(edge, 0.0)).xyz;
+    let ahead = v.view_proj * vec4<f32>(world.xyz + way * (0.01 / max(length(way), 1e-9)), 1.0);
+    let w = max(abs(clip.w), 1e-6);
+    let across = ahead.xy / max(abs(ahead.w), 1e-6) - clip.xy / w;
+    let reach = length(across);
+    let push = select(vec2<f32>(0.0), across / max(reach, 1e-9), reach > 1e-7);
+    let glow = clamp(icons.items[o.item].look.y, 0.0, 1.0);
+    o.pos = vec4<f32>(clip.xy + push * (OUTLINE * glow * clip.w), clip.z, clip.w);
+    o.normal = vec3<f32>(0.0, 0.0, 0.0);
+    o.at = world.xyz;
+    o.role = 3u;
+    if (role > 3.5) {
+        o.pos = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    return o;
+}
+
+@fragment
+fn fs_outline(i: O) -> @location(0) vec4<f32> {
+    return vec4<f32>(icons.colours[3].rgb, 1.0);
+}
+
+@fragment
+fn fs_icon_glass(i: O) -> @location(0) vec4<f32> {
+    let c = shade(i);
+    return vec4<f32>(c.rgb * c.a, c.a);
+}
+"#;
+
+/// The icons on the GPU, while they are sent and once they are there.
+struct Sent {
+    loaded: Arc<Loaded>,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    /// The vertices' outline ways ([`Loaded::edges`]).
+    edges: wgpu::Buffer,
+    /// How many bytes of each are there.
+    done: [usize; 3],
+}
+
+impl Sent {
+    /// Whether every vertex has its outline way, so outlines can be drawn.
+    fn outlines(&self) -> bool {
+        self.loaded.edges.len() / 12 == self.loaded.vertices.len() / icon_models::VERTEX_BYTES as usize && !self.loaded.edges.is_empty()
+    }
+}
+
+/// Draws the tool arc's 3D icons.
+pub struct IconGpu {
+    solid: wgpu::RenderPipeline,
+    glass: wgpu::RenderPipeline,
+    /// The outline round the one the hand is on (`vs_outline`).
+    outline: wgpu::RenderPipeline,
+    bind: wgpu::BindGroup,
+    uniform: wgpu::Buffer,
+    sent: Option<Sent>,
+    /// This frame's icons ([`IconGpu::prepare`]): each one's span, its glass first drawn after
+    /// every solid part, and how strongly it is highlighted.
+    shown: Vec<Span>,
+    glows: Vec<f32>,
+}
+
+impl IconGpu {
+    /// The pipelines for pictures in `format`, the depth buffer `depth` (the one the controllers
+    /// and signs share), reading the eye's matrix from `view` (one `mat4x4<f32>`, written for each
+    /// eye).
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        depth: impl Fn(bool, wgpu::CompareFunction) -> wgpu::DepthStencilState,
+        view: &wgpu::Buffer,
+    ) -> IconGpu {
+        let module =
+            device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sc_vr_icons"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+        let uniform_entry = |binding, size| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(size),
+            },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sc_vr_icons"),
+            entries: &[uniform_entry(0, 64), uniform_entry(1, UNIFORM)],
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sc_vr_icons"),
+            size: UNIFORM,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sc_vr_icons"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: view.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: uniform.as_entire_binding() },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sc_vr_icons"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        const ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32];
+        const EDGE: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![3 => Float32x3];
+        let vertices =
+            wgpu::VertexBufferLayout { array_stride: icon_models::VERTEX_BYTES, step_mode: wgpu::VertexStepMode::Vertex, attributes: &ATTRIBUTES };
+        let edges = wgpu::VertexBufferLayout { array_stride: 12, step_mode: wgpu::VertexStepMode::Vertex, attributes: &EDGE };
+        let make = |stages: [&str; 2],
+                    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                    blend: Option<wgpu::BlendState>,
+                    cull: wgpu::Face,
+                    depth_stencil: wgpu::DepthStencilState| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("sc_vr_icons"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some(stages[0]), buffers, compilation_options: Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(stages[1]),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
+                    compilation_options: Default::default(),
+                }),
+                // The icons are closed and wound outward (glTF's counter-clockwise): their back
+                // faces are never seen, but by the outline, which is only their back faces.
+                primitive: wgpu::PrimitiveState { cull_mode: Some(cull), front_face: wgpu::FrontFace::Ccw, ..Default::default() },
+                depth_stencil: Some(depth_stencil),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let solid = make(["vs_icon", "fs_icon"], &[Some(vertices.clone())], None, wgpu::Face::Back, depth(true, wgpu::CompareFunction::Less));
+        let glass = make(
+            ["vs_icon", "fs_icon_glass"],
+            &[Some(vertices.clone())],
+            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            wgpu::Face::Back,
+            depth(false, wgpu::CompareFunction::LessEqual),
+        );
+        let outline =
+            make(["vs_outline", "fs_outline"], &[Some(vertices), Some(edges)], None, wgpu::Face::Front, depth(false, wgpu::CompareFunction::Less));
+        IconGpu { solid, glass, outline, bind, uniform, sent: None, shown: Vec::new(), glows: Vec::new() }
+    }
+
+    /// Every icon of the ones being sent is on the GPU: cards may show them.
+    pub fn ready(&self) -> bool {
+        self.sent.as_ref().is_some_and(|s| s.done == [s.loaded.vertices.len(), s.loaded.indices.len(), s.loaded.edges.len()])
+    }
+
+    /// Send the next slice of `loaded` (the icons read) to the GPU, its buffers made the first time
+    /// it is seen; a frame sends at most [`UPLOAD_PER_FRAME`] bytes, so no frame waits on it.
+    pub fn send(&mut self, rs: &egui_wgpu::RenderState, loaded: &Arc<Loaded>) {
+        if self.sent.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.loaded, loaded)) {
+            let buffer = |label, len: usize, usage| {
+                rs.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    // A buffer of nothing is not allowed; sizes stay multiples of four.
+                    size: (len.max(4) as u64).next_multiple_of(4),
+                    usage: usage | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            };
+            let vertices = buffer("sc_vr_icon_vertices", loaded.vertices.len(), wgpu::BufferUsages::VERTEX);
+            let indices = buffer("sc_vr_icon_indices", loaded.indices.len(), wgpu::BufferUsages::INDEX);
+            let edges = buffer("sc_vr_icon_edges", loaded.edges.len(), wgpu::BufferUsages::VERTEX);
+            self.sent = Some(Sent { loaded: loaded.clone(), vertices, indices, edges, done: [0; 3] });
+        }
+        let Some(sent) = self.sent.as_mut() else { return };
+        let mut budget = UPLOAD_PER_FRAME;
+        let lists = [(&sent.loaded.vertices, &sent.vertices), (&sent.loaded.indices, &sent.indices), (&sent.loaded.edges, &sent.edges)];
+        for (k, (bytes, buffer)) in lists.into_iter().enumerate() {
+            let Some(done) = sent.done.get_mut(k) else { continue };
+            let end = bytes.len().min(*done + budget);
+            if end > *done
+                && let Some(slice) = bytes.get(*done..end)
+            {
+                // Both lists are of four-byte numbers, and every slice ends on one.
+                rs.queue.write_buffer(buffer, *done as u64, slice);
+                budget -= end - *done;
+                *done = end;
+            }
+        }
+    }
+
+    /// Get `draws` ready (at most [`MAX_SHOWN`]): their places and looks, the `colours` and where
+    /// the `head` is written once for both eyes. Nothing while the icons are not all on the GPU.
+    pub fn prepare(&mut self, queue: &wgpu::Queue, draws: &[Draw], colours: &Colours, head: [f64; 3]) {
+        self.shown.clear();
+        self.glows.clear();
+        if !self.ready() || draws.is_empty() {
+            return;
+        }
+        let Some(sent) = &self.sent else { return };
+        let mut items = Vec::new();
+        for draw in draws.iter().take(MAX_SHOWN) {
+            let Some(span) = sent.loaded.spans.get(draw.icon) else { continue };
+            self.shown.push(*span);
+            self.glows.push(if draw.glow.is_finite() { draw.glow } else { 0.0 });
+            items.push(*draw);
+        }
+        queue.write_buffer(&self.uniform, 0, &uniform_bytes(head, colours, &items));
+    }
+
+    /// Draw this frame's icons' solid parts ([`IconGpu::prepare`]) into `pass`, in the room as the
+    /// controllers are: tested against the depth and writing it, so what is nearer hides them and
+    /// they hide what is behind. With the opaque things, before anything see-through. The outline
+    /// of each highlighted one goes first, writing no depth, so the icons cover all of it but the
+    /// rim round their whole shape.
+    pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_outlines(pass);
+        self.draw_parts(pass, false);
+    }
+
+    /// The outline of every icon shown that is highlighted (its solid parts, see `vs_outline`).
+    fn draw_outlines(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(sent) = self.sent.as_ref().filter(|s| s.outlines()) else { return };
+        let lit = |k: usize| self.glows.get(k).is_some_and(|g| *g > 0.01);
+        if !self.shown.iter().enumerate().any(|(k, s)| lit(k) && s.solid > 0) {
+            return;
+        }
+        pass.set_pipeline(&self.outline);
+        pass.set_bind_group(0, &self.bind, &[]);
+        pass.set_vertex_buffer(0, sent.vertices.slice(..));
+        pass.set_vertex_buffer(1, sent.edges.slice(..));
+        pass.set_index_buffer(sent.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for (k, span) in self.shown.iter().enumerate() {
+            if lit(k) && span.solid > 0 {
+                pass.draw_indexed(span.first_index..span.first_index + span.solid, span.base_vertex as i32, k as u32..k as u32 + 1);
+            }
+        }
+    }
+
+    /// Draw this frame's icons' glass parts into `pass`, after everything solid and the windows
+    /// (they write no depth: what is drawn after them would cover them), tested against the depth.
+    pub fn draw_glass(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_parts(pass, true);
+    }
+
+    /// The solid parts of every icon shown, or its glass ones.
+    fn draw_parts(&self, pass: &mut wgpu::RenderPass<'_>, glass: bool) {
+        let Some(sent) = &self.sent else { return };
+        let count = |s: &Span| if glass { s.glass } else { s.solid };
+        if !self.shown.iter().any(|s| count(s) > 0) {
+            return;
+        }
+        pass.set_pipeline(if glass { &self.glass } else { &self.solid });
+        pass.set_bind_group(0, &self.bind, &[]);
+        pass.set_vertex_buffer(0, sent.vertices.slice(..));
+        pass.set_index_buffer(sent.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for (k, span) in self.shown.iter().enumerate() {
+            let n = count(span);
+            if n > 0 {
+                let first = if glass { span.first_index + span.solid } else { span.first_index };
+                pass.draw_indexed(first..first + n, span.base_vertex as i32, k as u32..k as u32 + 1);
+            }
+        }
+    }
+}
+
+/// The uniform as the shader takes it ([`UNIFORM`]): the head, the colours, then each of `items`
+/// (its place, its opacity and its highlight), the rest left as they are.
+fn uniform_bytes(head: [f64; 3], colours: &Colours, items: &[Draw]) -> Vec<u8> {
+    let mut bytes: Vec<u8> = [head[0] as f32, head[1] as f32, head[2] as f32, 1.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    bytes.extend(colours.iter().flatten().flat_map(|v| v.to_le_bytes()));
+    for item in items.iter().take(MAX_SHOWN) {
+        bytes.extend(item.world.iter().flatten().flat_map(|v| (*v as f32).to_le_bytes()));
+        let opacity = if item.opacity.is_finite() { item.opacity.clamp(0.0, 1.0) } else { 1.0 };
+        let glow = if item.glow.is_finite() { item.glow.clamp(0.0, 1.0) } else { 0.0 };
+        bytes.extend([opacity, glow, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()));
+    }
+    bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The uniform is the shader's `Icons`: as big, the head first, the colours after it, each
+    /// icon's place and look after them; places past the most drawn are left out, an opacity that
+    /// is not a number is opaque, a highlight that is not one none, and one past 1 held to 1.
+    #[test]
+    fn the_icons_uniform_is_what_the_shader_reads() {
+        assert_eq!(super::super::tests::wgsl_struct_size(SHADER, "Icons"), UNIFORM);
+        let colours = colours(&solidcraft_theme::Tokens::get(), egui::Color32::from_rgb(255, 0, 0));
+        let mut world = solidcraft_vr::model::IDENTITY;
+        world[3] = [0.1, 0.2, 0.3, 1.0];
+        let mut draws = vec![Draw { icon: 0, world, opacity: f32::NAN, glow: f32::NAN }; MAX_SHOWN + 3];
+        draws[1].glow = 3.0;
+        let bytes = uniform_bytes([1.0, 2.0, 3.0], &colours, &draws);
+        assert_eq!(bytes.len() as u64, UNIFORM);
+        let float = |at: usize| f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        assert_eq!([float(0), float(4), float(8)], [1.0, 2.0, 3.0]);
+        let accent = 16 + 16 * Role::Accent.index();
+        assert_eq!([float(accent), float(accent + 4), float(accent + 12)], [1.0, 0.0, 1.0], "the accent, linear");
+        let first = 16 + 6 * 16;
+        assert_eq!([float(first + 48), float(first + 52), float(first + 56)], [0.1, 0.2, 0.3], "the place's move");
+        assert_eq!(float(first + 64), 1.0, "not a number: opaque");
+        assert_eq!((float(first + 68), float(first + 80 + 68)), (0.0, 1.0), "the highlight: none, then held to 1");
+    }
+
+    /// Each vertex's outline way is the sum of the normals of the same icon's vertices at its
+    /// place, at length 1: a corner of three faces pushes out along their diagonal, a lone vertex
+    /// along its own normal, and two icons with a vertex at the same place keep theirs apart.
+    #[test]
+    fn outline_ways_keep_a_hard_corner_closed() {
+        let vertex = |at: [f32; 3], normal: [f32; 3]| -> Vec<u8> { at.iter().chain(&normal).chain(&[0.0]).flat_map(|v| v.to_le_bytes()).collect() };
+        let mut vertices = Vec::new();
+        for normal in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+            vertices.extend(vertex([0.5, 0.5, 0.5], normal));
+        }
+        vertices.extend(vertex([-0.5, 0.0, 0.0], [-1.0, 0.0, 0.0]));
+        // A second icon with a vertex at the first's corner.
+        vertices.extend(vertex([0.5, 0.5, 0.5], [0.0, -1.0, 0.0]));
+        let spans = [Span::default(), Span { base_vertex: 4, ..Span::default() }];
+        let bytes = outline_ways(&vertices, &spans);
+        assert_eq!(bytes.len(), 5 * 12);
+        let way = |v: usize| {
+            [0, 1, 2]
+                .map(|k| f32::from_le_bytes([bytes[v * 12 + 4 * k], bytes[v * 12 + 4 * k + 1], bytes[v * 12 + 4 * k + 2], bytes[v * 12 + 4 * k + 3]]))
+        };
+        let d = 1.0 / 3.0_f32.sqrt();
+        for v in 0..3 {
+            assert!(way(v).iter().all(|c| (c - d).abs() < 1e-6), "{v}: {:?}", way(v));
+        }
+        assert_eq!(way(3), [-1.0, 0.0, 0.0]);
+        assert_eq!(way(4), [0.0, -1.0, 0.0], "the other icon's own");
+        assert!(outline_ways(&[], &[]).is_empty());
+    }
+
+    /// The icons' shader is valid, with its vertex and fragment stages: the icons', the glass's
+    /// and the outline's.
+    #[test]
+    fn the_icons_shader_is_valid() {
+        let module = wgpu::naga::front::wgsl::parse_str(SHADER).expect("the shader parses");
+        let names: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["vs_icon", "fs_icon", "vs_outline", "fs_outline", "fs_icon_glass"]);
+        let flags = wgpu::naga::valid::ValidationFlags::all();
+        wgpu::naga::valid::Validator::new(flags, wgpu::naga::valid::Capabilities::empty()).validate(&module).expect("the shader is valid");
+    }
+
+    /// The colours: the accent as given, the glass see-through, every other solid; the neutral
+    /// roles between the card's body and the icon ink, the light one nearest the ink.
+    #[test]
+    fn the_icons_neutral_roles_stand_out_on_the_card() {
+        let t = solidcraft_theme::Tokens::get();
+        let c = colours(&t, egui::Color32::from_rgb(0, 255, 0));
+        assert_eq!(c[Role::Accent.index()], [0.0, 1.0, 0.0, 1.0]);
+        assert!(c[Role::Glass.index()][3] < 1.0 && c[Role::Light.index()][3] == 1.0);
+        let luma = |k: usize| 0.2126 * c[k][0] + 0.7152 * c[k][1] + 0.0722 * c[k][2];
+        let body = luma(5);
+        let away = |k: usize| (luma(k) - body).abs();
+        assert!(away(Role::Light.index()) > away(Role::Mid.index()) && away(Role::Mid.index()) > away(Role::Dark.index()), "{c:?}");
+    }
+
+    /// The icons are read beside the frame: told once, the user's set with an icon for Extrude;
+    /// files that cannot be read leave the arc with its flat icons.
+    #[test]
+    fn the_icons_are_read_beside_the_frame() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/Icons-3D/sculpted/exports");
+        let mut reader = Reader::start(Box::new(move |name: &str| std::fs::read(dir.join(name)).map_err(|e| e.to_string())));
+        let loaded = reader.wait().expect("the icons");
+        assert!(loaded.of("extrude").is_some() && loaded.spans.len() > 300);
+        assert_eq!(loaded.vertices.len() % icon_models::VERTEX_BYTES as usize, 0);
+        assert_eq!(loaded.edges.len() / 12, loaded.vertices.len() / icon_models::VERTEX_BYTES as usize, "an outline way a vertex");
+        assert!(reader.poll().is_none(), "told once");
+        let mut none = Reader::start(Box::new(|_: &str| Err("no such file".to_string())));
+        assert!(none.wait().is_none());
+    }
+}

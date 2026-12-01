@@ -52,6 +52,19 @@ fn loader_found() -> bool {
     true
 }
 
+/// On a standalone headset (Android) the app's package brings the loader along, and the
+/// headset's own system is the runtime: a start says the rest.
+#[cfg(target_os = "android")]
+fn loader_found() -> bool {
+    true
+}
+
+/// See the Android [`loader_found`].
+#[cfg(target_os = "android")]
+fn runtime_found() -> bool {
+    true
+}
+
 /// A runtime named by `XR_RUNTIME_JSON` (which the loader prefers), or the active one in the
 /// registry, whose manifest file is there.
 #[cfg(target_os = "windows")]

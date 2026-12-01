@@ -1336,6 +1336,65 @@ viewport size. Zoom takes `factor` (0.05..20, below 1 zooms in) and an optional 
 `anchor`. The returned `camera` is applied immediately by the UI, without animation,
 document edits, undo steps or a success-log entry per movement.
 
+## VR
+
+The standalone headset app (`apps/solidcraft-headset`, on a Quest or as `solidcraft-headset-pc`
+on a computer's VR) opens this same channel, so every method above works against the app in
+the headset: it runs the same `SolveApp` on a window nobody sees, between the headset's frames,
+with the desktop's limits (64 requests a frame, slow design changes computed off the frames'
+thread, the same waits). `ui.screenshot` gives that window's picture (its design view draws the
+scenes the headset shows). It is off by default as on the desktop: the setting "Let AI agents
+connect" or a port named for the run opens it (on a computer `solidcraft-headset-pc --control
+PORT` or `SOLIDCRAFT_CONTROL_PORT`; on a headset `cargo xtask headset control`, which also
+forwards it over USB and prints the `solidcraft-cli mcp --connect 127.0.0.1:PORT --token T`
+line; [vr.md](vr.md#driving-it-from-a-computer)). It listens on the headset's loopback only;
+its token file and `current.port` are in the app's external files folder
+(`/sdcard/Android/data/io.tangencylabs.solidcraft.headset/files/control/`), which `adb shell`
+reads and other apps cannot; on a computer in the headset app's own data folder
+(`…/solidcraft/headset/control/`, apart from the desktop app's), which its log names.
+
+The headset adds these methods, answered by the host that owns the VR interface, before the
+frame reads the controllers. `control.capabilities` lists them as `vr: ["vr.state", "vr.hands"]`.
+
+| Method | Params | Result |
+|---|---|---|
+| `vr.state` | — | `status` (`waiting`: the headset is not showing the app, as when nobody wears it; `running`; `ended`; `failed` with `reason`), `session`, `runtime`, `headset`; `head` (the last tracked head: `position` in metres, `orientation` x, y, z, w, `forward`); `model` (null until placed: its `middle`, `origin`, `axes`, `metres_per_unit`, `real_size`); `hands.left`/`hands.right` (as the last frame read them, scripted or not: `tracked`, `scripted`, `grip`, `aim`, `trigger`, `squeeze`, `stick`, `buttons`, `actions_down` of `grab`, `select`, `put_back`, `section`, `undo`, `redo`, `tool_arc`, `confirm`, `back`, what it `holds` of `model`, `belt`, `section`, `tool_arc`, what it `points_at` (`part`, `at`, `reach`), whether it is the `design_pointer`, and what its sign `says`); `belt` (`window`, `shows`: `browser` or `tools`, `open_group`, `held_by`); `confirm_back` (what Confirm and Back would do now: `confirm` is `dialog` while one with an OK is open, else null and its press is the tool arc's; `back` is `dialog`, `tool`, `undo` or null; `waiting`: the hand whose OK the dialog has not answered yet; `last`: `applied` or `refused`); `tool_arc` (null, or `hand`, `open`, `on`: the command under the hand, `label`: the name shown at the controller while it is open, `tools`); `section` (`off`, `placed` or `{held_by}`); `controller_models` (how many the runtime handed out); `virtual_hands` (as `vr.hands` answers); `frame_ms` (the last frame's `waited`, `drew`, `ended`); `frames` (`now`: the frames since the log last reported, `last`: what it reported, each `frames`, `per_second`, `late` and `ms` per part as `[median, 95th percentile, longest]`) |
+| `vr.hands` | `left?`, `right?`: a hand's script, `null` (its controller again) or `"none"` (no controller at all); `space?`: `"head"` (default) or `"room"`; `frames?` (1 to 100000) or `seconds?` (above 0, at most 3600); `clear?`: both hands back to their controllers first | `{left, right}`: each hand's script (`scripted`: what it gives, and `frames_left`, `seconds_left` or `until: "cleared"`), null for a real controller |
+| `vr.eye_picture` | — | not available yet: refused with why (the eyes' pictures are the runtime's and are made for drawing into only); `ui.screenshot` and `ui.render` are the pictures there are |
+
+A script stands in for that hand's controller in what the VR interface reads each frame, so it
+grabs, points, selects, opens the Browser menu and the tool arc, confirms a dialog and goes back as a hand would; what it leaves out
+is the real controller's. It holds for `frames` of the headset's frames, for `seconds`, or until
+it is cleared (`null`, `clear`) or the connection that sent it closes; a later script for the
+same hand replaces it, the other hand's stays. A hand's script holds `pose` (both the grip and
+the aim) or `grip` and `aim` (one alone is both), `trigger` and `squeeze` (0 to 1), `stick`
+(`[x, y]`, each −1 to 1), and `buttons` (the ones held down: `primary`, `secondary`, `stick`,
+`menu`, or the hand's letters, A and B on the right, X and Y on the left; the others are let
+go) or each of `primary`, `secondary`, `stick_click`, `menu` on its own. A pose is
+`{position: [x, y, z], orientation?: [x, y, z, w] | forward?: [x, y, z] | at?: [x, y, z] |
+"model", up?: [x, y, z], space?}`: metres from between the eyes (x right, y up, −z ahead) in
+the head's space, or in the room's as `vr.state` gives positions; with none of the three it
+points ahead. While nobody has worn the headset, the head is taken to stand at the room's
+origin, eyes 1.6 m up, looking down −z. Everything is checked before anything changes: a field
+it does not know, a number out of its range or not a number, both `frames` and `seconds`, is
+refused with what is wrong. A press is what a frame sees change: hold Select for one frame for a
+click.
+
+```text
+{"id":1,"method":"vr.state","token":"…"}
+{"id":2,"method":"vr.hands","params":{"right":{"aim":{"position":[0.15,-0.25,-0.2],"at":"model"}}}}
+{"id":3,"method":"vr.hands","params":{"right":{"aim":{"position":[0.15,-0.25,-0.2],"at":"model"},"trigger":1},"frames":2}}
+{"id":4,"method":"vr.hands","params":{"right":{"pose":{"position":[0.15,-0.25,-0.3]},"buttons":["a"]},"seconds":1}}
+{"id":5,"method":"vr.hands","params":{"clear":true}}
+```
+
+The second points the right hand at the model (its part lights and its name shows; `vr.state`
+says which in `hands.right.points_at`) until cleared; the third replaces it with the same pose
+and the trigger down for two frames, a click that selects that part, after which the hand is its
+controller again; the fourth holds the tool arc's A for a second (`tool_arc` in `vr.state`) and
+lets go, which starts the tool under the hand as letting go of A does; the last gives both hands
+back. A hand not scripted is its own controller meanwhile.
+
 ## MCP
 
 `solidcraft-cli mcp --connect 127.0.0.1:PORT` bridges an MCP client (an AI agent) to this

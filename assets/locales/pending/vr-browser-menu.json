@@ -1,0 +1,16 @@
+{
+  "en": {
+    "vr.browser_menu_delete_ask": "{what} · A deletes, B keeps",
+    "vr.browser_menu_delete_fails": "{names} will fail",
+    "vr.browser_menu_delete_takes": "Deletes {names}",
+    "vr.browser_menu_kept": "Kept",
+    "vr.browser_menu_selected": "Selected {name}"
+  },
+  "de": {
+    "vr.browser_menu_delete_ask": "{what} · A löscht, B behält",
+    "vr.browser_menu_delete_fails": "{names} schlägt fehl",
+    "vr.browser_menu_delete_takes": "Löscht {names}",
+    "vr.browser_menu_kept": "Behalten",
+    "vr.browser_menu_selected": "{name} ausgewählt"
+  }
+}

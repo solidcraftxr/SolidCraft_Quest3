@@ -1,0 +1,1819 @@
+{
+  "accessibility": [
+    "accessibility_shape_accent.glb",
+    "accessibility_shape_light.glb"
+  ],
+  "activate": [
+    "activate_shape_accent.glb",
+    "activate_shape_light.glb"
+  ],
+  "agent_chat": [
+    "agent_chat_shape_accent.glb",
+    "agent_chat_shape_light.glb"
+  ],
+  "airfoil": [
+    "airfoil_shape_accent.glb",
+    "airfoil_shape_light.glb"
+  ],
+  "align": [
+    "align_shape_accent.glb",
+    "align_shape_light.glb"
+  ],
+  "appearance": [
+    "appearance_shape_accent.glb",
+    "appearance_shape_light.glb"
+  ],
+  "arc3": [
+    "arc3_shape_accent.glb",
+    "arc3_shape_mid.glb",
+    "arc3_shape_light.glb"
+  ],
+  "arc_center": [
+    "arc_center_shape_accent.glb",
+    "arc_center_shape_mid.glb",
+    "arc_center_shape_light.glb"
+  ],
+  "arc_slot": [
+    "arc_slot_shape_accent.glb",
+    "arc_slot_shape_mid.glb",
+    "arc_slot_shape_light.glb"
+  ],
+  "arc_slot_center": [
+    "arc_slot_center_shape_accent.glb",
+    "arc_slot_center_shape_mid.glb",
+    "arc_slot_center_shape_light.glb"
+  ],
+  "arc_tangent": [
+    "arc_tangent_shape_accent.glb",
+    "arc_tangent_shape_mid.glb",
+    "arc_tangent_shape_light.glb"
+  ],
+  "as_built": [
+    "as_built_shape_accent.glb",
+    "as_built_shape_light.glb",
+    "as_built_shape_mid.glb"
+  ],
+  "auto_constrain": [
+    "auto_constrain_shape_light.glb"
+  ],
+  "axis": [
+    "axis_shape_accent.glb",
+    "axis_shape_light.glb"
+  ],
+  "axis_edge": [
+    "axis_edge_shape_accent.glb",
+    "axis_edge_shape_light.glb"
+  ],
+  "axis_normal_to_face": [
+    "axis_normal_to_face_shape_accent.glb",
+    "axis_normal_to_face_shape_light.glb"
+  ],
+  "axis_through_cylinder": [
+    "axis_through_cylinder_shape_accent.glb",
+    "axis_through_cylinder_shape_mid.glb",
+    "axis_through_cylinder_shape_light.glb"
+  ],
+  "axis_two_planes": [
+    "axis_two_planes_shape_accent.glb",
+    "axis_two_planes_shape_light.glb",
+    "axis_two_planes_shape_mid.glb"
+  ],
+  "axis_two_points": [
+    "axis_two_points_shape_accent.glb",
+    "axis_two_points_shape_light.glb"
+  ],
+  "bendtable": [
+    "bendtable_shape_accent.glb",
+    "bendtable_shape_dark.glb",
+    "bendtable_shape_light.glb"
+  ],
+  "blend": [
+    "blend_shape_accent.glb",
+    "blend_shape_mid.glb",
+    "blend_shape_light.glb"
+  ],
+  "blend_surface": [
+    "blend_surface_shape_accent.glb",
+    "blend_surface_shape_dark.glb",
+    "blend_surface_shape_mid.glb",
+    "blend_surface_shape_light.glb"
+  ],
+  "body": [
+    "body_shape_light.glb"
+  ],
+  "bom": [
+    "list_shape_accent.glb",
+    "list_shape_light.glb"
+  ],
+  "boss": [
+    "boss_shape_accent.glb",
+    "boss_shape_light.glb"
+  ],
+  "boundary": [
+    "boundary_shape_accent.glb",
+    "boundary_shape_mid.glb",
+    "boundary_shape_light.glb"
+  ],
+  "boundary_fill": [
+    "boundary_fill_shape_accent.glb",
+    "boundary_fill_shape_light.glb",
+    "boundary_fill_shape_mid.glb"
+  ],
+  "bounding_solid": [
+    "bounding_solid_shape_accent.glb",
+    "bounding_solid_shape_light.glb"
+  ],
+  "box": [
+    "box_shape_accent.glb",
+    "box_shape_glass.glb"
+  ],
+  "break": [
+    "break_shape_accent.glb",
+    "break_shape_mid.glb",
+    "break_shape_light.glb"
+  ],
+  "c_coincident": [
+    "c_coincident_shape_mid.glb",
+    "c_coincident_shape_light.glb"
+  ],
+  "c_collinear": [
+    "c_collinear_shape_accent.glb",
+    "c_collinear_shape_light.glb"
+  ],
+  "c_concentric": [
+    "c_concentric_shape_accent.glb",
+    "c_concentric_shape_light.glb"
+  ],
+  "c_equal": [
+    "c_equal_shape_accent.glb",
+    "c_equal_shape_mid.glb",
+    "c_equal_shape_light.glb"
+  ],
+  "c_fix": [
+    "c_fix_shape_accent.glb",
+    "c_fix_shape_mid.glb",
+    "c_fix_shape_light.glb"
+  ],
+  "c_horizontal": [
+    "c_horizontal_shape_accent.glb",
+    "c_horizontal_shape_light.glb"
+  ],
+  "c_hv": [
+    "c_hv_shape_accent.glb",
+    "c_hv_shape_light.glb"
+  ],
+  "c_midpoint": [
+    "c_midpoint_shape_accent.glb",
+    "c_midpoint_shape_mid.glb",
+    "c_midpoint_shape_light.glb"
+  ],
+  "c_parallel": [
+    "c_parallel_shape_accent.glb",
+    "c_parallel_shape_light.glb"
+  ],
+  "c_perpendicular": [
+    "c_perpendicular_shape_accent.glb",
+    "c_perpendicular_shape_light.glb"
+  ],
+  "c_pierce": [
+    "c_pierce_shape_accent.glb",
+    "c_pierce_shape_light.glb"
+  ],
+  "c_polygon": [
+    "c_polygon_shape_accent.glb",
+    "c_polygon_shape_light.glb"
+  ],
+  "c_smooth": [
+    "c_smooth_shape_accent.glb",
+    "c_smooth_shape_light.glb"
+  ],
+  "c_symmetry": [
+    "c_symmetry_shape_accent.glb",
+    "c_symmetry_shape_light.glb"
+  ],
+  "c_tangent": [
+    "c_tangent_shape_accent.glb",
+    "c_tangent_shape_light.glb"
+  ],
+  "c_vertical": [
+    "c_vertical_shape_accent.glb",
+    "c_vertical_shape_light.glb"
+  ],
+  "cam": [
+    "cam_shape_accent.glb",
+    "cam_shape_light.glb"
+  ],
+  "camera": [
+    "camera_shape_accent.glb",
+    "camera_shape_dark.glb",
+    "camera_shape_light.glb"
+  ],
+  "canvas": [
+    "canvas_shape_accent.glb",
+    "canvas_shape_dark.glb",
+    "canvas_shape_light.glb"
+  ],
+  "capture": [
+    "capture_shape_accent.glb",
+    "capture_shape_light.glb"
+  ],
+  "center_of_mass": [
+    "center_of_mass_shape_accent.glb",
+    "center_of_mass_shape_dark.glb",
+    "center_of_mass_shape_light.glb"
+  ],
+  "centerline": [
+    "centerline_shape_accent.glb",
+    "centerline_shape_light.glb"
+  ],
+  "chain": [
+    "chain_shape_accent.glb",
+    "chain_shape_light.glb"
+  ],
+  "chamfer": [
+    "chamfer_shape_accent.glb",
+    "chamfer_shape_light.glb"
+  ],
+  "checkpoint": [
+    "checkpoint_shape_accent.glb",
+    "checkpoint_shape_dark.glb",
+    "checkpoint_shape_light.glb"
+  ],
+  "circle": [
+    "circle_shape_accent.glb",
+    "circle_shape_light.glb"
+  ],
+  "circle2": [
+    "circle2_shape_accent.glb",
+    "circle2_shape_light.glb"
+  ],
+  "circle3": [
+    "circle3_shape_accent.glb",
+    "circle3_shape_light.glb"
+  ],
+  "circle_tt": [
+    "circle_tt_shape_accent.glb",
+    "circle_tt_shape_light.glb"
+  ],
+  "circle_ttt": [
+    "circle_ttt_shape_accent.glb",
+    "circle_ttt_shape_light.glb"
+  ],
+  "coil": [
+    "coil_shape_accent.glb",
+    "coil_shape_light.glb"
+  ],
+  "collision_auto": [
+    "collision_auto_shape_accent.glb",
+    "collision_auto_shape_light.glb"
+  ],
+  "colored_components": [
+    "colored_components_shape_accent.glb",
+    "colored_components_shape_light.glb",
+    "colored_components_shape_mid.glb"
+  ],
+  "combine": [
+    "combine_shape_accent.glb",
+    "combine_shape_light.glb",
+    "combine_shape_mid.glb"
+  ],
+  "compare": [
+    "compare_shape_accent.glb",
+    "compare_shape_light.glb"
+  ],
+  "component": [
+    "component_shape_accent.glb",
+    "component_shape_light.glb"
+  ],
+  "compute": [
+    "compute_shape_accent.glb",
+    "compute_shape_light.glb"
+  ],
+  "cone": [
+    "cone_shape_light.glb"
+  ],
+  "configuration_table": [
+    "configuration_table_shape_accent.glb",
+    "configuration_table_shape_dark.glb",
+    "configuration_table_shape_light.glb"
+  ],
+  "conic": [
+    "conic_shape_accent.glb",
+    "conic_shape_mid.glb",
+    "conic_shape_light.glb"
+  ],
+  "constrain": [
+    "constrain_shape_accent.glb",
+    "constrain_shape_light.glb"
+  ],
+  "constrainer": [
+    "constrainer_shape_accent.glb",
+    "constrainer_shape_light.glb"
+  ],
+  "constraint_angle": [
+    "constraint_angle_shape_accent.glb",
+    "constraint_angle_shape_light.glb"
+  ],
+  "constraint_concentric": [
+    "constraint_concentric_shape_accent.glb",
+    "constraint_concentric_shape_light.glb"
+  ],
+  "constraint_distance": [
+    "constraint_distance_shape_accent.glb",
+    "constraint_distance_shape_light.glb"
+  ],
+  "constraint_flush": [
+    "constraint_flush_shape_accent.glb",
+    "constraint_flush_shape_light.glb"
+  ],
+  "constraint_insert": [
+    "constraint_insert_shape_accent.glb",
+    "constraint_insert_shape_mid.glb",
+    "constraint_insert_shape_light.glb"
+  ],
+  "constraint_mate": [
+    "constraint_mate_shape_accent.glb",
+    "constraint_mate_shape_mid.glb",
+    "constraint_mate_shape_light.glb"
+  ],
+  "constraint_parallel": [
+    "c_parallel_shape_accent.glb",
+    "c_parallel_shape_light.glb"
+  ],
+  "constraint_perpendicular": [
+    "c_perpendicular_shape_accent.glb",
+    "c_perpendicular_shape_light.glb"
+  ],
+  "constraint_point_on_axis": [
+    "constraint_point_on_axis_shape_accent.glb",
+    "constraint_point_on_axis_shape_mid.glb",
+    "constraint_point_on_axis_shape_light.glb"
+  ],
+  "constraint_tangent": [
+    "constraint_tangent_shape_accent.glb",
+    "constraint_tangent_shape_light.glb",
+    "constraint_tangent_shape_mid.glb"
+  ],
+  "construction": [
+    "construction_shape_accent.glb",
+    "construction_shape_light.glb"
+  ],
+  "construction_line": [
+    "construction_line_shape_accent.glb",
+    "construction_line_shape_light.glb"
+  ],
+  "construction_line_angle": [
+    "construction_line_angle_shape_accent.glb",
+    "construction_line_angle_shape_light.glb"
+  ],
+  "construction_line_bisector": [
+    "construction_line_bisector_shape_accent.glb",
+    "construction_line_bisector_shape_light.glb"
+  ],
+  "construction_line_horizontal": [
+    "construction_line_horizontal_shape_accent.glb",
+    "construction_line_horizontal_shape_mid.glb",
+    "construction_line_horizontal_shape_light.glb"
+  ],
+  "construction_line_parallel": [
+    "construction_line_parallel_shape_accent.glb",
+    "construction_line_parallel_shape_light.glb"
+  ],
+  "construction_line_perpendicular": [
+    "construction_line_perpendicular_shape_accent.glb",
+    "construction_line_perpendicular_shape_light.glb"
+  ],
+  "construction_line_tangent_at": [
+    "construction_line_tangent_at_shape_accent.glb",
+    "construction_line_tangent_at_shape_light.glb"
+  ],
+  "construction_line_tangent_external": [
+    "construction_line_tangent_external_shape_accent.glb",
+    "construction_line_tangent_external_shape_light.glb"
+  ],
+  "construction_line_tangent_two": [
+    "construction_line_tangent_two_shape_accent.glb",
+    "construction_line_tangent_two_shape_mid.glb",
+    "construction_line_tangent_two_shape_light.glb"
+  ],
+  "construction_line_vertical": [
+    "construction_line_vertical_shape_accent.glb",
+    "construction_line_vertical_shape_mid.glb",
+    "construction_line_vertical_shape_light.glb"
+  ],
+  "contact_all": [
+    "contact_all_shape_accent.glb",
+    "contact_all_shape_light.glb"
+  ],
+  "contact_new": [
+    "contact_new_shape_accent.glb",
+    "contact_new_shape_light.glb",
+    "contact_new_shape_mid.glb"
+  ],
+  "contact_off": [
+    "contact_off_shape_accent.glb",
+    "contact_off_shape_light.glb",
+    "contact_off_shape_mid.glb"
+  ],
+  "contact_sets": [
+    "contact_sets_shape_accent.glb",
+    "contact_sets_shape_light.glb",
+    "contact_sets_shape_mid.glb"
+  ],
+  "continuity": [
+    "edge_continuity_shape_accent.glb",
+    "edge_continuity_shape_light.glb"
+  ],
+  "convert_sheet": [
+    "convert_sheet_shape_accent.glb",
+    "convert_sheet_shape_light.glb"
+  ],
+  "copy": [
+    "copy_shape_accent.glb",
+    "copy_shape_light.glb"
+  ],
+  "curvature_comb": [
+    "curvature_comb_shape_accent.glb",
+    "curvature_comb_shape_light.glb"
+  ],
+  "curvature_map": [
+    "curvature_map_shape_accent.glb",
+    "curvature_map_shape_light.glb"
+  ],
+  "cut": [
+    "cut_shape_accent.glb",
+    "cut_shape_dark.glb",
+    "cut_shape_light.glb"
+  ],
+  "cylinder": [
+    "cylinder_shape_light.glb"
+  ],
+  "decal": [
+    "decal_shape_accent.glb",
+    "decal_shape_light.glb",
+    "decal_shape_mid.glb"
+  ],
+  "delete": [
+    "delete_shape_accent.glb",
+    "delete_shape_light.glb"
+  ],
+  "delete_face": [
+    "delete_face_shape_accent.glb",
+    "delete_face_shape_light.glb"
+  ],
+  "dimension": [
+    "dimension_shape_accent.glb",
+    "dimension_shape_light.glb"
+  ],
+  "dome": [
+    "dome_shape_light.glb"
+  ],
+  "dots": [
+    "dots_shape_mid.glb",
+    "dots_shape_light.glb"
+  ],
+  "draft": [
+    "draft_shape_accent.glb",
+    "draft_shape_light.glb"
+  ],
+  "draft_analysis": [
+    "draft_analysis_shape_accent.glb",
+    "draft_analysis_shape_light.glb"
+  ],
+  "drawing_align_annotations": [
+    "drawing_align_annotations_shape_accent.glb",
+    "drawing_align_annotations_shape_light.glb"
+  ],
+  "drawing_align_views": [
+    "drawing_align_views_shape_accent.glb",
+    "drawing_align_views_shape_light.glb"
+  ],
+  "drawing_auto_balloon": [
+    "drawing_auto_balloon_shape_accent.glb",
+    "drawing_auto_balloon_shape_light.glb"
+  ],
+  "drawing_balloon": [
+    "drawing_balloon_shape_accent.glb",
+    "drawing_balloon_shape_light.glb"
+  ],
+  "drawing_base_view": [
+    "drawing_base_view_shape_accent.glb",
+    "drawing_base_view_shape_light.glb"
+  ],
+  "drawing_centre_mark": [
+    "drawing_centre_mark_shape_accent.glb",
+    "drawing_centre_mark_shape_light.glb"
+  ],
+  "drawing_chamfer_note": [
+    "drawing_chamfer_note_shape_accent.glb",
+    "drawing_chamfer_note_shape_light.glb"
+  ],
+  "drawing_check": [
+    "drawing_check_shape_accent.glb",
+    "drawing_check_shape_dark.glb",
+    "drawing_check_shape_light.glb"
+  ],
+  "drawing_datum": [
+    "drawing_datum_shape_accent.glb",
+    "drawing_datum_shape_light.glb"
+  ],
+  "drawing_detail_view": [
+    "drawing_detail_view_shape_accent.glb",
+    "drawing_detail_view_shape_dark.glb",
+    "drawing_detail_view_shape_light.glb"
+  ],
+  "drawing_dimension": [
+    "drawing_dimension_shape_accent.glb",
+    "drawing_dimension_shape_light.glb"
+  ],
+  "drawing_dimension_chain": [
+    "drawing_dimension_chain_shape_accent.glb",
+    "drawing_dimension_chain_shape_light.glb"
+  ],
+  "drawing_dimension_suggest": [
+    "drawing_dimension_suggest_shape_accent.glb",
+    "drawing_dimension_suggest_shape_mid.glb",
+    "drawing_dimension_suggest_shape_light.glb"
+  ],
+  "drawing_dimension_tidy": [
+    "drawing_dimension_tidy_shape_accent.glb",
+    "drawing_dimension_tidy_shape_light.glb"
+  ],
+  "drawing_edit_table": [
+    "drawing_edit_table_shape_accent.glb",
+    "drawing_edit_table_shape_dark.glb",
+    "drawing_edit_table_shape_light.glb"
+  ],
+  "drawing_gdt": [
+    "drawing_gdt_shape_accent.glb",
+    "drawing_gdt_shape_dark.glb",
+    "drawing_gdt_shape_mid.glb",
+    "drawing_gdt_shape_light.glb"
+  ],
+  "drawing_hatch": [
+    "drawing_hatch_shape_accent.glb",
+    "drawing_hatch_shape_mid.glb",
+    "drawing_hatch_shape_light.glb"
+  ],
+  "drawing_hole_callout": [
+    "drawing_hole_callout_shape_accent.glb",
+    "drawing_hole_callout_shape_dark.glb",
+    "drawing_hole_callout_shape_light.glb"
+  ],
+  "drawing_image": [
+    "drawing_image_shape_accent.glb",
+    "drawing_image_shape_light.glb"
+  ],
+  "drawing_issue_revision": [
+    "drawing_issue_revision_shape_accent.glb",
+    "drawing_issue_revision_shape_dark.glb",
+    "drawing_issue_revision_shape_light.glb"
+  ],
+  "drawing_leader": [
+    "drawing_leader_shape_accent.glb",
+    "drawing_leader_shape_light.glb"
+  ],
+  "drawing_model_dimensions": [
+    "drawing_model_dimensions_shape_accent.glb",
+    "drawing_model_dimensions_shape_light.glb"
+  ],
+  "drawing_note": [
+    "drawing_note_shape_accent.glb",
+    "drawing_note_shape_light.glb"
+  ],
+  "drawing_parts_list": [
+    "drawing_parts_list_shape_accent.glb",
+    "drawing_parts_list_shape_dark.glb",
+    "drawing_parts_list_shape_light.glb"
+  ],
+  "drawing_parts_renumber": [
+    "drawing_parts_renumber_shape_accent.glb",
+    "drawing_parts_renumber_shape_dark.glb",
+    "drawing_parts_renumber_shape_light.glb"
+  ],
+  "drawing_print": [
+    "drawing_print_shape_accent.glb",
+    "drawing_print_shape_light.glb"
+  ],
+  "drawing_projected_view": [
+    "drawing_projected_view_shape_accent.glb",
+    "drawing_projected_view_shape_dark.glb",
+    "drawing_projected_view_shape_light.glb"
+  ],
+  "drawing_replace_model": [
+    "drawing_replace_model_shape_accent.glb",
+    "drawing_replace_model_shape_light.glb"
+  ],
+  "drawing_resources": [
+    "drawing_resources_shape_accent.glb",
+    "drawing_resources_shape_light.glb"
+  ],
+  "drawing_revision": [
+    "drawing_revision_shape_accent.glb",
+    "drawing_revision_shape_dark.glb",
+    "drawing_revision_shape_light.glb"
+  ],
+  "drawing_revision_table": [
+    "drawing_revision_table_shape_accent.glb",
+    "drawing_revision_table_shape_dark.glb",
+    "drawing_revision_table_shape_light.glb"
+  ],
+  "drawing_revision_tag": [
+    "drawing_revision_tag_shape_accent.glb",
+    "drawing_revision_tag_shape_light.glb"
+  ],
+  "drawing_section_view": [
+    "drawing_section_view_shape_accent.glb",
+    "drawing_section_view_shape_light.glb"
+  ],
+  "drawing_sheet_sketch": [
+    "drawing_sheet_sketch_shape_accent.glb",
+    "drawing_sheet_sketch_shape_light.glb"
+  ],
+  "drawing_space_annotations": [
+    "drawing_space_annotations_shape_accent.glb",
+    "drawing_space_annotations_shape_light.glb"
+  ],
+  "drawing_surface_texture": [
+    "drawing_surface_texture_shape_accent.glb",
+    "drawing_surface_texture_shape_light.glb"
+  ],
+  "drawing_update": [
+    "drawing_update_shape_accent.glb",
+    "drawing_update_shape_light.glb"
+  ],
+  "drawing_view_auxiliary": [
+    "drawing_view_auxiliary_shape_accent.glb",
+    "drawing_view_auxiliary_shape_light.glb"
+  ],
+  "drawing_view_break": [
+    "drawing_view_break_shape_accent.glb",
+    "drawing_view_break_shape_mid.glb",
+    "drawing_view_break_shape_light.glb"
+  ],
+  "drawing_view_copy_to_sheet": [
+    "drawing_view_copy_to_sheet_shape_accent.glb",
+    "drawing_view_copy_to_sheet_shape_light.glb"
+  ],
+  "drawing_view_draft": [
+    "drawing_view_draft_shape_accent.glb",
+    "drawing_view_draft_shape_light.glb"
+  ],
+  "drawing_view_flat_pattern": [
+    "drawing_view_flat_pattern_shape_accent.glb",
+    "drawing_view_flat_pattern_shape_light.glb"
+  ],
+  "drawing_view_move_to_sheet": [
+    "drawing_view_move_to_sheet_shape_accent.glb",
+    "drawing_view_move_to_sheet_shape_light.glb"
+  ],
+  "drawing_view_pictorial": [
+    "drawing_view_pictorial_shape_accent.glb",
+    "drawing_view_pictorial_shape_light.glb",
+    "drawing_view_pictorial_shape_mid.glb"
+  ],
+  "drawing_weld": [
+    "drawing_weld_shape_accent.glb",
+    "drawing_weld_shape_light.glb"
+  ],
+  "drive": [
+    "drive_shape_accent.glb",
+    "drive_shape_dark.glb",
+    "drive_shape_light.glb"
+  ],
+  "dxf": [
+    "dxf_shape_accent.glb",
+    "dxf_shape_dark.glb",
+    "dxf_shape_light.glb"
+  ],
+  "edge_continuity": [
+    "edge_continuity_shape_accent.glb",
+    "edge_continuity_shape_light.glb"
+  ],
+  "edit": [
+    "edit_shape_accent.glb",
+    "edit_shape_mid.glb",
+    "edit_shape_light.glb"
+  ],
+  "ellipse": [
+    "ellipse_shape_accent.glb",
+    "ellipse_shape_mid.glb",
+    "ellipse_shape_light.glb"
+  ],
+  "emboss": [
+    "emboss_shape_accent.glb",
+    "emboss_shape_light.glb"
+  ],
+  "end_cap": [
+    "end_cap_shape_accent.glb",
+    "end_cap_shape_light.glb"
+  ],
+  "end_cap_inward": [
+    "end_cap_inward_shape_accent.glb",
+    "end_cap_inward_shape_light.glb",
+    "end_cap_inward_shape_mid.glb"
+  ],
+  "end_cap_outward": [
+    "end_cap_outward_shape_accent.glb",
+    "end_cap_outward_shape_mid.glb",
+    "end_cap_outward_shape_light.glb"
+  ],
+  "environment_map": [
+    "environment_map_shape_accent.glb",
+    "environment_map_shape_light.glb",
+    "environment_map_shape_mid.glb"
+  ],
+  "equation_curve": [
+    "equation_curve_shape_accent.glb",
+    "equation_curve_shape_light.glb"
+  ],
+  "error": [
+    "status_error_shape_accent.glb",
+    "status_error_shape_light.glb"
+  ],
+  "explode": [
+    "explode_shape_accent.glb",
+    "explode_shape_light.glb"
+  ],
+  "export": [
+    "export_shape_accent.glb",
+    "export_shape_mid.glb",
+    "export_shape_light.glb"
+  ],
+  "extend": [
+    "extend_shape_accent.glb",
+    "extend_shape_mid.glb",
+    "extend_shape_light.glb"
+  ],
+  "extrude": [
+    "extrude_shape_accent.glb",
+    "extrude_shape_light.glb"
+  ],
+  "fastener": [
+    "fastener_shape_accent.glb",
+    "fastener_shape_dark.glb",
+    "fastener_shape_light.glb"
+  ],
+  "feature_group": [
+    "feature_group_shape_accent.glb",
+    "feature_group_shape_light.glb"
+  ],
+  "fillet": [
+    "fillet_shape_accent.glb",
+    "fillet_shape_light.glb"
+  ],
+  "filter": [
+    "filter_shape_accent.glb",
+    "filter_shape_light.glb"
+  ],
+  "finish": [
+    "finish_shape_accent.glb"
+  ],
+  "finish_edit": [
+    "finish_edit_shape_accent.glb",
+    "finish_edit_shape_mid.glb",
+    "finish_edit_shape_light.glb"
+  ],
+  "fit_section": [
+    "fit_section_shape_accent.glb",
+    "fit_section_shape_light.glb"
+  ],
+  "flange": [
+    "flange_shape_accent.glb",
+    "flange_shape_light.glb"
+  ],
+  "flat": [
+    "flat_shape_accent.glb",
+    "flat_shape_mid.glb",
+    "flat_shape_light.glb"
+  ],
+  "fold": [
+    "fold_shape_accent.glb",
+    "fold_shape_light.glb"
+  ],
+  "folder": [
+    "folder_shape_accent.glb",
+    "folder_shape_light.glb"
+  ],
+  "frame_member": [
+    "frame_member_shape_accent.glb",
+    "frame_member_shape_mid.glb",
+    "frame_member_shape_light.glb"
+  ],
+  "frame_plate": [
+    "frame_plate_shape_accent.glb",
+    "frame_plate_shape_light.glb"
+  ],
+  "frame_trim": [
+    "frame_trim_shape_accent.glb",
+    "frame_trim_shape_light.glb",
+    "frame_trim_shape_mid.glb"
+  ],
+  "gear": [
+    "gear_shape_accent.glb",
+    "gear_shape_light.glb"
+  ],
+  "graph": [
+    "graph_shape_accent.glb",
+    "graph_shape_light.glb",
+    "graph_shape_mid.glb"
+  ],
+  "ground": [
+    "c_fix_shape_accent.glb",
+    "c_fix_shape_mid.glb",
+    "c_fix_shape_light.glb"
+  ],
+  "gusset": [
+    "gusset_shape_accent.glb",
+    "gusset_shape_light.glb"
+  ],
+  "gusset_side_center": [
+    "gusset_side_center_shape_accent.glb",
+    "gusset_side_center_shape_mid.glb",
+    "gusset_side_center_shape_light.glb"
+  ],
+  "gusset_side_negative": [
+    "gusset_side_negative_shape_accent.glb",
+    "gusset_side_negative_shape_mid.glb",
+    "gusset_side_negative_shape_light.glb"
+  ],
+  "gusset_side_positive": [
+    "gusset_side_positive_shape_accent.glb",
+    "gusset_side_positive_shape_mid.glb",
+    "gusset_side_positive_shape_light.glb"
+  ],
+  "hem": [
+    "hem_shape_accent.glb",
+    "hem_shape_light.glb"
+  ],
+  "hole": [
+    "hole_shape_accent.glb",
+    "hole_shape_light.glb"
+  ],
+  "import": [
+    "import_shape_accent.glb",
+    "import_shape_mid.glb",
+    "import_shape_light.glb"
+  ],
+  "include": [
+    "include_shape_accent.glb",
+    "include_shape_light.glb"
+  ],
+  "infinite": [
+    "infinite_shape_accent.glb",
+    "infinite_shape_light.glb"
+  ],
+  "insert_mesh": [
+    "insert_mesh_shape_accent.glb",
+    "insert_mesh_shape_light.glb"
+  ],
+  "insert_step": [
+    "import_shape_accent.glb",
+    "import_shape_mid.glb",
+    "import_shape_light.glb"
+  ],
+  "inspect": [
+    "inspect_shape_accent.glb",
+    "inspect_shape_light.glb"
+  ],
+  "interference": [
+    "interference_shape_accent.glb",
+    "interference_shape_light.glb",
+    "interference_shape_mid.glb"
+  ],
+  "intersect": [
+    "intersect_shape_accent.glb",
+    "intersect_shape_mid.glb",
+    "intersect_shape_light.glb"
+  ],
+  "intersection_curve": [
+    "intersection_curve_shape_accent.glb",
+    "intersection_curve_shape_dark.glb",
+    "intersection_curve_shape_light.glb"
+  ],
+  "iso_analysis": [
+    "iso_analysis_shape_accent.glb",
+    "iso_analysis_shape_light.glb"
+  ],
+  "iso_curve": [
+    "iso_curve_shape_accent.glb",
+    "iso_curve_shape_dark.glb",
+    "iso_curve_shape_mid.glb",
+    "iso_curve_shape_light.glb"
+  ],
+  "joint": [
+    "joint_shape_accent.glb",
+    "joint_shape_light.glb",
+    "joint_shape_mid.glb"
+  ],
+  "joint_origin": [
+    "joint_origin_shape_accent.glb",
+    "joint_origin_shape_light.glb"
+  ],
+  "library": [
+    "library_shape_accent.glb",
+    "library_shape_light.glb"
+  ],
+  "line": [
+    "line_shape_accent.glb",
+    "line_shape_light.glb"
+  ],
+  "line_mid": [
+    "line_mid_shape_accent.glb",
+    "line_mid_shape_light.glb"
+  ],
+  "lip": [
+    "lip_shape_accent.glb",
+    "lip_shape_mid.glb",
+    "lip_shape_light.glb"
+  ],
+  "list": [
+    "list_shape_accent.glb",
+    "list_shape_light.glb"
+  ],
+  "loft": [
+    "loft_shape_accent.glb",
+    "loft_shape_light.glb"
+  ],
+  "material": [
+    "material_shape_accent.glb",
+    "material_shape_light.glb"
+  ],
+  "measure": [
+    "measure_shape_accent.glb",
+    "measure_shape_mid.glb",
+    "measure_shape_light.glb"
+  ],
+  "mesh_body": [
+    "mesh_body_shape_accent.glb",
+    "mesh_body_shape_light.glb"
+  ],
+  "mesh_export": [
+    "export_shape_accent.glb",
+    "export_shape_mid.glb",
+    "export_shape_light.glb"
+  ],
+  "mesh_reduce": [
+    "mesh_reduce_shape_accent.glb",
+    "mesh_reduce_shape_light.glb"
+  ],
+  "min_radius": [
+    "min_radius_shape_accent.glb",
+    "min_radius_shape_light.glb"
+  ],
+  "mirror": [
+    "mirror_shape_accent.glb",
+    "mirror_shape_light.glb",
+    "mirror_shape_mid.glb"
+  ],
+  "motion_link": [
+    "motion_link_shape_accent.glb",
+    "motion_link_shape_light.glb"
+  ],
+  "move": [
+    "move_shape_accent.glb",
+    "move_shape_light.glb"
+  ],
+  "new": [
+    "new_shape_accent.glb",
+    "new_shape_light.glb"
+  ],
+  "normal": [
+    "normal_shape_accent.glb"
+  ],
+  "offset": [
+    "offset_shape_accent.glb",
+    "offset_shape_light.glb"
+  ],
+  "offset_face": [
+    "offset_face_shape_accent.glb",
+    "offset_face_shape_mid.glb",
+    "offset_face_shape_light.glb"
+  ],
+  "offset_one_side": [
+    "offset_shape_accent.glb",
+    "offset_shape_light.glb"
+  ],
+  "offset_surface": [
+    "offset_surface_shape_dark.glb",
+    "offset_surface_shape_light.glb"
+  ],
+  "offset_symmetric": [
+    "offset_symmetric_shape_accent.glb",
+    "offset_symmetric_shape_light.glb"
+  ],
+  "offset_two_sides": [
+    "offset_two_sides_shape_accent.glb",
+    "offset_two_sides_shape_light.glb"
+  ],
+  "open": [
+    "open_shape_accent.glb",
+    "open_shape_light.glb"
+  ],
+  "origin": [
+    "origin_shape_accent.glb",
+    "origin_shape_light.glb",
+    "origin_shape_mid.glb"
+  ],
+  "params": [
+    "params_shape_accent.glb",
+    "params_shape_light.glb"
+  ],
+  "paste": [
+    "paste_shape_accent.glb",
+    "paste_shape_light.glb"
+  ],
+  "patch": [
+    "patch_shape_accent.glb",
+    "patch_shape_light.glb"
+  ],
+  "path_flange": [
+    "path_flange_shape_accent.glb",
+    "path_flange_shape_light.glb"
+  ],
+  "pattern": [
+    "pattern_shape_accent.glb",
+    "pattern_shape_light.glb"
+  ],
+  "pattern_center": [
+    "pattern_center_shape_accent.glb",
+    "pattern_center_shape_mid.glb",
+    "pattern_center_shape_light.glb"
+  ],
+  "pattern_circ": [
+    "pattern_circ_shape_accent.glb",
+    "pattern_circ_shape_light.glb"
+  ],
+  "pattern_flip": [
+    "pattern_flip_shape_accent.glb",
+    "pattern_flip_shape_mid.glb",
+    "pattern_flip_shape_light.glb"
+  ],
+  "pattern_path": [
+    "pattern_path_shape_accent.glb",
+    "pattern_path_shape_light.glb"
+  ],
+  "pattern_rect": [
+    "pattern_rect_shape_accent.glb",
+    "pattern_rect_shape_light.glb"
+  ],
+  "perforate": [
+    "perforate_shape_accent.glb",
+    "perforate_shape_light.glb"
+  ],
+  "pipe": [
+    "pipe_shape_accent.glb",
+    "pipe_shape_light.glb"
+  ],
+  "placeholder": [
+    "placeholder_shape_light.glb"
+  ],
+  "plane": [
+    "plane_shape_accent.glb",
+    "plane_shape_light.glb"
+  ],
+  "plane_along_path": [
+    "plane_along_path_shape_accent.glb",
+    "plane_along_path_shape_mid.glb",
+    "plane_along_path_shape_light.glb"
+  ],
+  "plane_angle": [
+    "plane_angle_shape_accent.glb",
+    "plane_angle_shape_light.glb"
+  ],
+  "plane_auto": [
+    "plane_auto_shape_accent.glb"
+  ],
+  "plane_axis_point": [
+    "plane_axis_point_shape_accent.glb",
+    "plane_axis_point_shape_mid.glb",
+    "plane_axis_point_shape_light.glb"
+  ],
+  "plane_midplane": [
+    "plane_midplane_shape_accent.glb",
+    "plane_midplane_shape_light.glb"
+  ],
+  "plane_perpendicular": [
+    "plane_perpendicular_shape_accent.glb",
+    "plane_perpendicular_shape_light.glb"
+  ],
+  "plane_square_to_line": [
+    "plane_square_to_line_shape_accent.glb",
+    "plane_square_to_line_shape_light.glb"
+  ],
+  "plane_tangent": [
+    "plane_tangent_shape_accent.glb",
+    "plane_tangent_shape_light.glb"
+  ],
+  "plane_three_points": [
+    "plane_three_points_shape_accent.glb",
+    "plane_three_points_shape_light.glb"
+  ],
+  "plane_two_edges": [
+    "plane_two_edges_shape_accent.glb",
+    "plane_two_edges_shape_mid.glb",
+    "plane_two_edges_shape_light.glb"
+  ],
+  "plastic_assign": [
+    "plastic_assign_shape_accent.glb",
+    "plastic_assign_shape_light.glb",
+    "plastic_assign_shape_mid.glb"
+  ],
+  "plastic_rule": [
+    "plastic_rule_shape_accent.glb",
+    "plastic_rule_shape_light.glb",
+    "plastic_rule_shape_mid.glb"
+  ],
+  "play": [
+    "play_shape_accent.glb",
+    "play_shape_light.glb"
+  ],
+  "point": [
+    "point_shape_accent.glb",
+    "point_shape_light.glb",
+    "point_shape_mid.glb"
+  ],
+  "point_along_path": [
+    "point_along_path_shape_accent.glb",
+    "point_along_path_shape_mid.glb",
+    "point_along_path_shape_light.glb"
+  ],
+  "point_center": [
+    "point_center_shape_accent.glb",
+    "point_center_shape_light.glb"
+  ],
+  "point_edge_plane": [
+    "point_edge_plane_shape_accent.glb",
+    "point_edge_plane_shape_light.glb",
+    "point_edge_plane_shape_mid.glb"
+  ],
+  "point_three_planes": [
+    "point_three_planes_shape_accent.glb",
+    "point_three_planes_shape_light.glb",
+    "point_three_planes_shape_mid.glb"
+  ],
+  "point_two_edges": [
+    "point_two_edges_shape_accent.glb",
+    "point_two_edges_shape_light.glb",
+    "point_two_edges_shape_mid.glb"
+  ],
+  "point_vertex": [
+    "point_vertex_shape_accent.glb",
+    "point_vertex_shape_light.glb"
+  ],
+  "polygon": [
+    "polygon_shape_accent.glb",
+    "polygon_shape_light.glb"
+  ],
+  "polygon_circumscribed": [
+    "polygon_circumscribed_shape_accent.glb",
+    "polygon_circumscribed_shape_light.glb"
+  ],
+  "polygon_edge": [
+    "polygon_edge_shape_accent.glb",
+    "polygon_edge_shape_light.glb"
+  ],
+  "presspull": [
+    "presspull_shape_accent.glb",
+    "presspull_shape_light.glb"
+  ],
+  "print_face": [
+    "print_face_shape_accent.glb",
+    "print_face_shape_light.glb"
+  ],
+  "project": [
+    "project_shape_accent.glb",
+    "project_shape_dark.glb",
+    "project_shape_light.glb"
+  ],
+  "project_surface": [
+    "project_surface_shape_accent.glb",
+    "project_surface_shape_dark.glb",
+    "project_surface_shape_mid.glb",
+    "project_surface_shape_light.glb"
+  ],
+  "rack_pinion": [
+    "rack_pinion_shape_accent.glb",
+    "rack_pinion_shape_light.glb"
+  ],
+  "reach": [
+    "reach_shape_accent.glb",
+    "reach_shape_dark.glb",
+    "reach_shape_light.glb"
+  ],
+  "rect": [
+    "rect_shape_accent.glb",
+    "rect_shape_light.glb"
+  ],
+  "rect3": [
+    "rect3_shape_accent.glb",
+    "rect3_shape_light.glb"
+  ],
+  "rect_center": [
+    "rect_center_shape_accent.glb",
+    "rect_center_shape_mid.glb",
+    "rect_center_shape_light.glb"
+  ],
+  "rect_edge_center": [
+    "rect_edge_center_shape_accent.glb",
+    "rect_edge_center_shape_mid.glb",
+    "rect_edge_center_shape_light.glb"
+  ],
+  "rect_rounded": [
+    "rect_rounded_shape_accent.glb",
+    "rect_rounded_shape_light.glb"
+  ],
+  "refold": [
+    "refold_shape_accent.glb",
+    "refold_shape_light.glb"
+  ],
+  "rename": [
+    "rename_shape_accent.glb",
+    "rename_shape_dark.glb",
+    "rename_shape_light.glb"
+  ],
+  "render_all_shots": [
+    "render_all_shots_shape_accent.glb",
+    "render_all_shots_shape_light.glb"
+  ],
+  "render_appearance": [
+    "render_appearance_shape_accent.glb",
+    "render_appearance_shape_light.glb"
+  ],
+  "render_aspect_frame": [
+    "render_aspect_frame_shape_accent.glb",
+    "render_aspect_frame_shape_mid.glb",
+    "render_aspect_frame_shape_light.glb"
+  ],
+  "render_backdrop": [
+    "render_backdrop_shape_accent.glb",
+    "render_backdrop_shape_light.glb"
+  ],
+  "render_cancel": [
+    "render_cancel_shape_accent.glb",
+    "render_cancel_shape_light.glb",
+    "render_cancel_shape_mid.glb"
+  ],
+  "render_check": [
+    "render_check_shape_accent.glb",
+    "render_check_shape_light.glb",
+    "render_check_shape_mid.glb"
+  ],
+  "render_compare": [
+    "render_compare_shape_accent.glb",
+    "render_compare_shape_dark.glb",
+    "render_compare_shape_light.glb"
+  ],
+  "render_copy_look": [
+    "render_copy_look_shape_accent.glb",
+    "render_copy_look_shape_dark.glb",
+    "render_copy_look_shape_light.glb"
+  ],
+  "render_environment": [
+    "render_environment_shape_accent.glb",
+    "render_environment_shape_light.glb"
+  ],
+  "render_execute": [
+    "render_execute_shape_accent.glb",
+    "render_execute_shape_light.glb",
+    "render_execute_shape_mid.glb"
+  ],
+  "render_export_image": [
+    "render_export_image_shape_accent.glb",
+    "render_export_image_shape_dark.glb",
+    "render_export_image_shape_light.glb"
+  ],
+  "render_exposure": [
+    "render_exposure_shape_accent.glb",
+    "render_exposure_shape_dark.glb",
+    "render_exposure_shape_light.glb"
+  ],
+  "render_fit_product": [
+    "render_fit_product_shape_accent.glb",
+    "render_fit_product_shape_light.glb"
+  ],
+  "render_frame_guides": [
+    "render_frame_guides_shape_accent.glb",
+    "render_frame_guides_shape_mid.glb",
+    "render_frame_guides_shape_light.glb"
+  ],
+  "render_from_material": [
+    "render_from_material_shape_accent.glb",
+    "render_from_material_shape_dark.glb",
+    "render_from_material_shape_light.glb"
+  ],
+  "render_ground": [
+    "render_ground_shape_accent.glb",
+    "render_ground_shape_light.glb"
+  ],
+  "render_image": [
+    "render_image_shape_accent.glb",
+    "render_image_shape_dark.glb",
+    "render_image_shape_light.glb"
+  ],
+  "render_lens": [
+    "render_lens_shape_accent.glb",
+    "render_lens_shape_light.glb"
+  ],
+  "render_library": [
+    "render_library_shape_accent.glb",
+    "render_library_shape_light.glb"
+  ],
+  "render_light_area": [
+    "render_light_area_shape_accent.glb",
+    "render_light_area_shape_light.glb"
+  ],
+  "render_light_by_highlight": [
+    "render_light_by_highlight_shape_accent.glb",
+    "render_light_by_highlight_shape_mid.glb",
+    "render_light_by_highlight_shape_light.glb"
+  ],
+  "render_light_point": [
+    "render_light_point_shape_accent.glb",
+    "render_light_point_shape_mid.glb",
+    "render_light_point_shape_light.glb"
+  ],
+  "render_light_spot": [
+    "render_light_spot_shape_accent.glb",
+    "render_light_spot_shape_light.glb"
+  ],
+  "render_lighting_presets": [
+    "render_lighting_presets_shape_accent.glb",
+    "render_lighting_presets_shape_light.glb"
+  ],
+  "render_output_size": [
+    "render_output_size_shape_accent.glb",
+    "render_output_size_shape_mid.glb",
+    "render_output_size_shape_light.glb"
+  ],
+  "render_paint": [
+    "render_paint_shape_accent.glb",
+    "render_paint_shape_light.glb",
+    "render_paint_shape_mid.glb"
+  ],
+  "render_pick_up": [
+    "render_pick_up_shape_accent.glb",
+    "render_pick_up_shape_dark.glb",
+    "render_pick_up_shape_mid.glb",
+    "render_pick_up_shape_light.glb"
+  ],
+  "render_quality": [
+    "render_quality_shape_accent.glb",
+    "render_quality_shape_light.glb"
+  ],
+  "render_remove_override": [
+    "render_from_material_shape_accent.glb",
+    "render_from_material_shape_dark.glb",
+    "render_from_material_shape_light.glb"
+  ],
+  "render_replace_all": [
+    "render_replace_all_shape_accent.glb",
+    "render_replace_all_shape_light.glb"
+  ],
+  "render_results": [
+    "render_results_shape_accent.glb",
+    "render_results_shape_dark.glb",
+    "render_results_shape_light.glb"
+  ],
+  "render_same_look": [
+    "render_same_look_shape_accent.glb",
+    "render_same_look_shape_light.glb"
+  ],
+  "render_scene": [
+    "render_scene_shape_accent.glb",
+    "render_scene_shape_light.glb"
+  ],
+  "render_shot": [
+    "render_shot_shape_accent.glb",
+    "render_shot_shape_dark.glb",
+    "render_shot_shape_light.glb"
+  ],
+  "render_shots_strip": [
+    "render_shots_strip_shape_accent.glb",
+    "render_shots_strip_shape_mid.glb",
+    "render_shots_strip_shape_light.glb"
+  ],
+  "render_solo_light": [
+    "render_solo_light_shape_accent.glb",
+    "render_solo_light_shape_mid.glb",
+    "render_solo_light_shape_light.glb"
+  ],
+  "render_sun": [
+    "render_sun_shape_accent.glb",
+    "render_sun_shape_light.glb"
+  ],
+  "render_transparent_background": [
+    "render_transparent_background_shape_accent.glb",
+    "render_transparent_background_shape_light.glb"
+  ],
+  "render_update_shot": [
+    "render_update_shot_shape_accent.glb",
+    "render_update_shot_shape_dark.glb",
+    "render_update_shot_shape_light.glb"
+  ],
+  "reorder": [
+    "reorder_shape_accent.glb",
+    "reorder_shape_light.glb"
+  ],
+  "replace_face": [
+    "replace_face_shape_accent.glb",
+    "replace_face_shape_light.glb"
+  ],
+  "rest": [
+    "rest_shape_accent.glb",
+    "rest_shape_light.glb"
+  ],
+  "restore": [
+    "restore_shape_accent.glb",
+    "restore_shape_dark.glb",
+    "restore_shape_light.glb"
+  ],
+  "reverse_normal": [
+    "reverse_normal_shape_accent.glb",
+    "reverse_normal_shape_dark.glb",
+    "reverse_normal_shape_light.glb"
+  ],
+  "revert": [
+    "revert_shape_accent.glb",
+    "revert_shape_light.glb"
+  ],
+  "revolve": [
+    "revolve_shape_accent.glb",
+    "revolve_shape_light.glb"
+  ],
+  "rib": [
+    "rib_shape_accent.glb",
+    "rib_shape_light.glb"
+  ],
+  "rigid_group": [
+    "rigid_group_shape_accent.glb",
+    "rigid_group_shape_light.glb",
+    "rigid_group_shape_mid.glb"
+  ],
+  "rollback": [
+    "rollback_shape_accent.glb",
+    "rollback_shape_light.glb"
+  ],
+  "rotate_member": [
+    "rotate_member_shape_accent.glb",
+    "rotate_member_shape_mid.glb",
+    "rotate_member_shape_light.glb"
+  ],
+  "ruled": [
+    "ruled_shape_accent.glb",
+    "ruled_shape_dark.glb",
+    "ruled_shape_mid.glb",
+    "ruled_shape_light.glb"
+  ],
+  "scale": [
+    "scale_shape_accent.glb",
+    "scale_shape_light.glb"
+  ],
+  "screw": [
+    "screw_shape_accent.glb",
+    "screw_shape_light.glb",
+    "screw_shape_mid.glb"
+  ],
+  "section": [
+    "section_shape_accent.glb",
+    "section_shape_light.glb"
+  ],
+  "select": [
+    "select_shape_mid.glb",
+    "select_shape_light.glb"
+  ],
+  "sheet": [
+    "sheet_shape_accent.glb",
+    "sheet_shape_light.glb"
+  ],
+  "sheet_rules": [
+    "sheet_rules_shape_accent.glb",
+    "sheet_rules_shape_light.glb"
+  ],
+  "sheet_tab": [
+    "sheet_tab_shape_accent.glb",
+    "sheet_tab_shape_mid.glb",
+    "sheet_tab_shape_light.glb"
+  ],
+  "shell": [
+    "shell_shape_accent.glb",
+    "shell_shape_light.glb"
+  ],
+  "silhouette": [
+    "silhouette_shape_accent.glb",
+    "silhouette_shape_light.glb"
+  ],
+  "sketch": [
+    "sketch_shape_accent.glb",
+    "sketch_shape_light.glb"
+  ],
+  "sketch_break": [
+    "break_shape_accent.glb",
+    "break_shape_mid.glb",
+    "break_shape_light.glb"
+  ],
+  "sketch_chamfer": [
+    "sketch_chamfer_shape_accent.glb",
+    "sketch_chamfer_shape_light.glb"
+  ],
+  "sketch_chamfer_angle": [
+    "sketch_chamfer_angle_shape_accent.glb",
+    "sketch_chamfer_angle_shape_light.glb"
+  ],
+  "sketch_chamfer_equal": [
+    "sketch_chamfer_shape_accent.glb",
+    "sketch_chamfer_shape_light.glb"
+  ],
+  "sketch_chamfer_two": [
+    "sketch_chamfer_two_distances_shape_accent.glb",
+    "sketch_chamfer_two_distances_shape_light.glb"
+  ],
+  "sketch_chamfer_two_distances": [
+    "sketch_chamfer_two_distances_shape_accent.glb",
+    "sketch_chamfer_two_distances_shape_light.glb"
+  ],
+  "sketch_circ_pattern": [
+    "pattern_circ_shape_accent.glb",
+    "pattern_circ_shape_light.glb"
+  ],
+  "sketch_dxf": [
+    "dxf_shape_accent.glb",
+    "dxf_shape_dark.glb",
+    "dxf_shape_light.glb"
+  ],
+  "sketch_fillet": [
+    "sketch_fillet_shape_accent.glb",
+    "sketch_fillet_shape_light.glb"
+  ],
+  "sketch_mirror": [
+    "sketch_mirror_shape_accent.glb",
+    "sketch_mirror_shape_light.glb"
+  ],
+  "sketch_move": [
+    "move_shape_accent.glb",
+    "move_shape_light.glb"
+  ],
+  "sketch_rect_pattern": [
+    "pattern_rect_shape_accent.glb",
+    "pattern_rect_shape_light.glb"
+  ],
+  "sketch_scale": [
+    "scale_shape_accent.glb",
+    "scale_shape_light.glb"
+  ],
+  "sketch_text": [
+    "text_shape_accent.glb",
+    "text_shape_light.glb"
+  ],
+  "slot": [
+    "slot_shape_accent.glb",
+    "slot_shape_mid.glb",
+    "slot_shape_light.glb"
+  ],
+  "slot_center": [
+    "slot_center_shape_accent.glb",
+    "slot_center_shape_mid.glb",
+    "slot_center_shape_light.glb"
+  ],
+  "slot_overall": [
+    "slot_overall_shape_accent.glb",
+    "slot_overall_shape_mid.glb",
+    "slot_overall_shape_light.glb"
+  ],
+  "snap": [
+    "snap_shape_accent.glb",
+    "snap_shape_light.glb"
+  ],
+  "snap_fit": [
+    "snap_fit_shape_accent.glb",
+    "snap_fit_shape_light.glb"
+  ],
+  "sphere": [
+    "sphere_shape_accent.glb",
+    "sphere_shape_light.glb"
+  ],
+  "spline": [
+    "spline_shape_accent.glb",
+    "spline_shape_mid.glb",
+    "spline_shape_light.glb"
+  ],
+  "spline_cv": [
+    "spline_cv_shape_accent.glb",
+    "spline_cv_shape_light.glb"
+  ],
+  "split": [
+    "split_body_shape_accent.glb",
+    "split_body_shape_light.glb",
+    "split_body_shape_mid.glb"
+  ],
+  "split_body": [
+    "split_body_shape_accent.glb",
+    "split_body_shape_light.glb",
+    "split_body_shape_mid.glb"
+  ],
+  "split_face": [
+    "split_face_shape_accent.glb",
+    "split_face_shape_light.glb"
+  ],
+  "spun": [
+    "spun_shape_accent.glb",
+    "spun_shape_dark.glb",
+    "spun_shape_mid.glb",
+    "spun_shape_light.glb"
+  ],
+  "star": [
+    "star_shape_accent.glb",
+    "star_shape_dark.glb"
+  ],
+  "status_error": [
+    "status_error_shape_accent.glb",
+    "status_error_shape_light.glb"
+  ],
+  "status_recovery": [
+    "status_recovery_shape_accent.glb",
+    "status_recovery_shape_light.glb"
+  ],
+  "status_warning": [
+    "status_warning_shape_accent.glb",
+    "status_warning_shape_light.glb"
+  ],
+  "stitch": [
+    "stitch_shape_accent.glb",
+    "stitch_shape_dark.glb",
+    "stitch_shape_mid.glb",
+    "stitch_shape_light.glb"
+  ],
+  "surface": [
+    "surface_shape_accent.glb",
+    "surface_shape_mid.glb",
+    "surface_shape_light.glb"
+  ],
+  "surface_blend": [
+    "blend_surface_shape_accent.glb",
+    "blend_surface_shape_dark.glb",
+    "blend_surface_shape_mid.glb",
+    "blend_surface_shape_light.glb"
+  ],
+  "surface_boundary": [
+    "boundary_shape_accent.glb",
+    "boundary_shape_mid.glb",
+    "boundary_shape_light.glb"
+  ],
+  "surface_extend": [
+    "extend_shape_accent.glb",
+    "extend_shape_mid.glb",
+    "extend_shape_light.glb"
+  ],
+  "surface_extrude": [
+    "extrude_shape_accent.glb",
+    "extrude_shape_light.glb"
+  ],
+  "surface_fair": [
+    "spline_cv_shape_accent.glb",
+    "spline_cv_shape_light.glb"
+  ],
+  "surface_fillet": [
+    "fillet_shape_accent.glb",
+    "fillet_shape_light.glb"
+  ],
+  "surface_loft": [
+    "loft_shape_accent.glb",
+    "loft_shape_light.glb"
+  ],
+  "surface_offset": [
+    "offset_surface_shape_dark.glb",
+    "offset_surface_shape_light.glb"
+  ],
+  "surface_patch": [
+    "patch_shape_accent.glb",
+    "patch_shape_light.glb"
+  ],
+  "surface_reverse_normal": [
+    "reverse_normal_shape_accent.glb",
+    "reverse_normal_shape_dark.glb",
+    "reverse_normal_shape_light.glb"
+  ],
+  "surface_revolve": [
+    "revolve_shape_accent.glb",
+    "revolve_shape_light.glb"
+  ],
+  "surface_ruled": [
+    "ruled_shape_accent.glb",
+    "ruled_shape_dark.glb",
+    "ruled_shape_mid.glb",
+    "ruled_shape_light.glb"
+  ],
+  "surface_stitch": [
+    "stitch_shape_accent.glb",
+    "stitch_shape_dark.glb",
+    "stitch_shape_mid.glb",
+    "stitch_shape_light.glb"
+  ],
+  "surface_sweep": [
+    "sweep_shape_accent.glb",
+    "sweep_shape_light.glb"
+  ],
+  "surface_thicken": [
+    "thicken_shape_accent.glb",
+    "thicken_shape_light.glb"
+  ],
+  "surface_trim": [
+    "trim_shape_accent.glb",
+    "trim_shape_light.glb"
+  ],
+  "surface_unstitch": [
+    "unstitch_shape_accent.glb",
+    "unstitch_shape_dark.glb",
+    "unstitch_shape_mid.glb",
+    "unstitch_shape_light.glb"
+  ],
+  "surface_untrim": [
+    "untrim_shape_accent.glb",
+    "untrim_shape_dark.glb",
+    "untrim_shape_mid.glb",
+    "untrim_shape_light.glb"
+  ],
+  "svg": [
+    "svg_shape_accent.glb",
+    "svg_shape_dark.glb",
+    "svg_shape_light.glb"
+  ],
+  "sweep": [
+    "sweep_shape_accent.glb",
+    "sweep_shape_light.glb"
+  ],
+  "text": [
+    "text_shape_accent.glb",
+    "text_shape_light.glb"
+  ],
+  "thicken": [
+    "thicken_shape_accent.glb",
+    "thicken_shape_light.glb"
+  ],
+  "thread": [
+    "thread_shape_accent.glb",
+    "thread_shape_light.glb"
+  ],
+  "timeline_1d": [
+    "timeline_1d_shape_accent.glb",
+    "timeline_1d_shape_mid.glb",
+    "timeline_1d_shape_light.glb"
+  ],
+  "timeline_2d": [
+    "timeline_2d_shape_accent.glb",
+    "timeline_2d_shape_light.glb"
+  ],
+  "timeline_play": [
+    "timeline_play_shape_accent.glb",
+    "timeline_play_shape_light.glb"
+  ],
+  "timeline_stop": [
+    "timeline_stop_shape_accent.glb",
+    "timeline_stop_shape_light.glb"
+  ],
+  "torus": [
+    "torus_shape_accent.glb",
+    "torus_shape_light.glb"
+  ],
+  "trace": [
+    "trace_shape_accent.glb",
+    "trace_shape_light.glb"
+  ],
+  "trim": [
+    "trim_shape_accent.glb",
+    "trim_shape_light.glb"
+  ],
+  "unfold": [
+    "unfold_shape_accent.glb",
+    "unfold_shape_light.glb"
+  ],
+  "unstitch": [
+    "unstitch_shape_accent.glb",
+    "unstitch_shape_dark.glb",
+    "unstitch_shape_mid.glb",
+    "unstitch_shape_light.glb"
+  ],
+  "untrim": [
+    "untrim_shape_accent.glb",
+    "untrim_shape_dark.glb",
+    "untrim_shape_mid.glb",
+    "untrim_shape_light.glb"
+  ],
+  "update": [
+    "update_shape_accent.glb",
+    "update_shape_light.glb"
+  ],
+  "warning": [
+    "status_warning_shape_accent.glb",
+    "status_warning_shape_light.glb"
+  ],
+  "web": [
+    "web_shape_accent.glb",
+    "web_shape_light.glb"
+  ],
+  "zebra": [
+    "zebra_shape_accent.glb",
+    "zebra_shape_light.glb",
+    "zebra_shape_mid.glb"
+  ]
+}

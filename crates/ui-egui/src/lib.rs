@@ -416,15 +416,37 @@ mod viewport_details;
 mod viewport_layout;
 mod viewport_status;
 mod viewport_status_fixture;
+pub mod vr_arc_contexts;
 pub mod vr_browser;
+pub mod vr_browser_menu;
+#[cfg(test)]
+mod vr_browser_menu_tests;
 #[cfg(test)]
 mod vr_browser_tests;
+pub mod vr_grab;
+pub mod vr_handles;
+#[cfg(test)]
+mod vr_handles_tests;
+pub mod vr_inputs;
+pub mod vr_options;
 pub mod vr_pick;
 #[cfg(test)]
 mod vr_pick_tests;
+pub mod vr_point;
+#[cfg(test)]
+mod vr_point_tests;
 pub mod vr_settings;
 #[cfg(test)]
 mod vr_settings_tests;
+pub mod vr_sketch_draw;
+#[cfg(test)]
+mod vr_sketch_draw_tests;
+pub mod vr_sketch_edit;
+#[cfg(test)]
+mod vr_sketch_edit_tests;
+pub mod vr_tools;
+#[cfg(test)]
+mod vr_tools_tests;
 pub mod wheel_hint;
 pub use solidcraft_ui_kit::window_chrome;
 mod wireframe_silhouettes;
@@ -591,6 +613,12 @@ pub struct Services {
     /// Whether the running VR session can show the real room around the model (passthrough);
     /// `None` without a session.
     pub vr_passthrough: Option<bool>,
+    /// What the running VR session's display offers and does (the eyes' pixels at each render
+    /// scale, the display rates), for Preferences › XR › VR › Display; `None` without a session.
+    pub vr_display: Option<vr_settings::VrDisplay>,
+    /// The controllers' inputs as the running VR session reads them, for the headset's Controller
+    /// inputs view, and the ask to show it (`vr_inputs`).
+    pub vr_controller_inputs: vr_inputs::Shared,
     /// HTTPS GET for the update check (`update`); None: never check (browser, tests).
     pub http_get: Option<update::HttpGet>,
     /// HTTPS download to a file, with progress, for one-click updates (`update::install`).
@@ -692,6 +720,12 @@ pub struct SolveApp {
     /// ribbon, browser, timeline and properties stay, and the host reads and replaces the
     /// design through `document.export` / `document.import`.
     pub embed_editor: bool,
+    /// A host that shows nothing of this window (a standalone headset, docs/vr.md): only what
+    /// the host's own views need is laid out, the design view (its scenes, the tools' picks and
+    /// previews) and the open dialog's logic; the chrome (application bar, ribbon, docked panels,
+    /// status bar) and the desktop's windows and prompts are left out, and the host offers what
+    /// needs an answer in views of its own.
+    pub chrome_hidden: bool,
     pub session: Session,
     pub ui: UiState,
     pub(crate) shell: shell::State,
@@ -1256,6 +1290,7 @@ impl SolveApp {
             flat_view: Default::default(),
             embedded: false,
             embed_editor: false,
+            chrome_hidden: false,
             home: home::HomeState::default(),
             library: library::LibraryState::default(),
             space_mouse: Default::default(),
@@ -2657,6 +2692,22 @@ impl SolveApp {
         // Handle it before cancelling tools or inline dimensions.
         if id == "sketch.construction" {
             sketch_palette::toggle_construction(self);
+            return;
+        }
+        // Delete Sketch Entities started with some of the open sketch selected deletes them as the
+        // Delete key does (one undo step); its command alone needs them named.
+        if id == "sketch.delete"
+            && self.session.active_sketch.is_some()
+            && self.session.selection.iter().any(|s| {
+                matches!(
+                    s,
+                    solidcraft_engine::Sel::SketchCurve { .. }
+                        | solidcraft_engine::Sel::SketchPoint { .. }
+                        | solidcraft_engine::Sel::SketchConstraint { .. }
+                )
+            })
+        {
+            delete::delete_selection(self);
             return;
         }
         dim_view::cancel();
@@ -4414,20 +4465,22 @@ impl SolveApp {
         semantic_content::begin(self, ui.ctx());
         self.cad_ui(ui, &mut report_input);
         semantic_content::finalize(self, ui.ctx());
+        // A window nobody sees has no desktop windows, edges, reports or cursor to show.
+        let seen = !self.chrome_hidden;
         #[cfg(not(target_arch = "wasm32"))]
-        if !self.view_windows.is_child() {
+        if seen && !self.view_windows.is_child() {
             panel_runtime::show_desktop_windows(self, ui.ctx());
         }
         drop(report_input);
         // After everything else, on every page (the start page too, which returns early from
         // `cad_ui`): the window's edges resize it (#1381).
-        if self.custom_titlebar && !self.native_resize_border {
+        if seen && self.custom_titlebar && !self.native_resize_border {
             titlebar::resize_zones(ui);
         }
-        if self.file_picker.is_none() {
+        if seen && self.file_picker.is_none() {
             issue_report::show(self, ui.ctx());
         }
-        if !self.home.open {
+        if seen && !self.home.open {
             agent_cursor::paint(self, ui.ctx());
         }
         if self.file_picker_busy() {
@@ -4463,6 +4516,10 @@ impl SolveApp {
         self.poll_deferred(ui.ctx());
         self.poll_delete_check(ui.ctx());
         timeline::tick_playback(self, ui.ctx());
+        if self.chrome_hidden {
+            self.unseen_window_ui(ui);
+            return;
+        }
         if !self.home.open && view_windows::is_clean(self) {
             view_windows::show_clean(self, ui);
             return;
@@ -4587,6 +4644,48 @@ impl SolveApp {
     /// Whether the host can close after queued view preferences have reached disk.
     pub fn ready_to_quit(&self) -> bool {
         self.quit_requested && !crate::view_memory::pending()
+    }
+
+    /// The window's frame where nothing of it is seen ([`SolveApp::chrome_hidden`]): the design
+    /// view over the whole window (its scenes, the tools' picks and previews), the open dialog's
+    /// logic with the view's OK and Cancel, and nothing else; no chrome, no Home, no desktop
+    /// windows or prompts. The design view as a clean view window has it
+    /// ([`view_windows::show_clean`]), with the main window's previews and dialogs.
+    fn unseen_window_ui(&mut self, ui: &mut egui::Ui) {
+        panel_runtime::hide_app_host(self);
+        self.shell.cards.clear();
+        self.shell.workspace_panels.clear();
+        self.shell.browser = None;
+        self.shell.history = None;
+        self.shell.status_bar = None;
+        let rect = ui.available_rect_before_wrap();
+        self.shell.content = Some(rect);
+        self.viewport.host_windows = Some(Vec::new());
+        self.viewport.host_confirm = None;
+        self.viewport.palette_rect = None;
+        if self.dialog.is_none() {
+            self.viewport.dialog_rect = None;
+        }
+        timeline::follow_view_pick(self);
+        dialogs::sync_feature_edit(self);
+        if rect.is_positive() && rect.is_finite() {
+            preview::update(self, ui.ctx());
+            let mut scene = ui.new_child(egui::UiBuilder::new().id_salt("unseen_window_view").max_rect(rect));
+            scene.set_clip_rect(scene.clip_rect().intersect(rect));
+            self.show_workspace(&mut scene);
+        } else {
+            self.viewport.rect = None;
+            self.viewport.layout = None;
+        }
+        viewport::refresh_layout(self, ui.ctx());
+        // The open dialog previews and applies here, its rows and OK shown by the host
+        // (`vr_tools`); a click on the view's OK or Cancel is for this frame's dialog.
+        if self.view_windows.child_tool_owner(self.docs.current_tab()).is_none() {
+            view_confirm::show(self, ui.ctx());
+            dialogs::show(self, ui.ctx());
+        }
+        self.resolve_fit(ui.ctx());
+        documents::sync_linked_active(self);
     }
 
     fn show_workspace(&mut self, ui: &mut egui::Ui) {

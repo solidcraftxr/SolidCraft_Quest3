@@ -1,0 +1,98 @@
+{
+  "en": {
+    "prefs.vr.accent": "Accent colour",
+    "prefs.vr.accent_theme": "SolidCraft (the theme's)",
+    "prefs.vr.accent_orange": "Orange",
+    "prefs.vr.accent_green": "Green",
+    "prefs.vr.accent_violet": "Violet",
+    "prefs.vr.accent_rose": "Rose",
+    "prefs.vr.accent_teal": "Teal",
+    "prefs.vr.accent_custom": "Custom",
+    "prefs.vr.accent_custom_colour": "Custom accent",
+    "prefs.vr.accent_hint": "The headset's accent: the 3D icons of the tool arc and the highlights of the belt and the tool arc. SolidCraft's follows the theme and the tab of the tools."
+  },
+  "ar": {
+    "prefs.vr.accent": "لون التمييز",
+    "prefs.vr.accent_theme": "SolidCraft (لون السمة)",
+    "prefs.vr.accent_orange": "برتقالي",
+    "prefs.vr.accent_green": "أخضر",
+    "prefs.vr.accent_violet": "بنفسجي",
+    "prefs.vr.accent_rose": "وردي",
+    "prefs.vr.accent_teal": "أزرق مخضر",
+    "prefs.vr.accent_custom": "مخصص",
+    "prefs.vr.accent_custom_colour": "لون التمييز المخصص",
+    "prefs.vr.accent_hint": "لون التمييز في النظارة: الأيقونات ثلاثية الأبعاد في قوس الأدوات وإبرازات الحزام وقوس الأدوات. لون SolidCraft يتبع السمة وعلامة تبويب الأدوات."
+  },
+  "de": {
+    "prefs.vr.accent": "Akzentfarbe",
+    "prefs.vr.accent_theme": "SolidCraft (die des Designs)",
+    "prefs.vr.accent_orange": "Orange",
+    "prefs.vr.accent_green": "Grün",
+    "prefs.vr.accent_violet": "Violett",
+    "prefs.vr.accent_rose": "Rosa",
+    "prefs.vr.accent_teal": "Petrol",
+    "prefs.vr.accent_custom": "Eigene",
+    "prefs.vr.accent_custom_colour": "Eigener Akzent",
+    "prefs.vr.accent_hint": "Der Akzent im Headset: die 3D-Symbole des Werkzeugbogens und die Hervorhebungen von Gürtel und Werkzeugbogen. Der von SolidCraft folgt dem Design und dem Reiter der Werkzeuge."
+  },
+  "he": {
+    "prefs.vr.accent": "צבע הדגשה",
+    "prefs.vr.accent_theme": "SolidCraft (של ערכת הנושא)",
+    "prefs.vr.accent_orange": "כתום",
+    "prefs.vr.accent_green": "ירוק",
+    "prefs.vr.accent_violet": "סגול",
+    "prefs.vr.accent_rose": "ורוד",
+    "prefs.vr.accent_teal": "טורקיז",
+    "prefs.vr.accent_custom": "מותאם אישית",
+    "prefs.vr.accent_custom_colour": "הדגשה מותאמת אישית",
+    "prefs.vr.accent_hint": "צבע ההדגשה במשקפיים: הסמלים התלת־ממדיים של קשת הכלים וההדגשות של החגורה ושל קשת הכלים. זה של SolidCraft עוקב אחר ערכת הנושא ואחר לשונית הכלים."
+  },
+  "ja": {
+    "prefs.vr.accent": "アクセントカラー",
+    "prefs.vr.accent_theme": "SolidCraft（テーマの色）",
+    "prefs.vr.accent_orange": "オレンジ",
+    "prefs.vr.accent_green": "グリーン",
+    "prefs.vr.accent_violet": "バイオレット",
+    "prefs.vr.accent_rose": "ローズ",
+    "prefs.vr.accent_teal": "ティール",
+    "prefs.vr.accent_custom": "カスタム",
+    "prefs.vr.accent_custom_colour": "カスタムアクセント",
+    "prefs.vr.accent_hint": "ヘッドセットのアクセント：ツールアークの3Dアイコンと、ベルト・ツールアークの強調表示。SolidCraftの色はテーマとツールのタブに従います。"
+  },
+  "ko": {
+    "prefs.vr.accent": "강조 색상",
+    "prefs.vr.accent_theme": "SolidCraft(테마 색상)",
+    "prefs.vr.accent_orange": "주황",
+    "prefs.vr.accent_green": "초록",
+    "prefs.vr.accent_violet": "보라",
+    "prefs.vr.accent_rose": "장미",
+    "prefs.vr.accent_teal": "청록",
+    "prefs.vr.accent_custom": "사용자 지정",
+    "prefs.vr.accent_custom_colour": "사용자 지정 강조 색상",
+    "prefs.vr.accent_hint": "헤드셋의 강조 색상: 도구 아크의 3D 아이콘과 벨트와 도구 아크의 강조 표시. SolidCraft 색상은 테마와 도구 탭을 따릅니다."
+  },
+  "vi": {
+    "prefs.vr.accent": "Màu nhấn",
+    "prefs.vr.accent_theme": "SolidCraft (màu của giao diện)",
+    "prefs.vr.accent_orange": "Cam",
+    "prefs.vr.accent_green": "Xanh lá",
+    "prefs.vr.accent_violet": "Tím",
+    "prefs.vr.accent_rose": "Hồng",
+    "prefs.vr.accent_teal": "Xanh mòng két",
+    "prefs.vr.accent_custom": "Tùy chỉnh",
+    "prefs.vr.accent_custom_colour": "Màu nhấn tùy chỉnh",
+    "prefs.vr.accent_hint": "Màu nhấn trong kính: biểu tượng 3D của cung công cụ và phần làm nổi bật của thắt lưng và cung công cụ. Màu của SolidCraft theo giao diện và thẻ công cụ."
+  },
+  "zh": {
+    "prefs.vr.accent": "强调色",
+    "prefs.vr.accent_theme": "SolidCraft（主题颜色）",
+    "prefs.vr.accent_orange": "橙色",
+    "prefs.vr.accent_green": "绿色",
+    "prefs.vr.accent_violet": "紫罗兰",
+    "prefs.vr.accent_rose": "玫瑰色",
+    "prefs.vr.accent_teal": "青色",
+    "prefs.vr.accent_custom": "自定义",
+    "prefs.vr.accent_custom_colour": "自定义强调色",
+    "prefs.vr.accent_hint": "头显中的强调色：工具弧的 3D 图标，以及腰带和工具弧的高亮。SolidCraft 的颜色跟随主题和工具的选项卡。"
+  }
+}

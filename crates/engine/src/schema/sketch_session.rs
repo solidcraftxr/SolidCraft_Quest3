@@ -789,9 +789,24 @@ pub struct DragParams {
     #[serde(default, deserialize_with = "live", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<bool>")]
     pub live: Option<bool>,
+    /// Degrees the dragged geometry also turns, counter-clockwise, about the grabbed position
+    /// after the move (as far as the constraints let it: a turn they forbid is not made). A
+    /// curve that slides (a line, a spline) or a selection dragged with `with` turns; a point
+    /// dragged alone, and a circle, an arc or a conic grabbed alone on its edge, do not.
+    /// Default: none.
+    #[serde(default, deserialize_with = "turn", skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<f64>")]
+    pub turn: Option<f64>,
     /// The sketch. Default: the one being edited.
     #[serde(default)]
     pub sketch: Option<SketchTarget>,
+}
+
+fn turn<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Null => Ok(None),
+        v => v.as_f64().and_then(params::finite).map(Some).ok_or_else(|| refuse("`turn` must be a number of degrees")),
+    }
 }
 
 /// What `sketch.drag` returns.
@@ -805,6 +820,10 @@ pub struct DragResult {
     pub at: [f64; 2],
     /// Whether work stopped at its budget after making progress: another frame can continue.
     pub retry: bool,
+    /// With `turn`: the degrees the geometry turned about the grabbed position (0 where the
+    /// constraints forbid it, part of `turn` where they stop it on the way).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turned: Option<f64>,
     /// In the warn parameter-check mode: what the call's parameters got wrong.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub param_warnings: Vec<String>,

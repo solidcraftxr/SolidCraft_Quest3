@@ -1,0 +1,60 @@
+[package]
+name = "solidcraft-headset"
+description = "SolidCraft in a headset on its own, with no window: a standalone headset (Meta Quest, other Android headsets with OpenXR) runs its library, a computer's VR its binary"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Android's NativeActivity loads the library (libsolidcraft_headset.so) and calls its
+# `android_main`; `cargo xtask headset` packs it. A computer runs the same frames from the binary.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Named apart from the library: a binary and a cdylib of one name share a debug-info file on Windows.
+[[bin]]
+name = "solidcraft-headset-pc"
+path = "src/main.rs"
+
+# The workspace lints, except unsafe_code: denied, not forbidden, so that src/android.rs can
+# export `android_main` under its own name, which has no safe form. Keep the rest in sync with
+# [workspace.lints].
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+type_complexity = "allow"
+neg_cmp_op_on_partial_ord = "allow"
+
+[dependencies]
+# The window no one sees: its input (src/hidden.rs).
+egui = { workspace = true }
+log = { workspace = true }
+
+# SolidCraft itself, run on a window no one sees (src/host.rs), where the xr crate has an OpenXR
+# session: the app and its engine, the VR interface the desktop's VR view runs too, and the
+# session under it.
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))'.dependencies]
+egui-wgpu = { workspace = true }
+# The desktop's control channel, opened by the headset app too (src/control.rs).
+serde_json = { workspace = true }
+solidcraft-control = { workspace = true }
+solidcraft-engine = { workspace = true }
+solidcraft-ui-egui = { workspace = true }
+# The design view's standard views, and the device features its pipelines use.
+solidcraft-viewport = { workspace = true }
+solidcraft-viewport-gpu = { workspace = true }
+solidcraft-vr-ui = { workspace = true }
+solidcraft-xr = { workspace = true }
+
+# The activity Android starts the app in, and its log (logcat).
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+android_logger = { version = "0.15", default-features = false }
+
+# The host's test on a computer's GPU (src/host_tests.rs) opens its device.
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dev-dependencies]
+pollster = { workspace = true }

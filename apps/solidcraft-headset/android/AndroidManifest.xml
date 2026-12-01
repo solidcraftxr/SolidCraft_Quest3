@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The standalone headset app's Android package (docs/vr.md, "Standalone headsets"), packed by
+     `cargo xtask headset`: no Java code, the activity is Android's NativeActivity running
+     libsolidcraft_headset.so. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.tangencylabs.solidcraft.headset">
+
+    <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="32" />
+
+    <!-- A VR app: it needs a tracked headset. -->
+    <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1" />
+
+    <!-- The controllers drawn as they look (`XR_FB_render_model`): without these the runtime
+         does not offer their models, and the app draws its own marks. -->
+    <uses-feature android:name="com.oculus.feature.RENDER_MODEL" android:required="false" />
+    <uses-permission android:name="com.oculus.permission.RENDER_MODEL" />
+
+    <!-- The real room around the model (`XR_FB_passthrough`, docs/vr.md, "Passthrough"): without
+         this the runtime does not offer Meta's passthrough, and the room stays drawn. -->
+    <uses-feature android:name="com.oculus.feature.PASSTHROUGH" android:required="false" />
+
+    <!-- The control channel (docs/vr.md, "Driving it from a computer"): Android lets an app
+         open no socket without this, even on the headset's own loopback, the only address the
+         channel listens on. It reaches nothing off the headset; `adb forward` brings a
+         computer's connection to it. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- The Khronos OpenXR loader finds the headset's runtime through its broker (as the
+         loader's own manifest asks). -->
+    <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
+    <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
+    <queries>
+        <provider android:authorities="org.khronos.openxr.runtime_broker;org.khronos.openxr.system_runtime_broker" />
+        <intent>
+            <action android:name="org.khronos.openxr.OpenXRRuntimeService" />
+        </intent>
+        <intent>
+            <action android:name="org.khronos.openxr.OpenXRApiLayerService" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="false"
+        android:hasCode="false"
+        android:label="SolidCraft">
+        <!-- Its frames can be profiled from a computer (`simpleperf`, docs/perf.md) in any build. -->
+        <profileable android:shell="true" />
+        <!-- The Meta headsets it runs on. -->
+        <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
+        <activity
+            android:name="android.app.NativeActivity"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:excludeFromRecents="false"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="false"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+            <meta-data android:name="android.app.lib_name" android:value="solidcraft_headset" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <!-- Opens in the headset as a VR app, not as a panel: Meta's category, and OpenXR's. -->
+                <category android:name="com.oculus.intent.category.VR" />
+                <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

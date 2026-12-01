@@ -1,0 +1,74 @@
+{
+  "en": {
+    "prefs.vr.confirm": "Confirm",
+    "prefs.vr.back": "Back",
+    "prefs.vr.confirm_back_hint": "Confirm runs OK in the open tool's dialog; on the tool arc's button, the arc opens only while no dialog waits for OK. Back cancels the open dialog, or else stops the running tool; with neither it does nothing (Undo is the left Y).",
+    "vr.did_confirm": "Done",
+    "vr.did_cancel": "Canceled",
+    "vr.did_stop_tool": "Tool stopped",
+    "vr.confirm_refused": "OK cannot be run yet"
+  },
+  "ar": {
+    "prefs.vr.confirm": "تأكيد",
+    "prefs.vr.back": "رجوع",
+    "prefs.vr.confirm_back_hint": "«تأكيد» ينفّذ «موافق» في مربع حوار الأداة المفتوحة؛ وعلى زر قوس الأدوات لا يُفتح القوس إلا عندما لا ينتظر أي مربع حوار «موافق». «رجوع» يلغي مربع الحوار المفتوح، وإلا يوقف الأداة الجارية؛ وإن لم يوجد أيٌّ منهما فلا يفعل شيئًا (التراجع على الزر Y الأيسر).",
+    "vr.did_confirm": "تم",
+    "vr.did_cancel": "تم الإلغاء",
+    "vr.did_stop_tool": "توقفت الأداة",
+    "vr.confirm_refused": "لا يمكن تنفيذ «موافق» بعد"
+  },
+  "de": {
+    "prefs.vr.confirm": "Bestätigen",
+    "prefs.vr.back": "Zurück",
+    "prefs.vr.confirm_back_hint": "Bestätigen führt OK im Dialog des geöffneten Werkzeugs aus; auf der Taste des Werkzeugbogens öffnet sich der Bogen nur, solange kein Dialog auf OK wartet. Zurück bricht den geöffneten Dialog ab oder beendet sonst das laufende Werkzeug; ohne beides tut es nichts (Rückgängig liegt auf der linken Y-Taste).",
+    "vr.did_confirm": "Fertig",
+    "vr.did_cancel": "Abgebrochen",
+    "vr.did_stop_tool": "Werkzeug beendet",
+    "vr.confirm_refused": "OK ist noch nicht möglich"
+  },
+  "he": {
+    "prefs.vr.confirm": "אישור",
+    "prefs.vr.back": "חזרה",
+    "prefs.vr.confirm_back_hint": "אישור מפעיל את ״אישור״ בתיבת הדו־שיח של הכלי הפתוח; על הלחצן של קשת הכלים הקשת נפתחת רק כשאין תיבת דו־שיח שממתינה לאישור. חזרה מבטלת את תיבת הדו־שיח הפתוחה, אחרת עוצרת את הכלי הפעיל; כשאין אף אחד מהם היא לא עושה דבר (ביטול פעולה נמצא על הלחצן Y השמאלי).",
+    "vr.did_confirm": "בוצע",
+    "vr.did_cancel": "בוטל",
+    "vr.did_stop_tool": "הכלי נעצר",
+    "vr.confirm_refused": "עדיין אי אפשר לאשר"
+  },
+  "ja": {
+    "prefs.vr.confirm": "確定",
+    "prefs.vr.back": "戻る",
+    "prefs.vr.confirm_back_hint": "「確定」は開いているツールのダイアログで OK を実行します。ツールアークと同じボタンでは、OK を待つダイアログがないときだけアークが開きます。「戻る」は開いているダイアログをキャンセルし、なければ実行中のツールを止めます。どちらもなければ何もしません（元に戻すは左の Y ボタンです）。",
+    "vr.did_confirm": "完了",
+    "vr.did_cancel": "キャンセルしました",
+    "vr.did_stop_tool": "ツールを終了しました",
+    "vr.confirm_refused": "まだ OK できません"
+  },
+  "ko": {
+    "prefs.vr.confirm": "확인",
+    "prefs.vr.back": "뒤로",
+    "prefs.vr.confirm_back_hint": "확인은 열려 있는 도구의 대화상자에서 확인(OK)을 실행합니다. 도구 아크와 같은 버튼에서는 확인을 기다리는 대화상자가 없을 때만 아크가 열립니다. 뒤로는 열려 있는 대화상자를 취소하고, 없으면 실행 중인 도구를 멈춥니다. 둘 다 없으면 아무것도 하지 않습니다(실행 취소는 왼쪽 Y 버튼입니다).",
+    "vr.did_confirm": "완료",
+    "vr.did_cancel": "취소됨",
+    "vr.did_stop_tool": "도구 종료됨",
+    "vr.confirm_refused": "아직 확인할 수 없습니다"
+  },
+  "vi": {
+    "prefs.vr.confirm": "Xác nhận",
+    "prefs.vr.back": "Quay lại",
+    "prefs.vr.confirm_back_hint": "Xác nhận chạy OK trong hộp thoại của công cụ đang mở; trên nút của vòng cung công cụ, vòng cung chỉ mở khi không có hộp thoại nào chờ OK. Quay lại hủy hộp thoại đang mở, nếu không thì dừng công cụ đang chạy; nếu không có cả hai thì không làm gì (hoàn tác nằm ở nút Y bên trái).",
+    "vr.did_confirm": "Xong",
+    "vr.did_cancel": "Đã hủy",
+    "vr.did_stop_tool": "Đã dừng công cụ",
+    "vr.confirm_refused": "Chưa thể chạy OK"
+  },
+  "zh": {
+    "prefs.vr.confirm": "确认",
+    "prefs.vr.back": "返回",
+    "prefs.vr.confirm_back_hint": "“确认”在已打开工具的对话框中执行“确定”；在工具弧所用的按钮上，只有没有对话框等待“确定”时才打开工具弧。“返回”取消已打开的对话框，否则停止正在运行的工具；两者都没有时不执行任何操作（撤销在左手 Y 键上）。",
+    "vr.did_confirm": "完成",
+    "vr.did_cancel": "已取消",
+    "vr.did_stop_tool": "工具已停止",
+    "vr.confirm_refused": "暂时无法确定"
+  }
+}

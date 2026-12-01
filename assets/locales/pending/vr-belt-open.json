@@ -1,0 +1,74 @@
+{
+  "en": {
+    "vr.belt_open": "Open",
+    "vr.belt_no_designs": "No designs to open: put .solidcraft files in the headset's designs folder",
+    "vr.belt_opening": "Opening {name}…",
+    "vr.belt_opening_features": "Opening {name}: {done} of {all} features",
+    "vr.belt_opened": "{name} is open",
+    "vr.belt_open_failed": "{name} did not open: {why}",
+    "vr.belt_open_busy": "{name} is still opening"
+  },
+  "ar": {
+    "vr.belt_open": "فتح",
+    "vr.belt_no_designs": "لا توجد تصاميم لفتحها: ضع ملفات .solidcraft في مجلد التصاميم في النظارة",
+    "vr.belt_opening": "جارٍ فتح {name}…",
+    "vr.belt_opening_features": "جارٍ فتح {name}: {done} من {all} ميزة",
+    "vr.belt_opened": "{name} مفتوح",
+    "vr.belt_open_failed": "لم يُفتح {name}: {why}",
+    "vr.belt_open_busy": "ما زال {name} قيد الفتح"
+  },
+  "de": {
+    "vr.belt_open": "Öffnen",
+    "vr.belt_no_designs": "Keine Designs zum Öffnen: .solidcraft-Dateien in den Designs-Ordner des Headsets legen",
+    "vr.belt_opening": "{name} wird geöffnet…",
+    "vr.belt_opening_features": "{name} wird geöffnet: {done} von {all} Features",
+    "vr.belt_opened": "{name} ist geöffnet",
+    "vr.belt_open_failed": "{name} wurde nicht geöffnet: {why}",
+    "vr.belt_open_busy": "{name} wird noch geöffnet"
+  },
+  "he": {
+    "vr.belt_open": "פתיחה",
+    "vr.belt_no_designs": "אין תכנים לפתיחה: יש לשים קובצי .solidcraft בתיקיית התכנים של המשקפת",
+    "vr.belt_opening": "{name} נפתח…",
+    "vr.belt_opening_features": "{name} נפתח: {done} מתוך {all} מאפיינים",
+    "vr.belt_opened": "{name} פתוח",
+    "vr.belt_open_failed": "{name} לא נפתח: {why}",
+    "vr.belt_open_busy": "{name} עדיין נפתח"
+  },
+  "ja": {
+    "vr.belt_open": "開く",
+    "vr.belt_no_designs": "開けるデザインがありません: ヘッドセットのデザインフォルダーに .solidcraft ファイルを置いてください",
+    "vr.belt_opening": "{name} を開いています…",
+    "vr.belt_opening_features": "{name} を開いています: {all} 個中 {done} 個のフィーチャー",
+    "vr.belt_opened": "{name} を開きました",
+    "vr.belt_open_failed": "{name} を開けませんでした: {why}",
+    "vr.belt_open_busy": "{name} はまだ開いている途中です"
+  },
+  "ko": {
+    "vr.belt_open": "열기",
+    "vr.belt_no_designs": "열 디자인이 없습니다: 헤드셋의 디자인 폴더에 .solidcraft 파일을 넣으세요",
+    "vr.belt_opening": "{name} 여는 중…",
+    "vr.belt_opening_features": "{name} 여는 중: 피처 {all}개 중 {done}개",
+    "vr.belt_opened": "{name} 열림",
+    "vr.belt_open_failed": "{name}을(를) 열지 못했습니다: {why}",
+    "vr.belt_open_busy": "{name} 아직 여는 중"
+  },
+  "vi": {
+    "vr.belt_open": "Mở",
+    "vr.belt_no_designs": "Không có thiết kế để mở: hãy đặt tệp .solidcraft vào thư mục thiết kế của kính",
+    "vr.belt_opening": "Đang mở {name}…",
+    "vr.belt_opening_features": "Đang mở {name}: {done} trên {all} đặc trưng",
+    "vr.belt_opened": "Đã mở {name}",
+    "vr.belt_open_failed": "Không mở được {name}: {why}",
+    "vr.belt_open_busy": "{name} vẫn đang mở"
+  },
+  "zh": {
+    "vr.belt_open": "打开",
+    "vr.belt_no_designs": "没有可打开的设计：请将 .solidcraft 文件放入头显的设计文件夹",
+    "vr.belt_opening": "正在打开 {name}…",
+    "vr.belt_opening_features": "正在打开 {name}：{done}/{all} 个特征",
+    "vr.belt_opened": "{name} 已打开",
+    "vr.belt_open_failed": "{name} 未能打开：{why}",
+    "vr.belt_open_busy": "{name} 仍在打开中"
+  }
+}

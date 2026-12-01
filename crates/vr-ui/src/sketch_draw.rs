@@ -1,0 +1,2456 @@
+//! Drawing a sketch with the right hand (docs/vr.md, "Drawing a sketch"): the right trigger
+//! draws with the current drawing tool, on a flat face with nothing open or in an open sketch, by
+//! a press and a drag or by presses; the left hand cycles the tool, sets the size finely and
+//! snaps it.
+//!
+//! - **On a face.** With nothing open the trigger pressed with the right ray on a flat face (or a
+//!   plane) selects it as ever (`select`). Held and dragged past
+//!   [`solidcraft_vr::sketch_draw::DRAG_DEGREES`] it opens a new sketch there (New Sketch's own,
+//!   one undo step) and draws on as a drag: the first point where the trigger went down, the
+//!   shape following the ray, made where it is let go. The sketch stays open.
+//! - **In a sketch.** With no tool open, or a drawing tool (`vr_sketch_draw::draws`), the right
+//!   trigger is this module's from its press until it is let go ([`SketchDraw::take`]): the press
+//!   puts the shape's first point down where the ray is (the tool started first when none runs);
+//!   dragged and let go, the release puts the second one (one line with the Line tool; a 3-point
+//!   shape then takes its third point by a press). Let go where it went down, the first point
+//!   stays: with the Line tool a polyline begins, each further press adding a point where it is
+//!   let go, a press on its first point closing it; another tool takes its next points a press
+//!   each. A tool this started stops once its shape is made, the sketch staying open, so the left
+//!   Y (Undo) undoes it next.
+//! - **Back.** While a shape is under way (a sketch opening on a face counts) the right B ends it:
+//!   a polyline where it is, another shape's points dropped, and the tool this started stops;
+//!   nothing is undone. [`SketchDraw::take`] takes the press before Back sees it, and keeps B
+//!   (and a trigger still held) until it is let go, so the same press never reaches Back on a
+//!   later frame. A fresh press of B after that is Back as ever (with nothing open or running it
+//!   does nothing; Undo is the left Y's).
+//!
+//!   While the right trigger holds a shape the left X and Y are the drawing's (below): an action
+//!   bound to them (out of the box Undo, on the Y) reads them let go until each is let go, so Y
+//!   steps the tool back and undoes nothing.
+//! - **Snapping.** The point being drawn (the first one too) snaps onto the sketch's points (its
+//!   curves' ends, its points, its circles' and arcs' centres, its origin), its lines' middles
+//!   and the corners, edge middles and round-edge centres of model faces lying in its plane,
+//!   within [`SNAP_POINT_DEGREES`] of the ray, else onto its curves and those faces' edges within
+//!   [`SNAP_CURVE_DEGREES`] (`vr_sketch_draw::snap`, on the exact sketch and model); a mark in
+//!   the room shows where, and the readout names it. With nothing near, the tool's own
+//!   inference stands.
+//! - **The left hand.** While the right trigger holds a shape, its X steps forward through the
+//!   drawing tools ([`CYCLE`]) and its Y back, the shape changing at once, keeping its first
+//!   point; the tool chosen stays for the next shape. While a shape is under way its trigger held
+//!   snaps the shape's size to the level's step (`sketch_draw::sized`), its stick picks the level
+//!   (forward 10 mm, middle 1 mm, back 0.1 mm), and with the stick back the point moves a tenth of
+//!   the ray's movement (`sketch_draw::Fine`). Its trigger clicks nothing meanwhile.
+//! - **The right stick** picks the drawing tool while a sketch can be drawn in
+//!   ([`SketchDraw::flick`]): left and right through the kinds of shape (a line, a rectangle, a
+//!   circle, an arc, a slot, a polygon; `vr_sketch_draw::FAMILIES`), before a shape or under one;
+//!   down and up through that kind's other ways of drawing it (a rectangle from its centre, a
+//!   circle through three points), while the trigger holds a shape or one is under way and for
+//!   [`CAROUSEL_AWAKE_SECONDS`] after the stick last picked a tool (otherwise they size the grab
+//!   sphere). Over the stick the tool carousel shows the choice ([`SketchDraw::carousel`],
+//!   [`carousel_models`]): the current tool in the middle, the kinds of shape left and right of
+//!   it fading toward the edges, its other ways peeking out above and below; bigger and brighter
+//!   while up and down pick the way.
+//! - **The construction line** is the Line's other way, below it (`vr_sketch_draw::CONSTRUCTION_LINE`):
+//!   the Line tool with the sketch's construction mode on (the palette's, so every line drawn is
+//!   construction geometry), a line under way becoming one too. Any other tool picked (by the
+//!   stick, the left X and Y, or started elsewhere) turns the mode off again, and so does the
+//!   sketch closing. The Line with the mode on from elsewhere shows as the construction line.
+//! - **The relation list.** While the selection fits a relation (`vr_sketch_draw::relations`, the
+//!   A-menu's Sketch selection context's filter) and no shape is held or under way, the carousel
+//!   lists the relations instead ([`SketchDraw::relating`]): left and right pick one (it only
+//!   comes to the middle), and for [`CAROUSEL_AWAKE_SECONDS`] after, the right A applies it to the
+//!   selection ([`SketchDraw::apply_relation`]; asleep, A opens the A-menu as ever), the selection
+//!   kept so another can follow. Up and down size the grab sphere meanwhile; nothing peeks above
+//!   or below.
+//! - **The readout** inside the right controller says the tool and the shape's sizes, and the
+//!   level while the left hand snaps or fine-tunes ([`SketchDraw::readout`]).
+//!
+//! The drawing is the app's own sketch tools' (`vr_sketch_draw`), so the inference and the
+//! constraints are the desktop's and every shape is its tool's command.
+
+use serde_json::{Value, json};
+use solidcraft_engine::Sel;
+use solidcraft_ui_egui::SolveApp;
+use solidcraft_ui_egui::vr_point;
+use solidcraft_ui_egui::vr_sketch_draw::{self as bridge, CYCLE, LINE};
+use solidcraft_vr::flick::Direction;
+use solidcraft_vr::room::Transform;
+use solidcraft_vr::scrub::Level;
+use solidcraft_vr::sketch_draw::{self as maths, Drag, Fine, Shape, Sizes};
+use solidcraft_xr::input::{Button, HandInput, Pulse};
+
+use crate::number_scrub::{LEVEL, STARTED, STEPPED};
+use crate::{ACTIONS, BACK, DesignPointer, GRAB, SELECT};
+
+/// The hands, as the frame numbers them.
+const LEFT: usize = 0;
+const RIGHT: usize = 1;
+
+/// The readout at the controller is written again at most this often (seconds): its picture is
+/// painted anew each time its words change.
+const READOUT_EVERY: f64 = 0.1;
+
+/// How far off the right ray (degrees, seen from the controller) the drawn point snaps onto a
+/// point (an end, a centre, the origin, a middle, a model corner): more than the window's reach
+/// through the ray's camera (about 1°, 7 or 8 of its points), which a hand-held ray rarely
+/// holds, about 1.3 cm at half a metre. A first guess, to tune in the headset.
+pub(crate) const SNAP_POINT_DEGREES: f64 = 1.5;
+
+/// ...and onto a curve of the sketch or a model edge in its plane (less: drawing near a line
+/// without landing on it must stay possible).
+pub(crate) const SNAP_CURVE_DEGREES: f64 = 1.0;
+
+/// What the point is snapped to holds it to this many times its reach, so a hand at rest does
+/// not flicker on and off it.
+const SNAP_HOLD: f64 = 1.5;
+
+/// How far the hand goes across the sketch's plane (along its normal), toward the sketch or back
+/// from it, with the trigger held in a closed region of the sketch and the ray not yet swept into
+/// a drawing, before the press is a pull that starts Extrude on the region (the room, metres). A
+/// first guess, to tune.
+pub(crate) const PULL_METRES: f64 = 0.015;
+
+/// The snap mark in the room: half its width for each metre between it and the head, within
+/// these (metres), as a corner's dot (`select`).
+const MARK_PER_METRE: f64 = 0.012;
+const MARK_HALF: std::ops::RangeInclusive<f64> = 0.004..=0.03;
+
+/// For this long after the right stick last picked a tool (seconds) its up and down pick the way
+/// of drawing, as they do while a shape is held or under way; after it they size the grab sphere
+/// again. The carousel shows it awake meanwhile. Picking a relation (the relation list) keeps it
+/// awake as long, the right A applying the one in the middle meanwhile. A first guess, to tune.
+pub(crate) const CAROUSEL_AWAKE_SECONDS: f64 = 2.0;
+
+/// The tool carousel over the right stick: its middle icon's longest side, how far over the stick
+/// it stands (along the controller's up: just over the stick's top) and how far ahead (along its
+/// forward, away from the user, toward the controller's top end), in metres. First guesses, to
+/// tune in the headset.
+const CAROUSEL_SIZE: f64 = 0.018;
+const CAROUSEL_LIFT: f64 = 0.015;
+const CAROUSEL_AHEAD: f64 = 0.045;
+
+/// No icon of the carousel comes nearer the stick's height than this (metres, along the
+/// controller's up, its longest side counted all below its middle): one that would (the way of
+/// drawing peeking out below the middle) is raised to it, clear of the controller.
+const CAROUSEL_CLEARANCE: f64 = 0.004;
+
+/// When the carousel turns from the drawing tools to the relations or back, the new list grows
+/// and comes to its colour over this long (seconds), from this share of its size.
+const CAROUSEL_SWITCH_SECONDS: f64 = 0.15;
+const CAROUSEL_SWITCH_FROM: f64 = 0.8;
+
+/// The mark that the right A applies the relation in the middle, while the relation list is
+/// awake: how tall its sign is (metres), and where it stands from the middle icon's middle (its
+/// right, its up and its out toward the eye, in sizes of the middle icon: low on its right side,
+/// before the next relation).
+const HINT_HEIGHT: f64 = 0.008;
+const HINT_AT: [f64; 3] = [0.62, -0.38, 0.25];
+
+/// Awake, the carousel is this much bigger, its icons at their full colour and its middle one
+/// outlined in the accent this strongly (0 to 1); asleep, its icons keep this share of their
+/// colour (greyed toward the card's).
+const CAROUSEL_AWAKE_GROW: f64 = 1.15;
+const CAROUSEL_GLOW: f32 = 0.6;
+const CAROUSEL_ASLEEP_FADE: f64 = 0.7;
+
+/// With no tool picked (put down by B), the tool in the carousel's middle keeps this share of its
+/// colour: shown as where the stick picks from, not as picked. A first guess.
+const CAROUSEL_NONE_FADE: f64 = 0.35;
+
+/// What a drawing tool draws, as far as its sizes go; `None` for a tool whose sizes the readout
+/// does not know (it says the tool's name alone, and its sizes do not snap).
+fn shape_of(cmd: &str) -> Option<Shape> {
+    Some(match cmd {
+        LINE => Shape::Line,
+        "sketch.rectangle.two_point" | "sketch.rectangle.rounded" => Shape::Corners,
+        "sketch.rectangle.center" => Shape::Centred,
+        "sketch.circle.center" => Shape::Circle,
+        "sketch.arc.three_point" => Shape::Arc,
+        "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" => Shape::Polygon,
+        "sketch.slot.center_to_center" => Shape::Slot,
+        _ => return None,
+    })
+}
+
+/// Where a press of the right trigger is.
+#[derive(Clone, Debug, PartialEq)]
+enum Stage {
+    /// Pressed on `on` (a flat face or a plane, at `at` in the design) with nothing open: it
+    /// selected as ever; a drag opens a sketch there.
+    Watching { on: Sel, at: [f64; 3] },
+    /// The sketch on it was asked for: drawing starts once it is open in the view.
+    Opening,
+    /// Drawing in the open sketch: `first`, the press put the shape's first point down (else it
+    /// is a further point of a shape under way, put down where the trigger is let go).
+    Drawing { first: bool },
+    /// Pressed with nothing open on `under`, a closed shape of a shown sketch: it selected as
+    /// ever; the hand moved across the sketch's plane pulls it out into an Extrude.
+    Profile { under: Sel },
+    /// Pressed in the open sketch with no tool picked: it selected as ever; in a closed region the
+    /// hand moved across the sketch's plane pulls it out into an Extrude.
+    Region,
+}
+
+impl Stage {
+    fn name(&self) -> &'static str {
+        match self {
+            Stage::Watching { .. } => "watching",
+            Stage::Opening => "opening",
+            Stage::Drawing { first: true } => "first",
+            Stage::Drawing { first: false } => "next",
+            Stage::Profile { .. } => "profile",
+            Stage::Region => "region",
+        }
+    }
+}
+
+/// The right trigger held for a drawing.
+#[derive(Clone, Debug)]
+struct Gesture {
+    stage: Stage,
+    /// Just pressed: the frame's step has not started it yet.
+    new: bool,
+    /// Let go this frame.
+    released: bool,
+    /// The press, watched for a drag (in the design).
+    drag: Option<Drag>,
+    /// The ray as the trigger went down (the design's units): where the first point goes.
+    from: Option<([f64; 3], [f64; 3])>,
+    /// Pressed in a closed region of the sketch: watched for the hand going along its aim, a
+    /// pull that starts Extrude ([`PULL_METRES`]), until the ray sweeps into a drawing first.
+    pull: Option<PullWatch>,
+}
+
+/// A press in closed regions of the sketch, watched for a pull.
+#[derive(Clone, Debug)]
+struct PullWatch {
+    /// What Extrude takes (`vr_sketch_draw::profiles_at`).
+    profiles: Vec<Sel>,
+    /// With nothing open, the closed shape pressed on: what Extrude takes is asked when the pull
+    /// begins (`vr_sketch_draw::with_selected`), the press having selected it meanwhile.
+    under: Option<Sel>,
+    /// Where the ray met the sketch's plane at the press (the design's units): Extrude's arrow
+    /// stands there.
+    at: [f64; 3],
+    /// Where the hand's aim started at the press, and the sketch's plane's normal (the room, of
+    /// length 1): the hand's way along it is what makes a pull.
+    from: [f64; 3],
+    normal: [f64; 3],
+    /// Where the hand's grab ball was at the press (the room): the extrusion's distance counts
+    /// from there.
+    ball: [f64; 3],
+}
+
+impl Gesture {
+    fn new(stage: Stage) -> Gesture {
+        Gesture { stage, new: true, released: false, drag: None, from: None, pull: None }
+    }
+
+    /// Whether the trigger is this gesture's: nothing else reads it (not while it only watches a
+    /// press that selected).
+    fn owns(&self) -> bool {
+        !matches!(self.stage, Stage::Watching { .. } | Stage::Profile { .. } | Stage::Region)
+    }
+}
+
+/// What a frame tells the drawing as its buttons are read ([`SketchDraw::take`]).
+pub(crate) struct Take<'a> {
+    pub app: &'a SolveApp,
+    /// The hand's ray may start a drawing: it is on no belt, window or handle, and the hand holds
+    /// nothing (the tool arc, the section), as the last frame found it.
+    pub free: bool,
+    /// The hand holds the tool arc open: its buttons are the arc's (B takes a tool out of it).
+    pub on_arc: bool,
+    /// Which of the hand's actions read its X or Y (its lower and upper face buttons).
+    pub xy: [bool; ACTIONS],
+    /// The hand whose ray is the design's pointer.
+    pub design_hand: usize,
+    /// How far the hand presses its Select and its Back (0 to 1), as their bindings read it: the
+    /// drawing keeps its own reading of them, which taking them from the others does not reset.
+    pub select: f32,
+    pub back: f32,
+}
+
+/// What the frame gives the drawing ([`SketchDraw::step`]).
+pub(crate) struct Step<'a> {
+    pub transform: Option<&'a Transform>,
+    pub hands: &'a [HandInput; 2],
+    /// The right ray points into the design this frame, as the design's pointer.
+    pub pointing: bool,
+    /// Where the head is (the room), for the snap mark to face.
+    pub head: Option<[f64; 3]>,
+    /// Where the right hand's grab ball is (the room): a pull into Extrude counts from it.
+    pub ball: Option<[f64; 3]>,
+    /// The frame's time (seconds).
+    pub now: f64,
+    /// The snapping's centre, in powers of ten from the normal step (`scrub::Quantity::grid`).
+    pub centre: i32,
+}
+
+/// What a frame of the drawing did: what each hand feels, and what to say at its controller.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Stepped {
+    pub pulses: [Option<Pulse>; 2],
+    pub said: [Option<String>; 2],
+}
+
+/// Drawing a sketch with the right hand, between frames.
+pub(crate) struct SketchDraw {
+    /// The drawing tool the trigger draws with (its command): the last one chosen (the tool arc,
+    /// the window, X and Y), the Line to begin with.
+    current: &'static str,
+    gesture: Option<Gesture>,
+    /// The tool this started (its command), while it runs: stopped once its shape is made.
+    ours: Option<&'static str>,
+    /// A shape the right trigger began is under way (its tool has points).
+    shape: bool,
+    /// Where the polyline the Line tool's presses draw began (the sketch's plane).
+    polyline: Option<[f64; 2]>,
+    /// The way of drawing last chosen for each kind of shape (its place in its family,
+    /// `vr_sketch_draw::FAMILIES`): going left or right comes back to it.
+    variants: [usize; bridge::FAMILIES.len()],
+    /// When the right stick last picked a tool (the frame's time): for
+    /// [`CAROUSEL_AWAKE_SECONDS`] after, its up and down pick the way of drawing.
+    picked_at: f64,
+    /// That pick was a relation's (the relation list), not a drawing tool's: the carousel is awake
+    /// for the list it was made in only.
+    picked_relation: bool,
+    /// Which way the carousel last moved, and when: it slides into place.
+    slid: Option<(Direction, f64)>,
+    /// The sketch this drawing turned the construction mode on in (the construction line picked):
+    /// it goes off with that sketch, or with another tool picked or started.
+    construction_in: Option<u64>,
+    /// No drawing tool is picked (B put it down): the trigger draws nothing (it selects as ever,
+    /// and pulls a closed region out into an Extrude) until the stick picks one again.
+    none: bool,
+    /// The open sketch, and the selection it opened with: left over from before, it is offered
+    /// no relations (emptied once the selection changes).
+    left_over: Option<(u64, Vec<Sel>)>,
+    /// The relation the right A asked for while the right grip dragged: applied once the drag
+    /// ends (a drag folds its frames into one undo step, which would take the relation in).
+    queued: Option<&'static str>,
+    /// The relation in the middle of the relation list (the last picked; the first of the list
+    /// when that one is not in it).
+    relation: Option<&'static str>,
+    /// The relations applied on the selection as it is: they leave the list while it stays.
+    applied: Vec<&'static str>,
+    applied_on: Vec<Sel>,
+    /// The relations the selection fits, and the design (its id and revision) and selection they
+    /// were found for.
+    relations: Vec<&'static str>,
+    relations_for: Option<(u64, u64, Vec<Sel>)>,
+    /// Whether the carousel showed the relations when last stepped, and since when (the frame's
+    /// time): the new list grows in ([`CAROUSEL_SWITCH_SECONDS`]).
+    relating: bool,
+    relating_since: f64,
+    level: Level,
+    /// The snapping's centre this frame (powers of ten from the normal step).
+    centre: i32,
+    /// The left trigger, as a button: held, the shape's sizes snap.
+    snap_button: Button,
+    snap: bool,
+    fine: Option<Fine>,
+    /// The left X and Y as last read.
+    xy: [bool; 2],
+    /// The right Select and B and the left Select as the drawing reads them (its own state, which
+    /// a button taken from the others, reset for them, does not reset).
+    right_select: Button,
+    right_back: Button,
+    left_select: Button,
+    /// The right Select read let go by everything else: while the trigger holds a drawing, and
+    /// until it is let go after (a shape ended by B with the trigger held starts nothing).
+    own_right: bool,
+    /// The left Select read let go by everything else (while a shape is under way, and until let
+    /// go after).
+    own_left: bool,
+    /// The right B read let go by everything else, from the press that ended a shape until it is
+    /// let go: that press is never Back's, on this frame or a later one.
+    own_back: bool,
+    /// The left hand's actions on its X or Y read let go, while the trigger holds a drawing and
+    /// until each is let go after.
+    own_xy: [bool; ACTIONS],
+    /// The right B taken this frame: it ends the shape under way.
+    back: bool,
+    /// The model's points and edges the drawn point snaps to in the open sketch.
+    model_snaps: bridge::ModelSnaps,
+    /// What the drawn point is snapped onto this frame (shown by the mark and the readout).
+    snapped: Option<bridge::Snap>,
+    /// The point last put where the snap had it (for the tick at each step).
+    snapped_at: Option<[f64; 2]>,
+    readout: Option<String>,
+    readout_at: f64,
+    /// What the last gesture did, for `vr.state`.
+    last: Option<&'static str>,
+}
+
+impl Default for SketchDraw {
+    fn default() -> Self {
+        SketchDraw {
+            current: LINE,
+            gesture: None,
+            ours: None,
+            shape: false,
+            polyline: None,
+            variants: [0; bridge::FAMILIES.len()],
+            picked_at: f64::NEG_INFINITY,
+            picked_relation: false,
+            slid: None,
+            construction_in: None,
+            none: false,
+            left_over: None,
+            queued: None,
+            relation: None,
+            applied: Vec::new(),
+            applied_on: Vec::new(),
+            relations: Vec::new(),
+            relations_for: None,
+            relating: false,
+            relating_since: f64::NEG_INFINITY,
+            level: Level::Normal,
+            centre: 0,
+            snap_button: Button::default(),
+            snap: false,
+            fine: None,
+            xy: [false; 2],
+            right_select: Button::default(),
+            right_back: Button::default(),
+            left_select: Button::default(),
+            own_right: false,
+            own_left: false,
+            own_back: false,
+            own_xy: [false; ACTIONS],
+            back: false,
+            model_snaps: bridge::ModelSnaps::default(),
+            snapped: None,
+            snapped_at: None,
+            readout: None,
+            readout_at: f64::NEG_INFINITY,
+            last: None,
+        }
+    }
+}
+
+impl SketchDraw {
+    /// Whether the right trigger holds a drawing (not one only watching a press on a face): the
+    /// left X and Y are then the drawing's (the next tool, the one before), not the Browser
+    /// menu's button.
+    pub(crate) fn holding(&self) -> bool {
+        self.gesture.as_ref().is_some_and(Gesture::owns)
+    }
+
+    /// Whether the left hand is the drawing's: the right trigger holds a drawing, or a shape it
+    /// began is under way.
+    fn active(&self) -> bool {
+        self.holding() || self.shape
+    }
+
+    /// The hand whose stick picks the level now (the left, while the drawing has it): it moves,
+    /// turns, scrolls, undoes and redoes nothing meanwhile.
+    pub(crate) fn modifier(&self) -> Option<usize> {
+        self.active().then_some(LEFT)
+    }
+
+    /// Whether the right stick picks the drawing tool now: a sketch is open that the trigger draws
+    /// in (`vr_sketch_draw::can_draw`). Its left and right then go through the kinds of shape.
+    pub(crate) fn picks_tools(&self, app: &SolveApp) -> bool {
+        bridge::can_draw(app)
+    }
+
+    /// Whether the right stick's up and down go through the ways of drawing the current kind of
+    /// shape at the frame's time `now`: while the trigger holds a drawing or a shape is under way,
+    /// and for [`CAROUSEL_AWAKE_SECONDS`] after the stick last picked a tool (the carousel is
+    /// awake); otherwise, and while the carousel lists the relations, they size the grab sphere.
+    pub(crate) fn picks_variants(&self, app: &SolveApp, now: f64) -> bool {
+        self.picks_tools(app) && !self.relating(app) && (self.active() || self.awake(false, now))
+    }
+
+    /// Whether the stick's last pick, in the relation list (`relation`) or the drawing tools', was
+    /// less than [`CAROUSEL_AWAKE_SECONDS`] before `now`.
+    fn awake(&self, relation: bool, now: f64) -> bool {
+        self.picked_relation == relation && now - self.picked_at < solidcraft_vr::tune!(CAROUSEL_AWAKE_SECONDS)
+    }
+
+    /// The relations the selection fits now (`vr_sketch_draw::relations`, as last found for this
+    /// design and selection), less those applied on it as it is; none while a shape is held or
+    /// under way (the carousel lists the drawing tools then).
+    fn fitting(&self, app: &SolveApp) -> Vec<&'static str> {
+        // A selection left over from before the sketch opened is offered nothing.
+        let left_over = self.left_over.as_ref().is_some_and(|(_, sel)| !sel.is_empty() && *sel == app.session.selection);
+        if self.active() || left_over {
+            return Vec::new();
+        }
+        let mut found = if self.relations_current(app) { self.relations.clone() } else { bridge::relations(app) };
+        if self.applied_on == app.session.selection {
+            found.retain(|r| !self.applied.contains(r));
+        }
+        found
+    }
+
+    /// Whether the relations last found were found for this design as it is and this selection.
+    fn relations_current(&self, app: &SolveApp) -> bool {
+        let s = &app.session;
+        self.relations_for.as_ref().is_some_and(|(uid, revision, selection)| (*uid, *revision) == (s.uid, s.revision) && *selection == s.selection)
+    }
+
+    /// The relations the selection fits found again where the design or the selection changed.
+    fn refresh_relations(&mut self, app: &SolveApp) {
+        if !self.relations_current(app) {
+            self.relations = bridge::relations(app);
+            self.relations_for = Some((app.session.uid, app.session.revision, app.session.selection.clone()));
+        }
+    }
+
+    /// Whether the carousel lists the relations: a sketch is open that the trigger draws in, no
+    /// shape is held or under way, and the selection fits a relation ([`SketchDraw::fitting`]).
+    pub(crate) fn relating(&self, app: &SolveApp) -> bool {
+        self.picks_tools(app) && !self.fitting(app).is_empty()
+    }
+
+    /// The relation in the middle of `list`: the last picked, else the first.
+    fn shown_relation(&self, list: &[&'static str]) -> Option<&'static str> {
+        self.relation.filter(|r| list.contains(r)).or_else(|| list.first().copied())
+    }
+
+    /// How far the carousel still has to slide at `now` (places right, places down).
+    fn slide(&self, now: f64) -> (f64, f64) {
+        let Some((direction, at)) = self.slid else { return (0.0, 0.0) };
+        let left = maths::slide_left(now - at);
+        match direction {
+            Direction::Right => (left, 0.0),
+            Direction::Left => (-left, 0.0),
+            Direction::Down => (0.0, left),
+            Direction::Up => (0.0, -left),
+        }
+    }
+
+    /// The relation list as the carousel shows it at `now`: the relation in the middle, the ones a
+    /// flick left or right goes to either side, two each way where there are that many (round past
+    /// the ends, each shown once), sliding into place after a pick; nothing above or below.
+    fn relation_carousel(&self, list: &[&'static str], now: f64, appear: f64) -> Carousel {
+        let n = list.len();
+        let at = self.shown_relation(list).and_then(|s| list.iter().position(|r| *r == s)).unwrap_or(0);
+        let (dx, _) = self.slide(now);
+        let others = n.saturating_sub(1) as i32;
+        let (lo, hi) = if n >= 6 { (-3, 3) } else { (-(others / 2), others - others / 2) };
+        let mut items = Vec::new();
+        for k in lo..=hi {
+            let across = f64::from(k) + dx;
+            if across.abs() > maths::CAROUSEL_REACH {
+                continue;
+            }
+            let i = (at as i64 + i64::from(k)).rem_euclid(n.max(1) as i64) as usize;
+            if let Some(&cmd) = list.get(i) {
+                items.push(CarouselItem { cmd, across, down: 0.0, middle: k == 0 });
+            }
+        }
+        Carousel { items, awake: self.awake(true, now), relating: true, appear, picked: true }
+    }
+
+    /// The right A (Confirm) pressed at the frame's time `now`: while the carousel lists the
+    /// relations and is awake (the stick picked one less than [`CAROUSEL_AWAKE_SECONDS`] ago), the
+    /// one in its middle is applied to the selection (`vr_sketch_draw::relate`: one undo step, the
+    /// selection kept), leaves the list while the selection stays (the next one in the middle), and
+    /// the list stays awake for another. What to say at the hand and whether it was applied (a
+    /// refusal changes nothing); `None` where the press is not the list's (asleep, or no
+    /// relations), so it does what it does otherwise (the A-menu). While the right grip drags
+    /// (`dragging`) it is applied once the drag ends ([`SketchDraw::apply_queued`]): the drag folds
+    /// its frames into one undo step, which would take it in.
+    pub(crate) fn apply_relation(&mut self, app: &mut SolveApp, now: f64, dragging: bool) -> Option<(String, bool)> {
+        if !self.picks_tools(app) || !self.awake(true, now) {
+            return None;
+        }
+        self.refresh_relations(app);
+        let list = self.fitting(app);
+        let id = self.shown_relation(&list)?;
+        self.picked_at = now;
+        if dragging {
+            self.queued = Some(id);
+            return Some((bridge::name(app, id), false));
+        }
+        Some(self.apply(app, id, &list))
+    }
+
+    /// The relation the right A asked for during a drag, applied now that the drag has ended (as
+    /// [`SketchDraw::apply_relation`] applies one), on the selection as the drag left it; dropped
+    /// where it no longer fits it.
+    pub(crate) fn apply_queued(&mut self, app: &mut SolveApp) -> Option<(String, bool)> {
+        let id = self.queued.take()?;
+        self.refresh_relations(app);
+        let list = self.fitting(app);
+        list.contains(&id).then(|| self.apply(app, id, &list))
+    }
+
+    /// The relation `id` of `list` (the relations the selection fits) applied to the selection:
+    /// what to say and whether it was applied.
+    fn apply(&mut self, app: &mut SolveApp, id: &'static str, list: &[&'static str]) -> (String, bool) {
+        let name = bridge::name(app, id);
+        match bridge::relate(app, id) {
+            Ok(()) => {
+                if app.session.selection != self.applied_on {
+                    self.applied_on = app.session.selection.clone();
+                    self.applied.clear();
+                }
+                self.applied.push(id);
+                let at = list.iter().position(|r| *r == id).unwrap_or(0);
+                self.relation = (1..list.len()).filter_map(|k| list.get((at + k) % list.len()).copied()).find(|r| *r != id);
+                self.last = Some("related");
+                (solidcraft_ui_text::format("vr.relation_added", &[("relation", &name)]), true)
+            }
+            Err(why) => {
+                self.last = Some("refused");
+                (solidcraft_ui_text::format("vr.relation_refused", &[("relation", &name), ("why", &why)]), false)
+            }
+        }
+    }
+
+    /// Right B (Back), after a shape under way (which the drawing ends itself, [`SketchDraw::take`])
+    /// and what the right grip holds (`SketchEdit::back`), in a sketch the trigger draws in: the
+    /// selection cleared, if there is one (the carousel goes back to the tools); else the drawing
+    /// tool put down (a running one with no shape stopped, the construction mode off): the trigger
+    /// draws nothing until the stick picks a tool again. What to say (empty: a tick alone); `None`
+    /// where it is Back's (a dialog, another tool, nothing left to put down).
+    pub(crate) fn back(&mut self, app: &mut SolveApp) -> Option<String> {
+        if !self.picks_tools(app) || self.shape {
+            return None;
+        }
+        if !app.session.selection.is_empty() {
+            bridge::clear_selection(app);
+            self.last = Some("unselected");
+            return Some(String::new());
+        }
+        if self.none {
+            return None;
+        }
+        if bridge::running(app).is_some() {
+            bridge::stop(app);
+        }
+        self.ours = None;
+        self.none = true;
+        self.set_construction(app, false);
+        self.last = Some("put_down");
+        Some(solidcraft_ui_text::tr("vr.did_stop_tool").to_string())
+    }
+
+    /// The drawing tool whose icon stands over the right stick: the one running, else the one a
+    /// press would start (the construction line for the Line with the sketch's construction mode
+    /// on, from the stick or elsewhere); `None` while the stick picks no tool.
+    pub(crate) fn tool_shown(&self, app: &SolveApp) -> Option<&'static str> {
+        self.picks_tools(app).then(|| shown_as(app, bridge::running(app).unwrap_or(self.current)))
+    }
+
+    /// The sketch's construction mode on (the construction line picked) or off (another tool), as
+    /// this drawing turned it: it goes off again with the sketch (or another tool started) only
+    /// where this turned it on.
+    fn set_construction(&mut self, app: &mut SolveApp, on: bool) {
+        if on || bridge::construction(app) || self.construction_in.is_some() {
+            bridge::set_construction(app, on);
+        }
+        self.construction_in = if on { app.session.active_sketch } else { None };
+    }
+
+    /// The tool carousel over the right stick at the frame's time `now`, while the stick picks the
+    /// drawing tool ([`SketchDraw::picks_tools`]). While the selection fits a relation (and no
+    /// shape is held or under way) it lists the relations instead ([`SketchDraw::relating`]).
+    /// Otherwise: the current tool in the middle ([`SketchDraw::tool_shown`]); the kinds of shape a
+    /// flick left or right goes to either side of it, two each way (round past the ends, each at
+    /// the way last chosen for it); the current kind's ways of drawing a flick up or down goes to
+    /// above and below it (round past the ends, as the flick goes; with two, the other one on its
+    /// side only); all where they are as the carousel slides into place after a change
+    /// ([`maths::slide_left`]). Awake while up and down pick the way
+    /// ([`SketchDraw::picks_variants`]). Just turned from one list to the other, the new one grows
+    /// in ([`CAROUSEL_SWITCH_SECONDS`]).
+    pub(crate) fn carousel(&self, app: &SolveApp, now: f64) -> Option<Carousel> {
+        let cmd = self.tool_shown(app)?;
+        let list = self.fitting(app);
+        let relating = !list.is_empty();
+        let appear = if relating == self.relating {
+            ((now - self.relating_since) / solidcraft_vr::tune!(CAROUSEL_SWITCH_SECONDS)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let appear = if appear.is_finite() { appear } else { 1.0 };
+        if relating {
+            return Some(self.relation_carousel(&list, now, appear));
+        }
+        let awake = self.picks_variants(app, now);
+        let Some((f, v)) = bridge::family_of(cmd) else {
+            return Some(Carousel {
+                items: vec![CarouselItem { cmd, across: 0.0, down: 0.0, middle: true }],
+                awake,
+                relating,
+                appear,
+                picked: !self.none,
+            });
+        };
+        let families = &bridge::FAMILIES;
+        let n = families.len();
+        let (dx, dy) = self.slide(now);
+        let mut items = Vec::new();
+        for k in -3_i32..=3 {
+            let across = f64::from(k) + dx;
+            if across.abs() > maths::CAROUSEL_REACH {
+                continue;
+            }
+            let g = (f as i64 + i64::from(k)).rem_euclid(n as i64) as usize;
+            let shown = if k == 0 {
+                Some(cmd)
+            } else {
+                families.get(g).and_then(|ways| ways.get(self.variants.get(g).copied().unwrap_or(0).min(ways.len().saturating_sub(1))).copied())
+            };
+            if let Some(shown) = shown {
+                items.push(CarouselItem { cmd: shown, across, down: if k == 0 { dy } else { 0.0 }, middle: k == 0 });
+            }
+        }
+        let ways = families.get(f).copied().unwrap_or(&[]);
+        let m = ways.len();
+        let peeks: &[i32] = match (m, v) {
+            (0 | 1, _) => &[],
+            (2, 0) => &[1],
+            (2, _) => &[-1],
+            _ => &[-1, 1],
+        };
+        for &j in peeks {
+            let w = (v as i64 + i64::from(j)).rem_euclid(m as i64) as usize;
+            if let Some(&shown) = ways.get(w) {
+                items.push(CarouselItem { cmd: shown, across: dx, down: f64::from(j) + dy, middle: false });
+            }
+        }
+        Some(Carousel { items, awake, relating, appear, picked: !self.none })
+    }
+
+    /// The tool `cmd` (a carousel entry: the construction line too) is the current one: its kind of
+    /// shape comes back to it.
+    fn remember(&mut self, cmd: &str) {
+        if let Some((f, v)) = bridge::family_of(cmd)
+            && let Some(kept) = self.variants.get_mut(f)
+        {
+            *kept = v;
+        }
+    }
+
+    /// The right stick flicked `direction` at the frame's time `now` while it picks the drawing
+    /// tool ([`SketchDraw::picks_tools`]): right and left go to the next kind of shape and the one
+    /// before (round again past the ends), each at the way of drawing it last chosen for it; down
+    /// and up, while they pick ([`SketchDraw::picks_variants`]), to that kind's next way of
+    /// drawing it and the one before. A shape under way changes at once, keeping its first point
+    /// (`vr_sketch_draw::switch`); with no tool running the choice is the one the next press
+    /// starts. The carousel wakes ([`CAROUSEL_AWAKE_SECONDS`]) and slides. The tool chosen, when
+    /// it is another one.
+    ///
+    /// While the carousel lists the relations ([`SketchDraw::relating`]), right and left go to the
+    /// next relation and the one before instead (round past the ends): the one picked only comes
+    /// to the middle, the right A applies it ([`SketchDraw::apply_relation`]). The list wakes (a
+    /// flick on a list of one too, which says it again); up and down are not the list's (they size
+    /// the grab sphere). The relation in the middle then.
+    pub(crate) fn flick(&mut self, app: &mut SolveApp, direction: Direction, now: f64) -> Option<&'static str> {
+        if !self.picks_tools(app) {
+            return None;
+        }
+        self.refresh_relations(app);
+        let list = self.fitting(app);
+        if !list.is_empty() {
+            let step: i64 = match direction {
+                Direction::Right => 1,
+                Direction::Left => -1,
+                Direction::Down | Direction::Up => return None,
+            };
+            let was = self.shown_relation(&list);
+            let at = was.and_then(|s| list.iter().position(|r| *r == s)).unwrap_or(0);
+            let next = *list.get((at as i64 + step).rem_euclid(list.len() as i64) as usize)?;
+            if was != Some(next) {
+                self.slid = Some((direction, now));
+            }
+            self.relation = Some(next);
+            self.picked_at = now;
+            self.picked_relation = true;
+            return Some(next);
+        }
+        let families = &bridge::FAMILIES;
+        let n = families.len();
+        let cmd = self.tool_shown(app)?;
+        let at = bridge::family_of(cmd);
+        let (family, variant) = match (direction, at) {
+            (Direction::Right, Some((f, _))) => ((f + 1) % n, None),
+            (Direction::Left, Some((f, _))) => ((f + n - 1) % n, None),
+            (Direction::Right, None) => (0, None),
+            (Direction::Left, None) => (n - 1, None),
+            (Direction::Down | Direction::Up, Some((f, v))) if self.picks_variants(app, now) => {
+                let m = families.get(f)?.len();
+                (f, Some(if direction == Direction::Down { (v + 1) % m } else { (v + m - 1) % m }))
+            }
+            _ => return None,
+        };
+        let variants = families.get(family)?;
+        let variant = variant.unwrap_or_else(|| self.variants.get(family).copied().unwrap_or(0)).min(variants.len().saturating_sub(1));
+        let next = *variants.get(variant)?;
+        if next == cmd {
+            return None;
+        }
+        // The construction line draws with the Line (a line under way stays and becomes
+        // construction), the sketch's construction mode on; any other tool turns it off.
+        let tool = bridge::tool_of(next);
+        if !(app.tool.is_none() || bridge::running(app) == Some(tool) || bridge::switch(app, tool)) {
+            return None;
+        }
+        self.set_construction(app, next == bridge::CONSTRUCTION_LINE);
+        self.none = false;
+        if let Some(kept) = self.variants.get_mut(family) {
+            *kept = variant;
+        }
+        self.current = tool;
+        if self.ours.is_some() {
+            self.ours = Some(tool);
+        }
+        self.fine = None;
+        self.snapped_at = None;
+        self.picked_at = now;
+        self.picked_relation = false;
+        self.slid = Some((direction, now));
+        Some(next)
+    }
+
+    /// Hand `i`'s buttons this frame, as read: the right Select pressed in an open sketch (with no
+    /// tool or a drawing tool open; `vr_sketch_draw::can_draw`) is the drawing's until let go, and
+    /// pressed with nothing open on a flat face or a plane is watched for a drag (it selects as
+    /// ever); the right B while a shape is under way ends it. While a shape is under way the left
+    /// Select reads let go to everything else (until let go), and while the right trigger holds a
+    /// drawing so do the left hand's actions on its X and Y.
+    ///
+    /// A button taken is read let go by the others until it is let go: taking it resets the
+    /// state the frame reads it from, so held on it would read as a fresh press next frame.
+    pub(crate) fn take(&mut self, i: usize, buttons: &mut [Button; ACTIONS], hand: &HandInput, t: Take<'_>) {
+        match i {
+            RIGHT => self.take_right(buttons, &t),
+            LEFT => {
+                self.snap_button = self.snap_button.next(hand.trigger);
+                self.left_select = self.left_select.next(t.select);
+                self.own_left = self.active() || (self.own_left && self.left_select.down);
+                if self.own_left {
+                    buttons[SELECT] = Button::default();
+                }
+                let holding = self.holding();
+                for (k, button) in buttons.iter_mut().enumerate() {
+                    let xy = k != GRAB && t.xy.get(k).copied().unwrap_or(false);
+                    let Some(own) = self.own_xy.get_mut(k) else { continue };
+                    *own = xy && (holding || (*own && button.down));
+                    if *own {
+                        *button = Button::default();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn take_right(&mut self, buttons: &mut [Button; ACTIONS], t: &Take<'_>) {
+        self.right_select = self.right_select.next(t.select);
+        self.right_back = self.right_back.next(t.back);
+        let select = self.right_select;
+        if let Some(gesture) = self.gesture.as_mut() {
+            gesture.released |= !select.down;
+        } else if select.pressed && t.free && !buttons[GRAB].down && !self.own_right {
+            if bridge::can_draw(t.app) {
+                // With no tool picked the press draws nothing: it selects as ever, watched for a
+                // pull out of a closed region.
+                self.gesture = Some(Gesture::new(if self.none { Stage::Region } else { Stage::Drawing { first: false } }));
+            } else if t.design_hand == RIGHT && vr_point::touched(t.app).is_none() {
+                if let Some((on, at)) = bridge::face_at(t.app) {
+                    self.gesture = Some(Gesture::new(Stage::Watching { on, at }));
+                } else if let Some(under) = bridge::profile_over(t.app) {
+                    self.gesture = Some(Gesture::new(Stage::Profile { under }));
+                }
+            }
+        }
+        self.own_right = self.holding() || (self.own_right && select.down);
+        if self.own_right {
+            buttons[SELECT] = Button::default();
+        }
+        if self.right_back.pressed && self.shape && !t.on_arc {
+            self.back = true;
+            self.own_back = true;
+        }
+        self.own_back &= self.right_back.down;
+        if self.own_back {
+            buttons[BACK] = Button::default();
+        }
+    }
+
+    /// One frame, after the design's pointer pointed (the running tool's next point follows the
+    /// right ray, `vr_point::hover`): the press started, the press on a face opening a sketch once
+    /// dragged, the tool cycled, the next point moved by the left hand's fine control and snap,
+    /// the point put down where the trigger is let go, a shape ended by B; the preview in the
+    /// room (`design`) as the point now is, and the readout.
+    pub(crate) fn step(&mut self, app: &mut SolveApp, design: &mut DesignPointer, handles: &mut crate::handles::Handles, s: Step<'_>) -> Stepped {
+        let mut out = Stepped::default();
+        self.centre = s.centre;
+        // Another sketch open (or none): the selection it opened with is left over (offered no
+        // relations), and a tool B put down is picked again; the left-over selection changed, it
+        // no longer counts.
+        let sketch = app.session.active_sketch;
+        if self.left_over.as_ref().map(|(s, _)| *s) != sketch {
+            self.left_over = sketch.map(|s| (s, app.session.selection.clone()));
+            self.none = false;
+        } else if let Some((_, selection)) = self.left_over.as_mut()
+            && *selection != app.session.selection
+        {
+            selection.clear();
+        }
+        // The carousel's list (the relations the selection fits, or the drawing tools), and when
+        // it last turned from one to the other.
+        if self.picks_tools(app) {
+            self.refresh_relations(app);
+        }
+        let relating = self.relating(app);
+        if relating != self.relating {
+            self.relating = relating;
+            self.relating_since = s.now;
+        }
+        let ray = s.transform.zip(s.hands[RIGHT].aim.as_ref()).and_then(|(t, aim)| crate::model_ray(t, aim));
+        let left = &s.hands[LEFT];
+        let (x, y) = (left.primary && !self.xy[0], left.secondary && !self.xy[1]);
+        self.xy = [left.primary, left.secondary];
+        // The tool running is the current one (as the tool arc or the window chose it); one this
+        // did not start, or no longer running, is not this one's to stop.
+        let running = bridge::running(app);
+        if self.ours.is_some() && running != self.ours {
+            self.ours = None;
+        }
+        // The construction mode this turned on goes off with its sketch, and with another tool
+        // started (the tool arc, the window): nothing else is drawn as construction by it.
+        if let Some(sketch) = self.construction_in
+            && (app.session.active_sketch != Some(sketch) || running.is_some_and(|cmd| cmd != LINE))
+        {
+            self.set_construction(app, false);
+        }
+        if let Some(cmd) = running {
+            self.current = cmd;
+            self.none = false;
+            self.remember(shown_as(app, cmd));
+        }
+        // A shape made, or ended elsewhere (the window's Esc, a tool started over it).
+        if self.shape && bridge::points(app).is_empty() && !self.holding() {
+            self.shape_done(app);
+        }
+        if let Some(mut gesture) = self.gesture.take()
+            && self.started(app, design, &mut gesture, ray, &s, &mut out)
+        {
+            self.gesture = Some(gesture);
+        }
+        // A press in a closed region: the hand gone along its aim before the ray swept into a
+        // drawing is a pull into Extrude; swept first, it is a drawing and no pull.
+        let pull = self.gesture.as_mut().and_then(|g| {
+            if g.released || g.drag.is_some_and(|d| d.dragged()) {
+                g.pull = None;
+            }
+            let watch = g.pull.as_ref()?;
+            let aim = s.hands[RIGHT].aim?;
+            let travel: f64 = (0..3).map(|k| (aim.position[k] - watch.from[k]) * watch.normal[k]).sum();
+            (travel.is_finite() && travel.abs() > solidcraft_vr::tune!(PULL_METRES)).then(|| watch.clone())
+        });
+        if let Some(watch) = pull {
+            self.pull_out(app, handles, watch, &mut out);
+        }
+        // X and Y while the trigger holds a drawing: the next tool, or the one before (with no
+        // tool yet, a sketch still opening on a face, the one it starts with).
+        if (x || y)
+            && self.holding()
+            && let Some(next) = maths::next_tool(&CYCLE, self.current, x)
+            && (app.tool.is_none() || bridge::switch(app, next))
+        {
+            // Off the construction line too: the cycle's tools draw normal geometry.
+            self.set_construction(app, false);
+            self.current = next;
+            self.remember(next);
+            if self.ours.is_some() {
+                self.ours = Some(next);
+            }
+            self.fine = None;
+            out.pulses[LEFT] = Some(Pulse::TICK);
+        }
+        if self.active() {
+            self.follow(app, ray, left, s.pointing, &mut out);
+        } else {
+            self.fine = None;
+            self.snapped_at = None;
+            // Where a press would put the first point: shown before the press (none with no tool
+            // picked: a press draws nothing).
+            self.snapped = if self.none { None } else { self.geometry_snap(app, ray, s.pointing) };
+            if let Some(snap) = self.snapped.as_ref().filter(|_| bridge::running(app).is_some()) {
+                bridge::set_snap(app, snap);
+            }
+        }
+        if let Some(gesture) = self.gesture.take() {
+            if gesture.released {
+                self.let_go(app, &gesture, s.pointing, &mut out);
+            } else {
+                self.gesture = Some(gesture);
+            }
+        }
+        if std::mem::take(&mut self.back) && self.shape {
+            bridge::end(app, self.ours.is_some());
+            self.gesture = None;
+            self.shape_done(app);
+            self.last = Some("ended");
+            out.pulses[RIGHT] = Some(Pulse::TICK);
+            out.said[RIGHT] = Some(solidcraft_ui_text::tr("vr.draw_ended").to_string());
+        }
+        if !self.active() && !bridge::can_draw(app) {
+            self.snapped = None;
+        }
+        // The preview as the point is now, the snap's mark first in it (the preview's budget never
+        // drops it), and the readout.
+        if let Some(t) = s.transform.filter(|_| self.active()) {
+            design.preview = room_preview(app, design, t);
+        }
+        if let (Some(snap), Some(t), Some(head)) = (self.snapped.as_ref(), s.transform, s.head) {
+            let mark = maths::snap_mark(t.apply(snap.world), head, snap.kind.is_point(), MARK_PER_METRE, MARK_HALF);
+            design.preview.splice(0..0, mark);
+        }
+        let shown = self.active() || self.snapped.is_some();
+        if !shown {
+            self.readout = None;
+        } else if s.now - self.readout_at >= READOUT_EVERY || self.readout.is_none() {
+            self.readout = readout(app, self.current, (self.level, self.centre), self.snap, self.snapped.as_ref().map(|s| s.kind));
+            self.readout_at = s.now;
+        }
+        out
+    }
+
+    /// What the drawn point snaps onto with the right ray this frame (`vr_sketch_draw::snap`):
+    /// while it points into an open sketch the trigger draws in, not while the left stick sets the
+    /// point finely. What it was snapped onto holds it a little longer.
+    fn geometry_snap(&mut self, app: &SolveApp, ray: Option<([f64; 3], [f64; 3])>, pointing: bool) -> Option<bridge::Snap> {
+        let (origin, direction) = ray.filter(|_| pointing && self.fine.is_none() && bridge::can_draw(app))?;
+        self.model_snaps.refresh(app);
+        // Switched off for measuring (`sketch_edit::SNAP_MODEL_EDGES`): no edges measured onto.
+        self.model_snaps.measure_edges(crate::sketch_edit::snap_model_edges());
+        let reach =
+            bridge::Reach { points: solidcraft_vr::tune!(SNAP_POINT_DEGREES), curves: solidcraft_vr::tune!(SNAP_CURVE_DEGREES), hold: SNAP_HOLD };
+        bridge::snap(app, &self.model_snaps, origin, direction, reach, self.snapped.as_ref())
+    }
+
+    /// The gesture's start and its stage before the point follows: a press on a face opening a
+    /// sketch once dragged, the sketch opened starting the drawing, the press in a sketch putting
+    /// the first point down (the tool started first when none runs). Whether it goes on.
+    fn started(
+        &mut self,
+        app: &mut SolveApp,
+        design: &mut DesignPointer,
+        g: &mut Gesture,
+        ray: Option<([f64; 3], [f64; 3])>,
+        s: &Step<'_>,
+        out: &mut Stepped,
+    ) -> bool {
+        if g.new {
+            g.from = ray;
+        }
+        // On a shown sketch's closed shape, nothing open: only watched for a pull across its plane
+        // while the trigger is held (the press selected it as ever).
+        if let Stage::Profile { under } = &g.stage {
+            if std::mem::take(&mut g.new) {
+                let Sel::Profile { sketch, .. } = under else { return false };
+                g.pull = ray.zip(s.transform).zip(s.hands[RIGHT].aim).zip(s.ball).and_then(|((((origin, direction), t), aim), ball)| {
+                    let (at, normal) = bridge::on_sketch_plane(app, *sketch, origin, direction)?;
+                    Some(PullWatch {
+                        profiles: Vec::new(),
+                        under: Some(under.clone()),
+                        at,
+                        from: aim.position,
+                        normal: room_way(t, at, normal)?,
+                        ball,
+                    })
+                });
+            }
+            return !g.released && g.pull.is_some();
+        }
+        // In the open sketch with no tool picked: only watched for a pull out of a closed region
+        // while the trigger is held (the press selected as ever).
+        if g.stage == Stage::Region {
+            if std::mem::take(&mut g.new) {
+                g.pull = ray.zip(s.hands[RIGHT].aim).zip(s.ball).and_then(|(((origin, direction), aim), ball)| {
+                    let (profiles, at) = bridge::profiles_at(app, origin, direction)?;
+                    let normal = room_way(s.transform?, at, bridge::normal(app)?)?;
+                    Some(PullWatch { profiles, under: None, at, from: aim.position, normal, ball })
+                });
+            }
+            return !g.released && g.pull.is_some();
+        }
+        if let Stage::Watching { on, at } = &g.stage {
+            g.new = false;
+            if g.released {
+                return false;
+            }
+            if g.drag.is_none() {
+                g.drag = Drag::new(*at);
+            }
+            let Some(drag) = g.drag.as_mut() else { return false };
+            let Some((origin, direction)) = ray else { return true };
+            if !drag.update(origin, direction) {
+                return true;
+            }
+            let on = on.clone();
+            if let Err(why) = bridge::sketch_on(app, &on) {
+                out.said[RIGHT] = Some(why);
+                self.last = Some("refused");
+                return false;
+            }
+            out.pulses[RIGHT] = Some(STARTED);
+            g.stage = Stage::Opening;
+            // Under way from here: B ends it (the sketch stays, nothing is undone).
+            self.shape = true;
+        }
+        if g.stage == Stage::Opening {
+            g.new = false;
+            if !bridge::can_draw(app) {
+                return !g.released;
+            }
+            let Some((origin, direction)) = g.from else { return false };
+            if !self.first_point(app, design, origin, direction, out) {
+                return false;
+            }
+            // The press was a while ago: the next point follows the ray as it is now.
+            if let Some((origin, direction)) = ray {
+                vr_point::hover(app, &mut design.picks, origin, direction);
+            }
+            g.stage = Stage::Drawing { first: true };
+            g.drag = bridge::on_plane(app, origin, direction).and_then(Drag::dragging);
+            return true;
+        }
+        if g.new {
+            g.new = false;
+            if !bridge::can_draw(app) {
+                return false;
+            }
+            let Some((origin, direction)) = ray else { return false };
+            design.hand = RIGHT;
+            // In a closed region (before a tool starting clears what is selected): watched for a
+            // pull into Extrude.
+            g.pull = bridge::profiles_at(app, origin, direction).zip(s.hands[RIGHT].aim).zip(s.ball).and_then(|(((profiles, at), aim), ball)| {
+                let normal = room_way(s.transform?, at, bridge::normal(app)?)?;
+                Some(PullWatch { profiles, under: None, at, from: aim.position, normal, ball })
+            });
+            let first = bridge::points(app).is_empty();
+            if first && !self.first_point(app, design, origin, direction, out) {
+                return false;
+            }
+            g.stage = Stage::Drawing { first };
+            g.drag = bridge::on_plane(app, origin, direction).and_then(Drag::new);
+            self.shape = true;
+            return true;
+        }
+        if !bridge::can_draw(app) {
+            // The sketch closed, or a dialog opened, under the drawing.
+            self.shape = false;
+            return false;
+        }
+        if let (Some(drag), Some((origin, direction))) = (g.drag.as_mut(), ray)
+            && drag.update(origin, direction)
+        {
+            out.pulses[RIGHT] = Some(STARTED);
+        }
+        true
+    }
+
+    /// The current tool's first point where the ray from `origin` along `direction` is, the tool
+    /// started first when none runs: the tool's own point there (its inference, as a click of the
+    /// window's), snapped as every point drawn is ([`SketchDraw::geometry_snap`]), put down as a
+    /// click puts it. Whether it is down.
+    fn first_point(&mut self, app: &mut SolveApp, design: &mut DesignPointer, origin: [f64; 3], direction: [f64; 3], out: &mut Stepped) -> bool {
+        design.hand = RIGHT;
+        if app.tool.is_none() {
+            if !bridge::begin(app, self.current) {
+                return false;
+            }
+            self.ours = Some(self.current);
+        }
+        vr_point::hover(app, &mut design.picks, origin, direction);
+        self.fine = None;
+        self.snapped = self.geometry_snap(app, Some((origin, direction)), true);
+        if let Some(snap) = &self.snapped {
+            bridge::set_snap(app, snap);
+        }
+        if bridge::place(app).is_none() || bridge::points(app).is_empty() {
+            // Nothing there to put it on (the ray misses the plane): a tool this started stops.
+            if self.ours.take().is_some() {
+                bridge::stop(app);
+            }
+            return false;
+        }
+        self.shape = true;
+        self.polyline = None;
+        self.fine = None;
+        out.pulses[RIGHT] = Some(Pulse::TICK);
+        true
+    }
+
+    /// The trigger let go: a drag puts the shape's next point where it is let go (a dragged line
+    /// is that one line), a press without one keeps the first point (a polyline begins with the
+    /// Line tool), a press on a shape under way puts its point down there (on a polyline's first
+    /// point, closing it). A tool this started stops once its shape is made. Let go with the ray
+    /// off the design (on the belt, a window), nothing more is put down.
+    fn let_go(&mut self, app: &mut SolveApp, g: &Gesture, pointing: bool, out: &mut Stepped) {
+        let Stage::Drawing { first } = g.stage else { return };
+        let cmd = bridge::running(app);
+        let dragged = g.drag.is_some_and(|d| d.dragged());
+        if (first && !dragged) || !pointing {
+            // A press: the first point stays.
+            if first && cmd == Some(LINE) {
+                self.polyline = bridge::points(app).first().copied();
+            }
+            self.last = Some("pressed");
+            return;
+        }
+        let Some(placed) = bridge::place(app) else {
+            self.last = Some("same_point");
+            return;
+        };
+        out.pulses[RIGHT] = Some(Pulse::TICK);
+        if first && cmd == Some(LINE) {
+            bridge::single(app);
+        }
+        let closed = !first
+            && cmd == Some(LINE)
+            && placed.snapped
+            && self.polyline.is_some_and(|start| (start[0] - placed.at[0]).hypot(start[1] - placed.at[1]) <= maths::SAME_POINT);
+        if closed {
+            bridge::end(app, self.ours.is_some());
+            self.shape_done(app);
+            self.last = Some("closed");
+            out.said[RIGHT] = Some(solidcraft_ui_text::tr("vr.draw_closed").to_string());
+        } else if bridge::points(app).is_empty() {
+            self.shape_done(app);
+            self.last = Some("made");
+        } else {
+            self.last = Some("placed");
+        }
+    }
+
+    /// The press is a pull: nothing of it stays a drawing (its point dropped as B drops it, the
+    /// undo history untouched, and the tool this started stopped), then Extrude starts on the
+    /// regions (`vr_sketch_draw::extrude`, which finishes the sketch as Extrude does), and the hand
+    /// goes on pulling its arrow, standing where the ray met the plane, with the trigger held
+    /// (`Handles::begin_held`): the distance is the hand's way along the arrow since the press.
+    fn pull_out(&mut self, app: &mut SolveApp, handles: &mut crate::handles::Handles, watch: PullWatch, out: &mut Stepped) {
+        if self.shape {
+            bridge::end(app, self.ours.is_some());
+        }
+        self.shape_done(app);
+        self.gesture = None;
+        self.snapped = None;
+        let profiles = match &watch.under {
+            Some(under) => bridge::with_selected(app, under),
+            None => watch.profiles,
+        };
+        if !bridge::extrude(app, &profiles) {
+            self.last = Some("refused");
+            return;
+        }
+        handles.begin_held(RIGHT, solidcraft_ui_egui::vr_handles::Field::Primary, watch.at, watch.ball);
+        self.last = Some("pulled");
+        out.pulses[RIGHT] = Some(Pulse::GRAB);
+    }
+
+    /// The shape is made or ended: the tool this started stops, the sketch staying open.
+    fn shape_done(&mut self, app: &mut SolveApp) {
+        if self.ours.take().is_some() {
+            bridge::stop(app);
+        }
+        self.shape = false;
+        self.polyline = None;
+        self.fine = None;
+        self.snapped_at = None;
+    }
+
+    /// The next point as the left hand has it: the stick's level, with the stick back a tenth of
+    /// the ray's movement from where it was then (free: nothing snaps it); else snapped onto the
+    /// sketch and the model within the headset's reach ([`SketchDraw::geometry_snap`]); and with
+    /// the left trigger held the shape's size on the level's steps, not while the point is on
+    /// something it snapped to (by that snap, or the tool's own as on the desktop), which wins.
+    fn follow(&mut self, app: &mut SolveApp, ray: Option<([f64; 3], [f64; 3])>, left: &HandInput, pointing: bool, out: &mut Stepped) {
+        let level = Level::of_stick(self.level, left.stick[1]);
+        if level != self.level {
+            self.level = level;
+            out.pulses[LEFT] = Some(LEVEL);
+        }
+        let snap = self.snap_button.down;
+        if snap != self.snap {
+            self.snap = snap;
+            out.pulses[LEFT] = Some(LEVEL);
+        }
+        let (Some((raw, on_something)), Some(cmd)) = (bridge::hover(app), bridge::running(app)) else {
+            self.snapped = None;
+            return;
+        };
+        let travel = ray.and_then(|(origin, direction)| bridge::on_sketch(app, origin, direction));
+        let mut at = raw;
+        if level == Level::Fine {
+            if self.fine.is_none() {
+                self.fine = travel.and_then(|travel| Fine::start(raw, travel));
+            }
+            if let Some(fine) = self.fine.as_mut() {
+                at = fine.update(travel);
+            }
+            self.snapped = None;
+        } else {
+            self.fine = None;
+            self.snapped = self.geometry_snap(app, ray, pointing);
+        }
+        if let Some(found) = &self.snapped {
+            at = found.at;
+        }
+        let points = bridge::points(app);
+        let held_by_inference = self.snapped.is_some() || (on_something && self.fine.is_none());
+        if snap
+            && !held_by_inference
+            && let Some(shape) = shape_of(cmd)
+        {
+            at = maths::sized(shape, &points, at, maths::grid_mm(level, self.centre, bridge::unit_mm(app)));
+            if self.snapped_at.is_some_and(|was| was != at) {
+                out.pulses[RIGHT] = Some(STEPPED);
+            }
+            self.snapped_at = Some(at);
+        } else {
+            self.snapped_at = None;
+        }
+        if let Some(found) = &self.snapped {
+            bridge::set_snap(app, found);
+        } else if at != raw {
+            bridge::set_hover(app, at);
+        }
+    }
+
+    /// The readout's words for the controller while a shape is drawn, as last written.
+    pub(crate) fn readout(&self) -> Option<&str> {
+        self.readout.as_deref()
+    }
+
+    /// What the controller says while a shape is drawn or the point snaps, the shape's sizes
+    /// standing at the shape instead ([`SketchDraw::labels`]): the drawing tool (named while it is
+    /// new, `labels::Labels::tool_name`), what the point is snapped onto, and the level's step
+    /// while the left hand snaps or the level is not the middle one. `None` with neither a shape
+    /// under way nor a snap.
+    pub(crate) fn controller(&self, app: &SolveApp) -> Option<(&'static str, Option<String>)> {
+        if !self.active() && self.snapped.is_none() {
+            return None;
+        }
+        let cmd = bridge::running(app).unwrap_or(self.current);
+        let snapped = self.snapped.as_ref().map(|s| solidcraft_ui_text::tr(s.kind.words()).to_string());
+        let step = (self.snap || self.level != Level::Normal).then(|| {
+            let step = solidcraft_ui_egui::prefs::show_mm(app, maths::grid_mm(self.level, self.centre, bridge::unit_mm(app)), 1);
+            solidcraft_ui_text::format(if self.snap { "vr.readout_step_snap" } else { "vr.readout_step" }, &[("step", &step)])
+        });
+        Some((cmd, crate::labels::joined([snapped, step])))
+    }
+
+    /// The sizes of the shape being drawn standing at it in the room (`labels`, the design placed
+    /// by `transform`): where `solidcraft_vr::labels::shape_labels` puts them on the sketch's plane
+    /// (a line's length at its middle and its angle at its start, a rectangle's width and height
+    /// at two of its sides, a circle's diameter on the circle, ...), in the readout's units. None
+    /// while no shape is under way or its tool's sizes are not known.
+    pub(crate) fn labels(&self, app: &SolveApp, transform: &Transform) -> Vec<crate::labels::Label> {
+        use solidcraft_vr::labels::Measure;
+        let shape = bridge::running(app).filter(|_| self.active()).and_then(shape_of);
+        let (Some(shape), Some(at)) = (shape, bridge::shown(app)) else { return Vec::new() };
+        let mm = |v: f64| solidcraft_ui_egui::prefs::show_mm(app, v, 1);
+        let degrees = |v: f64| {
+            let text = format!("{v:.1}");
+            format!("{}°", text.strip_suffix(".0").unwrap_or(&text))
+        };
+        let f = solidcraft_ui_text::format;
+        let room = |p: [f64; 2]| bridge::plane_point(app, p).map(|p| transform.apply(p));
+        solidcraft_vr::labels::shape_labels(shape, &bridge::points(app), at)
+            .into_iter()
+            .filter_map(|l| {
+                let text = match l.measure {
+                    Measure::Length(v) | Measure::Width(v) | Measure::Height(v) => mm(v),
+                    Measure::Angle(a) => degrees(a),
+                    Measure::Diameter(d) => f("vr.label_diameter", &[("diameter", &mm(d))]),
+                    Measure::Radius(r) => f("vr.label_radius", &[("radius", &mm(r))]),
+                    Measure::Arc { radius, angle } => f("vr.label_arc", &[("radius", &mm(radius)), ("angle", &degrees(angle))]),
+                };
+                let at = room(l.at)?;
+                let along = l.along.and_then(|a| room([l.at[0] + a[0], l.at[1] + a[1]])).map(|b| [0, 1, 2].map(|k| b[k] - at[k]));
+                Some(crate::labels::Label { text, at, along, avoid: None, lit: false })
+            })
+            .take(crate::labels::MAX_LABELS)
+            .collect()
+    }
+
+    /// Everything is let go (the headset was taken off, the session ends): the press is gone,
+    /// what was drawn and the shape under way stay.
+    pub(crate) fn let_go_all(&mut self) {
+        self.gesture = None;
+        self.snap_button = Button::default();
+        self.xy = [false; 2];
+        (self.right_select, self.right_back, self.left_select) = (Button::default(), Button::default(), Button::default());
+        (self.own_right, self.own_left, self.own_back) = (false, false, false);
+        self.own_xy = [false; ACTIONS];
+        self.back = false;
+        self.fine = None;
+        self.snapped = None;
+    }
+
+    /// For `vr.state`: the current drawing tool (`tool`), the one this started while it runs
+    /// (`started`), the right trigger's press (`press`: its stage, `watching` a face, `opening`
+    /// a sketch, `first` point or `next` point, and whether it is a drag), whether a shape is
+    /// under way and a polyline, the left hand's level, snap and fine control, what the drawn
+    /// point is snapped onto (`snapped`: its `kind`, where it is in the design, `at`, and the point
+    /// argument it goes in as, `id`; null on nothing) and how many model points and edges the
+    /// open sketch offers to snap to (`model_snaps`), the readout, what the last press did
+    /// (`pressed`, `placed`, `made`, `closed`, `same_point`, `ended`, `refused`; `related` for a
+    /// relation the right A applied), the buttons taken, and the carousel's relation list
+    /// (`relations`: whether it lists them, the one in its middle as last picked, those applied on
+    /// the selection as it is).
+    pub(crate) fn json(&self) -> Value {
+        let (model_points, model_edges) = self.model_snaps.counts();
+        json!({
+            "tool": self.current,
+            "started": self.ours,
+            "press": self.gesture.as_ref().map(|g| json!({
+                "stage": g.stage.name(),
+                "dragged": g.drag.is_some_and(|d| d.dragged()),
+            })),
+            "shape": self.shape,
+            "polyline": self.polyline.is_some(),
+            "level": self.level.name(),
+            "centre": self.centre,
+            "snap": self.snap,
+            "fine": self.fine.is_some(),
+            "snapped": self.snapped.as_ref().map(|s| json!({"kind": s.kind.name(), "at": s.world, "id": s.id})),
+            "model_snaps": {"points": model_points, "edges": model_edges},
+            "readout": self.readout,
+            "last": self.last,
+            "taken": {"right_select": self.own_right, "left_select": self.own_left, "back": self.own_back},
+            "relations": {"listed": self.relating, "picked": self.relation, "applied": self.applied},
+            "construction": self.construction_in.is_some(),
+            "no_tool": self.none,
+            "queued": self.queued,
+        })
+    }
+}
+
+/// The carousel entry the tool `cmd` is: the construction line for the Line with the sketch's
+/// construction mode on (`vr_sketch_draw::construction`), else the tool itself.
+fn shown_as(app: &SolveApp, cmd: &'static str) -> &'static str {
+    if cmd == LINE && bridge::construction(app) { bridge::CONSTRUCTION_LINE } else { cmd }
+}
+
+/// One tool or relation of the carousel over the right stick ([`SketchDraw::carousel`]): its
+/// command, how many places right of the middle it is and how many below (places in between while
+/// it slides), and whether it is the one in the middle.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CarouselItem {
+    pub cmd: &'static str,
+    pub across: f64,
+    pub down: f64,
+    pub middle: bool,
+}
+
+/// The carousel over the right stick: its tools or relations; whether it is awake (the stick's up
+/// and down pick the way of drawing, or the right A applies the relation in the middle); whether
+/// it lists the relations the selection fits; and how far it has grown in since it turned from
+/// one list to the other (0 to 1).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Carousel {
+    pub items: Vec<CarouselItem>,
+    pub awake: bool,
+    pub relating: bool,
+    pub appear: f64,
+    /// A tool is picked (else B put it down: the middle one is only where the stick picks from).
+    pub picked: bool,
+}
+
+/// The carousel as it stands in the room ([`carousel_models`]).
+pub(crate) struct CarouselShown {
+    /// Where its middle is (the room).
+    pub middle: [f64; 3],
+    /// Its tools' 3D icons, the middle one first.
+    pub draws: Vec<crate::arc_icons::Draw>,
+    /// Whether the middle tool's icon is among them (else its flat icon stands at the middle).
+    pub modelled: bool,
+    /// Where the mark that the right A applies the relation in the middle stands, and how tall it
+    /// is (metres): while the relation list is awake and its middle icon is drawn.
+    pub hint: Option<([f64; 3], f64)>,
+}
+
+/// The `carousel` in the room over the right stick, at `stick` (its place, then its controller's
+/// right, up and forward), facing the eye at `head` (`sketch_draw::carousel_frame`): each tool's
+/// or relation's 3D icon in `icons` where it has one ([`crate::arc_icons::Loaded::of`]), at its
+/// place along the carousel, as big and as faded as it is there (`sketch_draw::carousel_spot`),
+/// none nearer the stick's height than [`CAROUSEL_CLEARANCE`] (raised to it); awake, the whole a
+/// little bigger, at full colour, the middle one outlined; asleep, a little greyed; just turned to
+/// another list, smaller and greyer, growing in. `None` where the stick's place or axes are not
+/// numbers.
+pub(crate) fn carousel_models(
+    carousel: &Carousel,
+    stick: [[f64; 3]; 4],
+    head: Option<[f64; 3]>,
+    icons: Option<&crate::arc_icons::Loaded>,
+) -> Option<CarouselShown> {
+    let [at, right, up, forward] = stick;
+    let (middle, axes) =
+        maths::carousel_frame(at, [right, up, forward], head, solidcraft_vr::tune!(CAROUSEL_LIFT), solidcraft_vr::tune!(CAROUSEL_AHEAD))?;
+    let (grow, colour) =
+        if carousel.awake { (solidcraft_vr::tune!(CAROUSEL_AWAKE_GROW), 1.0) } else { (1.0, solidcraft_vr::tune!(CAROUSEL_ASLEEP_FADE)) };
+    let appear = if carousel.appear.is_finite() { carousel.appear.clamp(0.0, 1.0) } else { 1.0 };
+    let size = solidcraft_vr::tune!(CAROUSEL_SIZE)
+        * grow
+        * (solidcraft_vr::tune!(CAROUSEL_SWITCH_FROM) + (1.0 - solidcraft_vr::tune!(CAROUSEL_SWITCH_FROM)) * appear);
+    let in_room = |offset: [f64; 3]| [0, 1, 2].map(|k| middle[k] + (axes[0][k] * offset[0] + axes[1][k] * offset[1] + axes[2][k] * offset[2]) * size);
+    let mut items: Vec<&CarouselItem> = carousel.items.iter().collect();
+    items.sort_by(|a, b| b.middle.cmp(&a.middle).then((a.across.abs() + a.down.abs()).total_cmp(&(b.across.abs() + b.down.abs()))));
+    let mut draws = Vec::new();
+    let mut modelled = false;
+    for item in items {
+        let (Some(spot), Some(icon)) = (maths::carousel_spot(item.across, item.down), icons.and_then(|i| i.of(bridge::icon(item.cmd)?))) else {
+            continue;
+        };
+        let side = size * spot.size;
+        let mut place = in_room(spot.at);
+        // Clear of the controller: its lowest point (all its side below its middle, at most) no
+        // nearer the stick's height than the clearance.
+        let low = (0..3).map(|k| (place[k] - at[k]) * up[k]).sum::<f64>() - side * 0.5;
+        if low < solidcraft_vr::tune!(CAROUSEL_CLEARANCE) {
+            place = [0, 1, 2].map(|k| place[k] + up[k] * (solidcraft_vr::tune!(CAROUSEL_CLEARANCE) - low));
+        }
+        let Some(world) = solidcraft_vr::icon_models::placement(place, axes, side, 0.0) else { continue };
+        // With no tool picked the middle one is greyed and not outlined: nothing is picked.
+        let unpicked = item.middle && !carousel.picked;
+        let glow = if item.middle && carousel.awake && !unpicked { CAROUSEL_GLOW } else { 0.0 };
+        let fade = if unpicked { solidcraft_vr::tune!(CAROUSEL_NONE_FADE) } else { 1.0 };
+        draws.push(crate::arc_icons::Draw { icon, world, opacity: (spot.fade * colour * appear * fade) as f32, glow });
+        modelled |= item.middle;
+    }
+    let hint = (carousel.relating && carousel.awake && modelled).then(|| (in_room(HINT_AT), solidcraft_vr::tune!(HINT_HEIGHT)));
+    Some(CarouselShown { middle, draws, modelled, hint })
+}
+
+/// The way `way` of the design (from its point `at`) as it runs in the room with the design placed
+/// by `transform`, of length 1. `None` for a way of no direction.
+fn room_way(transform: &Transform, at: [f64; 3], way: [f64; 3]) -> Option<[f64; 3]> {
+    let (from, to) = (transform.apply(at), transform.apply([0, 1, 2].map(|k| at[k] + way[k])));
+    let v = [0, 1, 2].map(|k| to[k] - from[k]);
+    let length = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    (length.is_finite() && length > 1e-12).then(|| v.map(|x| x / length))
+}
+
+/// The running tool's preview in the room (`transform` places the design), as the design's
+/// pointer draws it (`vr_point::preview`), segment by segment.
+fn room_preview(app: &SolveApp, design: &DesignPointer, transform: &Transform) -> Vec<[[f64; 3]; 2]> {
+    vr_point::preview(app, &design.picks)
+        .iter()
+        .flat_map(|path| {
+            path.windows(2).filter_map(|w| match w {
+                [a, b] => Some([transform.apply(*a), transform.apply(*b)]),
+                _ => None,
+            })
+        })
+        .take(crate::PREVIEW_SEGMENTS)
+        .collect()
+}
+
+/// The readout's words: the running drawing tool's name (with none running, the `current` one
+/// a press would start) and its shape's sizes (a line's length and angle, a rectangle's width ×
+/// height, a circle's diameter, an arc's radius and angle), what the point is snapped onto
+/// (`snapped`), and while the left hand snaps or the level is not the middle one, its step, as a
+/// number's caption says it. The tool's name alone before the first point.
+fn readout(app: &SolveApp, current: &str, (level, centre): (Level, i32), snap: bool, snapped: Option<bridge::SnapKind>) -> Option<String> {
+    let cmd = bridge::running(app).unwrap_or(current);
+    let tool = bridge::name(app, cmd);
+    let mm = |v: f64| solidcraft_ui_egui::prefs::show_mm(app, v, 1);
+    let degrees = |v: f64| {
+        let text = format!("{v:.1}");
+        format!("{}°", text.strip_suffix(".0").unwrap_or(&text))
+    };
+    let f = solidcraft_ui_text::format;
+    let sizes = shape_of(cmd).zip(bridge::shown(app)).and_then(|(shape, at)| maths::sizes(shape, &bridge::points(app), at));
+    let words = match sizes {
+        None => tool,
+        Some(Sizes::Line { length, angle }) => f("vr.draw_line", &[("tool", &tool), ("length", &mm(length)), ("angle", &degrees(angle))]),
+        Some(Sizes::Box { width, height }) => f("vr.draw_box", &[("tool", &tool), ("width", &mm(width)), ("height", &mm(height))]),
+        Some(Sizes::Circle { diameter }) => f("vr.draw_circle", &[("tool", &tool), ("diameter", &mm(diameter))]),
+        Some(Sizes::Radius { radius }) => f("vr.draw_radius", &[("tool", &tool), ("radius", &mm(radius))]),
+        Some(Sizes::Length { length }) => f("vr.draw_length", &[("tool", &tool), ("length", &mm(length))]),
+        Some(Sizes::Arc { radius, angle }) => f("vr.draw_arc", &[("tool", &tool), ("radius", &mm(radius)), ("angle", &degrees(angle))]),
+        Some(Sizes::Slot { length, width }) => f("vr.draw_slot", &[("tool", &tool), ("length", &mm(length)), ("width", &mm(width))]),
+    };
+    let words = match snapped {
+        Some(kind) => f("vr.draw_snapped", &[("value", &words), ("snap", solidcraft_ui_text::tr(kind.words()))]),
+        None => words,
+    };
+    if !snap && level == Level::Normal {
+        return Some(words);
+    }
+    let step = mm(maths::grid_mm(level, centre, bridge::unit_mm(app)));
+    Some(f(if snap { "vr.scrub_readout_snap" } else { "vr.scrub_readout" }, &[("value", &words), ("step", &step)]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use solidcraft_engine::geom::prelude::*;
+    use solidcraft_engine::sketch::Shape as Curve;
+    use solidcraft_ui_egui::scenario::Harness;
+    use solidcraft_xr::view::Pose;
+
+    /// The design standing in the room as it is in the design (a metre a unit).
+    const ROOM: Transform = Transform { scale: 1.0, ..Transform::MILLIMETRES };
+
+    /// No action of the left hand reads its X or Y.
+    const XY: [bool; ACTIONS] = [false; ACTIONS];
+
+    /// What the hands do in a frame: where the right ray comes straight down onto (the hand 100
+    /// above it, and `lift` higher: back along its aim), the right trigger and B, the left
+    /// trigger, X, Y and stick.
+    #[derive(Clone, Copy, Default)]
+    struct Hands {
+        at: [f64; 3],
+        lift: f64,
+        trigger: bool,
+        b: bool,
+        left_trigger: bool,
+        x: bool,
+        y: bool,
+        stick: f32,
+    }
+
+    fn at(x: f64, y: f64, z: f64) -> Hands {
+        Hands { at: [x, y, z], ..Hands::default() }
+    }
+
+    impl Hands {
+        fn pressed(self) -> Hands {
+            Hands { trigger: true, ..self }
+        }
+    }
+
+    /// The app and the frame's parts the drawing works with, a frame at a time as `lib` runs it.
+    struct Rig {
+        h: Harness,
+        draw: SketchDraw,
+        design: DesignPointer,
+        handles: crate::handles::Handles,
+        buttons: [[Button; ACTIONS]; 2],
+        now: f64,
+        /// Presses of the right Select left to the frame with something open: clicks in the design.
+        clicks: usize,
+        /// Presses of the right B left to Back, which went back (`confirm::back`).
+        backs: usize,
+        /// Which of each hand's actions read its X or Y (none, unless a test binds one).
+        xy: [[bool; ACTIONS]; 2],
+    }
+
+    impl Rig {
+        fn new(h: Harness) -> Rig {
+            Rig {
+                h,
+                draw: SketchDraw::default(),
+                design: DesignPointer::default(),
+                handles: crate::handles::Handles::default(),
+                buttons: [[Button::default(); ACTIONS]; 2],
+                now: 0.0,
+                clicks: 0,
+                backs: 0,
+                xy: [XY; 2],
+            }
+        }
+
+        /// A sketch open on XY, no tool running.
+        fn sketch() -> Rig {
+            let mut h = Harness::new();
+            h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+            h.settle();
+            Rig::new(h)
+        }
+
+        /// One frame: the buttons read and taken, a press left to the frame selecting (nothing
+        /// open) or clicking (something open), the right ray pointing into the design, the
+        /// drawing's step.
+        fn frame(&mut self, hands: Hands) -> Stepped {
+            let on = |b: bool| if b { 1.0 } else { 0.0 };
+            let aim = Pose { position: [hands.at[0], hands.at[1], hands.at[2] + 100.0 + hands.lift], ..Pose::IDENTITY };
+            let input = [
+                HandInput { trigger: on(hands.left_trigger), primary: hands.x, secondary: hands.y, stick: [0.0, hands.stick], ..HandInput::NONE },
+                HandInput { aim: Some(aim), trigger: on(hands.trigger), secondary: hands.b, ..HandInput::NONE },
+            ];
+            // As the frame reads them: each from its state of the frame before, which taking a
+            // button resets for the others.
+            for (buttons, hand) in self.buttons.iter_mut().zip(&input) {
+                buttons[SELECT] = buttons[SELECT].next(hand.trigger);
+                buttons[BACK] = buttons[BACK].next(on(hand.secondary));
+            }
+            // Undo on the left Y, as out of the box.
+            self.buttons[LEFT][crate::UNDO] = self.buttons[LEFT][crate::UNDO].next(on(input[LEFT].secondary));
+            for (i, hand) in input.iter().enumerate() {
+                let (mut select, mut grab) = (self.buttons[i][SELECT], self.buttons[i][GRAB]);
+                self.handles.take(i, &mut select, &mut grab);
+                (self.buttons[i][SELECT], self.buttons[i][GRAB]) = (select, grab);
+                let take = Take {
+                    app: &self.h.app,
+                    free: true,
+                    on_arc: false,
+                    xy: self.xy[i],
+                    design_hand: self.design.hand,
+                    select: on(hand.trigger > 0.5),
+                    back: on(hand.secondary),
+                };
+                self.draw.take(i, &mut self.buttons[i], hand, take);
+            }
+            if self.buttons[RIGHT][SELECT].pressed {
+                let (origin, direction) = (aim.position, [0.0, 0.0, -1.0]);
+                if vr_point::wanted(&self.h.app) {
+                    self.clicks += 1;
+                    vr_point::click(&mut self.h.app, &mut self.design.picks, origin, direction);
+                } else {
+                    vr_point::select(&mut self.h.app, &mut self.design.picks, origin, direction, self.now, false);
+                }
+            }
+            // Back, as the frame runs it, with what is left of the right B.
+            if self.buttons[RIGHT][BACK].pressed {
+                self.backs += 1;
+                crate::confirm::back(&mut self.h.app);
+            }
+            let balls = [None, Some((aim.position, 0.01))];
+            let handle_step = crate::handles::Step {
+                enabled: true,
+                transform: Some(&ROOM),
+                hands: &input,
+                rays: [false; 2],
+                ray_length: [1000.0; 2],
+                balls,
+                now: self.now,
+            };
+            self.handles.step(&mut self.h.app, handle_step);
+            self.design.point(&mut self.h.app, &ROOM, &aim, 1000.0);
+            let step = Step {
+                transform: Some(&ROOM),
+                hands: &input,
+                pointing: true,
+                head: Some([0.0, -300.0, 400.0]),
+                ball: Some(aim.position),
+                now: self.now,
+                centre: 0,
+            };
+            let out = self.draw.step(&mut self.h.app, &mut self.design, &mut self.handles, step);
+            self.now += 0.2;
+            out
+        }
+
+        /// The right trigger pressed on `from`, dragged by way of the middle to `to` and let go
+        /// there.
+        fn drag(&mut self, from: [f64; 3], to: [f64; 3]) {
+            self.frame(at(from[0], from[1], from[2]));
+            self.frame(at(from[0], from[1], from[2]).pressed());
+            let half = [0, 1, 2].map(|k| (from[k] + to[k]) * 0.5);
+            self.frame(at(half[0], half[1], half[2]).pressed());
+            self.frame(at(to[0], to[1], to[2]).pressed());
+            self.frame(at(to[0], to[1], to[2]));
+        }
+
+        /// A quick press and let go on `on`.
+        fn tap(&mut self, on: [f64; 3]) {
+            self.frame(at(on[0], on[1], on[2]));
+            self.frame(at(on[0], on[1], on[2]).pressed());
+            self.frame(at(on[0], on[1], on[2]));
+        }
+
+        /// The open sketch's lines: their ends in its plane, and in the design.
+        fn ends(&self) -> Vec<([f64; 2], [f64; 2], [f64; 3], [f64; 3])> {
+            let sid = self.h.app.session.active_sketch.expect("a sketch is open");
+            let state = self.h.app.session.model.state();
+            let ss = state.sketch(sid).unwrap();
+            (0..ss.sketch.curves.len())
+                .filter_map(|i| match ss.sketch.shape(i)? {
+                    Curve::Line { a, b } => {
+                        let (wa, wb) = (ss.plane.to_world(a), ss.plane.to_world(b));
+                        Some(([a.x, a.y], [b.x, b.y], [wa.x, wa.y, wa.z], [wb.x, wb.y, wb.z]))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn lines(&self) -> Vec<([f64; 2], [f64; 2])> {
+            self.ends().into_iter().map(|(a, b, _, _)| (a, b)).collect()
+        }
+    }
+
+    fn near(p: [f64; 2], x: f64, y: f64, within: f64) -> bool {
+        (p[0] - x).hypot(p[1] - y) < within
+    }
+
+    /// The right stick picks the drawing tool: right and left through the kinds of shape before
+    /// any is drawn; down and up through the ways of drawing it for a moment after it picked one
+    /// (the carousel awake), and with the trigger holding a shape, the shape keeping its first
+    /// point; otherwise up and down are not its (they size the grab sphere). Going back to a kind
+    /// comes back to the way last chosen for it.
+    #[test]
+    fn the_right_stick_picks_the_kind_of_shape_and_the_way_of_drawing_it() {
+        let mut rig = Rig::sketch();
+        rig.frame(at(0.0, 0.0, 0.0));
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(LINE));
+        assert!(!rig.draw.picks_variants(&rig.h.app, rig.now));
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now), None, "asleep: up and down are the sphere's");
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Right, rig.now), Some("sketch.rectangle.two_point"));
+        // Awake a moment after: down is the rectangle from its centre, and keeps it awake.
+        assert!(rig.draw.picks_variants(&rig.h.app, rig.now + CAROUSEL_AWAKE_SECONDS - 0.1));
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now + 1.5), Some("sketch.rectangle.center"));
+        assert!(rig.draw.picks_variants(&rig.h.app, rig.now + 1.5 + CAROUSEL_AWAKE_SECONDS - 0.1));
+        let later = rig.now + 1.5 + CAROUSEL_AWAKE_SECONDS + 0.1;
+        assert!(!rig.draw.picks_variants(&rig.h.app, later));
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Up, later), None, "asleep again");
+        rig.now = later;
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Right, rig.now), Some("sketch.circle.center"));
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some("sketch.circle.center"));
+        assert!(rig.h.app.tool.is_none(), "chosen for the next press, not started");
+        rig.now += CAROUSEL_AWAKE_SECONDS + 0.1;
+        // The trigger holds a circle: down makes it one through three points, up back again.
+        rig.frame(at(0.0, 0.0, 0.0).pressed());
+        assert!(rig.draw.picks_variants(&rig.h.app, rig.now));
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now), Some("sketch.circle.three_point"));
+        assert_eq!((bridge::running(&rig.h.app), bridge::points(&rig.h.app).len()), (Some("sketch.circle.three_point"), 1), "its first point kept");
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Left, rig.now), Some("sketch.rectangle.center"), "the way last chosen for a rectangle");
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Right, rig.now), Some("sketch.circle.three_point"), "the way last chosen for a circle");
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Up, rig.now), Some("sketch.circle.center"));
+        rig.frame(at(4.0, 0.0, 0.0).pressed());
+        rig.frame(at(8.0, 0.0, 0.0).pressed());
+        rig.frame(at(8.0, 0.0, 0.0));
+        let sid = rig.h.app.session.active_sketch.unwrap();
+        let curves = &rig.h.app.session.doc.sketch(sid).unwrap().curves;
+        let circles = curves.iter().filter(|c| matches!(c.kind, solidcraft_engine::sketch::CurveKind::Circle { .. })).count();
+        assert_eq!(circles, 1, "the circle is made");
+        let still = rig.draw.flick(&mut rig.h.app, Direction::Left, rig.now);
+        assert_eq!(still, Some("sketch.rectangle.center"), "and a rectangle is still from its centre");
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Left, rig.now), Some(LINE));
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Left, rig.now), Some("sketch.polygon.inscribed"), "round again past the first");
+    }
+
+    /// Every drawing tool the right stick picks (all but the Dimension tool) draws by the trigger's
+    /// gestures: a drag puts its first two points, a press its third where it has one, and the
+    /// shape is made, its tool stopping.
+    #[test]
+    fn every_tool_the_stick_picks_draws_by_the_gestures() {
+        for &cmd in bridge::FAMILIES.iter().flat_map(|ways| ways.iter()).filter(|cmd| **cmd != bridge::CONSTRUCTION_LINE) {
+            let mut rig = Rig::sketch();
+            rig.draw.current = cmd;
+            rig.drag([0.0, 0.0, 0.0], [20.0, 10.0, 0.0]);
+            // A third point 4 off the first two's line: a slot's width within its length.
+            if rig.h.app.tool.is_some() {
+                rig.tap([9.0, 9.0, 0.0]);
+            }
+            let sid = rig.h.app.session.active_sketch.unwrap();
+            assert!(!rig.h.app.session.doc.sketch(sid).unwrap().curves.is_empty(), "{cmd} draws");
+            assert!(rig.h.app.tool.is_none(), "{cmd}: made, its tool stopped");
+        }
+    }
+
+    /// The carousel over the right stick: the current tool in the middle, the kinds of shape a
+    /// flick left or right goes to either side (two each way, at the way last chosen for each),
+    /// the current kind's other ways above and below; it slides one place the way the stick went
+    /// and settles; awake after a pick, asleep again later. With no sketch, none.
+    #[test]
+    fn the_carousel_shows_what_the_stick_can_pick() {
+        let mut rig = Rig::sketch();
+        rig.frame(at(0.0, 0.0, 0.0));
+        let at_place = |c: &Carousel, across: f64, down: f64| {
+            c.items.iter().find(|i| (i.across - across).abs() < 1e-9 && (i.down - down).abs() < 1e-9).map(|i| i.cmd)
+        };
+        let c = rig.draw.carousel(&rig.h.app, rig.now).unwrap();
+        assert!(!c.awake);
+        assert_eq!(c.items.iter().filter(|i| i.middle).map(|i| i.cmd).collect::<Vec<_>>(), [LINE]);
+        assert_eq!(at_place(&c, 1.0, 0.0), Some("sketch.rectangle.two_point"));
+        assert_eq!(at_place(&c, 2.0, 0.0), Some("sketch.circle.center"));
+        assert_eq!(at_place(&c, -1.0, 0.0), Some("sketch.polygon.inscribed"), "round past the first");
+        assert_eq!(at_place(&c, -2.0, 0.0), Some("sketch.slot.center_to_center"));
+        assert_eq!(at_place(&c, 0.0, 1.0), Some(bridge::CONSTRUCTION_LINE), "the Line's other way, below it");
+        assert!(c.items.iter().all(|i| i.down >= 0.0), "two ways: nothing above");
+        // Right: the rectangle in the middle, sliding in from the right, its ways above and below.
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Right, rig.now), Some("sketch.rectangle.two_point"));
+        let sliding = rig.draw.carousel(&rig.h.app, rig.now).unwrap();
+        assert!(sliding.awake);
+        assert_eq!(at_place(&sliding, 1.0, 0.0), Some("sketch.rectangle.two_point"), "where it was");
+        assert_eq!(at_place(&sliding, 0.0, 0.0), Some(LINE));
+        let c = rig.draw.carousel(&rig.h.app, rig.now + 1.0).unwrap();
+        assert!(c.awake);
+        assert_eq!(at_place(&c, 0.0, 0.0), Some("sketch.rectangle.two_point"));
+        assert_eq!(at_place(&c, 0.0, 1.0), Some("sketch.rectangle.center"), "down: from its centre");
+        assert_eq!(at_place(&c, 0.0, -1.0), Some("sketch.rectangle.rounded"), "up: round past the first");
+        assert_eq!(at_place(&c, -1.0, 0.0), Some(LINE));
+        // Down: from its centre, the one above now the corner to corner one.
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now + 1.0), Some("sketch.rectangle.center"));
+        let c = rig.draw.carousel(&rig.h.app, rig.now + 2.0).unwrap();
+        assert_eq!(at_place(&c, 0.0, -1.0), Some("sketch.rectangle.two_point"));
+        assert_eq!(at_place(&c, 0.0, 1.0), Some("sketch.rectangle.three_point"));
+        assert!(!rig.draw.carousel(&rig.h.app, rig.now + 1.0 + CAROUSEL_AWAKE_SECONDS + 0.1).unwrap().awake);
+        // Two ways (a slot): the other one on its side only.
+        let slot = Rig::sketch();
+        let mut draw = SketchDraw { current: "sketch.slot.overall", ..SketchDraw::default() };
+        draw.remember("sketch.slot.overall");
+        let c = draw.carousel(&slot.h.app, 0.0).unwrap();
+        assert_eq!((at_place(&c, 0.0, -1.0), at_place(&c, 0.0, 1.0)), (Some("sketch.slot.center_to_center"), None));
+        // Left of the polygon, the slot as last chosen.
+        draw.current = "sketch.polygon.inscribed";
+        assert_eq!(at_place(&draw.carousel(&slot.h.app, 0.0).unwrap(), -1.0, 0.0), Some("sketch.slot.overall"));
+        assert!(SketchDraw::default().carousel(&Harness::new().app, 0.0).is_none(), "no sketch open");
+    }
+
+    /// A 3D icon for every drawing tool's and relation's icon id (only which one is drawn matters
+    /// to these tests).
+    fn icons() -> crate::arc_icons::Loaded {
+        let cmds = bridge::FAMILIES.iter().flat_map(|ways| ways.iter()).chain(bridge::RELATIONS.iter());
+        let ids = cmds.filter_map(|cmd| bridge::icon(cmd)).enumerate().map(|(k, id)| (id.to_string(), k));
+        crate::arc_icons::Loaded { vertices: Vec::new(), indices: Vec::new(), spans: Vec::new(), ids: ids.collect(), edges: Vec::new() }
+    }
+
+    /// The carousel in the room: the middle icon just over the stick's top, ahead toward the
+    /// controller's top end, its neighbours either side along the controller's right, smaller and
+    /// greyer, none nearer the stick's height than the clearance (the way peeking out below raised
+    /// to it); awake, bigger and the middle one outlined. Without the 3D icons, nothing drawn and
+    /// the middle one not modelled (its flat icon stands instead).
+    #[test]
+    fn the_carousel_stands_over_the_stick_in_3d() {
+        let icons = icons();
+        let rig = Rig::sketch();
+        let mut draw = SketchDraw { current: "sketch.rectangle.two_point", ..SketchDraw::default() };
+        draw.remember("sketch.rectangle.two_point");
+        let stick = [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
+        let head = Some([0.0, 1.4, 0.4]);
+        let asleep = draw.carousel(&rig.h.app, 0.0).unwrap();
+        let shown = carousel_models(&asleep, stick, head, Some(&icons)).unwrap();
+        assert!((shown.middle[1] - 1.0 - CAROUSEL_LIFT).abs() < 1e-9 && shown.middle[2] < 0.0, "over the stick, ahead: {:?}", shown.middle);
+        assert_eq!(shown.draws.len(), asleep.items.len(), "every tool has its 3D icon");
+        assert!(shown.hint.is_none(), "no A mark for the drawing tools");
+        let side = |d: &crate::arc_icons::Draw| (0..3).map(|r| d.world[0][r] * d.world[0][r]).sum::<f64>().sqrt();
+        let lows: Vec<f64> = shown.draws.iter().map(|d| d.world[3][1] - 1.0 - side(d) * 0.5).collect();
+        assert!(lows.iter().all(|low| *low > CAROUSEL_CLEARANCE - 1e-9), "clear of the controller: {lows:?}");
+        assert!(lows.iter().any(|low| (low - CAROUSEL_CLEARANCE).abs() < 1e-9), "the way below raised to the clearance: {lows:?}");
+        let first = shown.draws[0];
+        assert_eq!(first.icon, icons.of("rect").unwrap(), "the middle first");
+        let column = |d: &crate::arc_icons::Draw, k: usize| (0..3).map(|r| d.world[k][r] * d.world[k][r]).sum::<f64>().sqrt();
+        let x = |d: &crate::arc_icons::Draw| d.world[3][0];
+        let right = shown.draws.iter().find(|d| x(d) > 0.01 && x(d) < 0.03).unwrap();
+        assert!(column(right, 0) < column(&first, 0) && right.opacity < first.opacity, "smaller and greyer to the side");
+        assert_eq!(first.glow, 0.0);
+        draw.picked_at = 0.0;
+        let awake = draw.carousel(&rig.h.app, 0.5).unwrap();
+        let lit = carousel_models(&awake, stick, head, Some(&icons)).unwrap();
+        assert!(column(&lit.draws[0], 0) > column(&first, 0) && lit.draws[0].glow > 0.0 && lit.draws[0].opacity > first.opacity);
+        let flat = carousel_models(&asleep, stick, head, None).unwrap();
+        assert!(flat.draws.is_empty() && !flat.modelled);
+    }
+
+    /// With entities of the open sketch selected, the carousel lists the relations they fit
+    /// instead of the drawing tools (growing in), nothing above or below. Left and right pick one
+    /// without applying it, and wake the list; up and down stay the grab sphere's. Asleep, the
+    /// right A is not the list's (it opens the A-menu). Awake, A applies the one in the middle:
+    /// one undo step, the selection kept, it leaves the list, the next comes to the middle and the
+    /// list stays awake; one the solver refuses changes nothing. With nothing selected, the
+    /// drawing tools again.
+    #[test]
+    fn with_sketch_entities_selected_the_carousel_lists_relations_and_a_applies_them() {
+        const PARALLEL: &str = "sketch.constraint.parallel";
+        const PERPENDICULAR: &str = "sketch.constraint.perpendicular";
+        let mut rig = Rig::sketch();
+        let line = |rig: &mut Rig, points: Value| {
+            rig.h.app.run("sketch.line", json!({ "points": points })).unwrap()["curves"][0].as_str().unwrap().to_string()
+        };
+        let a = line(&mut rig, json!([[0, 0], [20, 5]]));
+        let b = line(&mut rig, json!([[0, 10], [20, 22]]));
+        rig.h.settle();
+        rig.frame(at(50.0, 50.0, 0.0));
+        assert!(!rig.draw.carousel(&rig.h.app, rig.now).unwrap().relating, "nothing selected: the drawing tools");
+        let curve = |id: &str| Sel::SketchCurve { id: id.to_string(), sketch: None };
+        rig.h.app.session.selection = vec![curve(&a), curve(&b)];
+        let switched = rig.now;
+        rig.frame(at(50.0, 50.0, 0.0));
+        let c = rig.draw.carousel(&rig.h.app, switched).unwrap();
+        assert!(c.relating && !c.awake && c.appear < 0.5, "the relations, growing in: {c:?}");
+        assert!(c.items.iter().all(|i| i.down == 0.0 && bridge::RELATIONS.contains(&i.cmd)), "relations only, nothing above or below: {c:?}");
+        assert_eq!(rig.draw.carousel(&rig.h.app, switched + 1.0).unwrap().appear, 1.0);
+        let middle = |rig: &Rig, now: f64| rig.draw.carousel(&rig.h.app, now).and_then(|c| c.items.iter().find(|i| i.middle).map(|i| i.cmd));
+        assert!(!rig.draw.picks_variants(&rig.h.app, rig.now));
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now), None, "up and down are the sphere's");
+        assert_eq!(rig.draw.apply_relation(&mut rig.h.app, rig.now, false), None, "asleep: A opens the A-menu");
+        // Right picks, applying nothing, until Parallel is in the middle; awake, the A mark shows.
+        let undo = rig.h.app.session.undo.len();
+        let mut picked = None;
+        for _ in 0..bridge::RELATIONS.len() {
+            picked = rig.draw.flick(&mut rig.h.app, Direction::Right, rig.now);
+            if picked == Some(PARALLEL) {
+                break;
+            }
+        }
+        assert_eq!(picked, Some(PARALLEL));
+        assert_eq!(middle(&rig, rig.now + 1.0), Some(PARALLEL));
+        assert_eq!(rig.h.app.session.undo.len(), undo, "picking applies nothing");
+        let awake = rig.draw.carousel(&rig.h.app, rig.now + 1.0).unwrap();
+        assert!(awake.awake);
+        let stick = [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
+        let shown = carousel_models(&awake, stick, Some([0.0, 1.4, 0.4]), Some(&icons())).unwrap();
+        assert!(shown.modelled && shown.hint.is_some(), "the A mark beside the middle");
+        // A applies it.
+        let (said, applied) = rig.draw.apply_relation(&mut rig.h.app, rig.now + 1.0, false).unwrap();
+        assert!(applied && said.contains("Parallel"), "{said}");
+        assert_eq!(rig.h.app.session.undo.len(), undo + 1, "one undo step");
+        assert_eq!(rig.h.app.session.selection, vec![curve(&a), curve(&b)], "the selection kept");
+        let c = rig.draw.carousel(&rig.h.app, rig.now + 2.5).unwrap();
+        assert!(c.awake && c.relating, "awake for another");
+        assert!(!c.items.iter().any(|i| i.cmd == PARALLEL), "applied: out of the list: {c:?}");
+        assert_eq!(middle(&rig, rig.now + 2.5), Some(PERPENDICULAR), "the next in the middle");
+        // Perpendicular to lines now parallel: the solver refuses, nothing changes.
+        let (said, applied) = rig.draw.apply_relation(&mut rig.h.app, rig.now + 2.5, false).unwrap();
+        assert!(!applied && said.contains("Perpendicular"), "{said}");
+        assert_eq!(rig.h.app.session.undo.len(), undo + 1, "refused: nothing changed");
+        assert_eq!(rig.draw.apply_relation(&mut rig.h.app, rig.now + 2.5 + CAROUSEL_AWAKE_SECONDS + 0.1, false), None, "asleep again");
+        rig.h.app.session.selection.clear();
+        rig.frame(at(50.0, 50.0, 0.0));
+        assert!(!rig.draw.carousel(&rig.h.app, rig.now).unwrap().relating, "nothing selected: the drawing tools again");
+    }
+
+    /// In an open sketch with no tool, a press and drag draws one line from where the trigger
+    /// went down to where it is let go, with the Line tool (the current one to begin with),
+    /// which then stops: the sketch stays open, and no press reaches the design as a click.
+    #[test]
+    fn a_press_and_drag_in_a_sketch_draws_one_line() {
+        let mut rig = Rig::sketch();
+        rig.drag([-20.0, 3.0, 0.0], [15.0, 8.0, 0.0]);
+        let lines = rig.lines();
+        assert!(matches!(lines.as_slice(), [(a, b)] if near(*a, -20.0, 3.0, 0.5) && near(*b, 15.0, 8.0, 0.5)), "{lines:?}");
+        assert!(rig.h.app.tool.is_none() && rig.h.app.session.active_sketch.is_some(), "the tool stops, the sketch stays");
+        let state = rig.draw.json();
+        assert_eq!((state["last"].as_str(), state["tool"].as_str(), state["shape"].as_bool()), (Some("made"), Some(LINE), Some(false)));
+        assert_eq!(rig.clicks, 0, "the trigger was the drawing's");
+        assert!(rig.draw.readout().is_none(), "nothing drawn now");
+    }
+
+    /// Quick presses with the Line tool draw a polyline, a point each, and a press on its first
+    /// point closes it; its tool then stops.
+    #[test]
+    fn quick_presses_draw_a_polyline_that_closes_on_its_first_point() {
+        let mut rig = Rig::sketch();
+        rig.tap([0.0, 0.0, 0.0]);
+        assert_eq!(rig.draw.json()["polyline"], true);
+        assert_eq!(rig.h.app.tool.as_ref().map(|t| t.pts.len()), Some(1), "the first point stays");
+        rig.tap([20.0, 0.0, 0.0]);
+        rig.tap([20.0, 10.0, 0.0]);
+        assert_eq!(rig.lines().len(), 2);
+        assert!(rig.h.app.tool.is_some(), "still drawing");
+        rig.tap([0.0, 0.0, 0.0]);
+        assert_eq!(rig.lines().len(), 3, "{:?}", rig.lines());
+        assert_eq!(rig.draw.json()["last"], "closed");
+        assert!(rig.h.app.tool.is_none() && rig.h.app.session.active_sketch.is_some());
+    }
+
+    /// B while a polyline is drawn ends it where it is (what was drawn stays, nothing is undone)
+    /// and its tool stops; the next B is Back as ever.
+    #[test]
+    fn b_ends_a_polyline_before_it_is_back() {
+        let mut rig = Rig::sketch();
+        rig.tap([0.0, 0.0, 0.0]);
+        rig.tap([20.0, 0.0, 0.0]);
+        let undo = rig.h.app.session.undo.len();
+        let said = rig.frame(Hands { b: true, ..at(20.0, 10.0, 0.0) }).said;
+        assert!(!rig.buttons[RIGHT][BACK].pressed, "B was the drawing's");
+        assert!(said[RIGHT].is_some());
+        assert_eq!(rig.draw.json()["last"], "ended");
+        assert!(rig.h.app.tool.is_none() && rig.lines().len() == 1 && rig.h.app.session.undo.len() == undo);
+        rig.frame(at(20.0, 10.0, 0.0));
+        rig.frame(Hands { b: true, ..at(20.0, 10.0, 0.0) });
+        assert!(rig.buttons[RIGHT][BACK].pressed, "nothing under way: Back's");
+    }
+
+    /// Left X while the trigger drags a line: a rectangle from where the line began, at once,
+    /// and the next drag draws a rectangle too. Y goes back to the line.
+    #[test]
+    fn x_while_dragging_changes_the_tool_keeping_its_first_point() {
+        let mut rig = Rig::sketch();
+        rig.frame(at(-10.0, -5.0, 0.0));
+        rig.frame(at(-10.0, -5.0, 0.0).pressed());
+        rig.frame(at(10.0, 5.0, 0.0).pressed());
+        let pulses = rig.frame(Hands { x: true, ..at(10.0, 5.0, 0.0).pressed() }).pulses;
+        assert!(pulses[LEFT].is_some());
+        assert_eq!(rig.h.app.tool.as_ref().map(|t| t.cmd), Some("sketch.rectangle.two_point"));
+        rig.frame(at(10.0, 5.0, 0.0));
+        assert_eq!(rig.lines().len(), 4, "a rectangle");
+        assert!(rig.h.app.tool.is_none());
+        assert_eq!(rig.draw.json()["tool"], "sketch.rectangle.two_point", "the tool stays for the next shape");
+        rig.drag([20.0, 0.0, 0.0], [30.0, 10.0, 0.0]);
+        assert_eq!(rig.lines().len(), 8);
+        // Y while dragging: back to the Line.
+        rig.frame(at(40.0, 0.0, 0.0));
+        rig.frame(at(40.0, 0.0, 0.0).pressed());
+        rig.frame(Hands { y: true, ..at(50.0, 0.0, 0.0).pressed() });
+        rig.frame(at(50.0, 0.0, 0.0));
+        assert_eq!(rig.lines().len(), 9);
+        assert_eq!(rig.draw.json()["tool"], LINE);
+    }
+
+    /// Undo is on the left Y out of the box. While the right trigger holds a shape, Y steps the
+    /// drawing tool back and Undo reads it let go (on that press, and until it is let go after),
+    /// so nothing is undone; with no shape held, Y is Undo's again, a press each.
+    #[test]
+    fn the_left_y_cycles_the_tool_while_a_shape_is_held_and_undoes_nothing() {
+        use solidcraft_ui_egui::vr_settings::{Input, VrSettings};
+        assert!(VrSettings::default().undo.reads(LEFT, Input::Secondary), "Undo on the left Y out of the box");
+        let mut rig = Rig::sketch();
+        rig.xy[LEFT][crate::UNDO] = true;
+        rig.draw.current = "sketch.rectangle.two_point";
+        rig.frame(at(-10.0, -5.0, 0.0));
+        rig.frame(at(-10.0, -5.0, 0.0).pressed());
+        rig.frame(at(10.0, 5.0, 0.0).pressed());
+        rig.frame(Hands { y: true, ..at(10.0, 5.0, 0.0).pressed() });
+        assert!(!rig.buttons[LEFT][crate::UNDO].pressed && !rig.buttons[LEFT][crate::UNDO].down, "Y was the drawing's");
+        assert_eq!(rig.h.app.tool.as_ref().map(|t| t.cmd), Some(LINE), "back to the Line");
+        // Let go of the trigger with Y still held: still not Undo's, until Y is let go.
+        rig.frame(Hands { y: true, ..at(10.0, 5.0, 0.0) });
+        assert!(!rig.buttons[LEFT][crate::UNDO].down, "held on from the drawing: not Undo's");
+        rig.frame(at(10.0, 5.0, 0.0));
+        // Nothing held: a fresh Y is Undo's, once a press.
+        rig.frame(Hands { y: true, ..at(10.0, 5.0, 0.0) });
+        assert!(rig.buttons[LEFT][crate::UNDO].pressed, "Undo's");
+        rig.frame(Hands { y: true, ..at(10.0, 5.0, 0.0) });
+        assert!(rig.buttons[LEFT][crate::UNDO].down && !rig.buttons[LEFT][crate::UNDO].pressed, "held: no second press");
+    }
+
+    /// The left trigger held snaps the shape's size to the level's step (1 mm with the stick in
+    /// the middle), and the readout says so; with the stick back the point moves a tenth of the
+    /// ray's movement from where it was.
+    #[test]
+    fn the_left_hand_snaps_the_size_and_sets_it_finely() {
+        let mut rig = Rig::sketch();
+        rig.frame(at(5.0, 30.0, 0.0));
+        rig.frame(at(5.0, 30.0, 0.0).pressed());
+        rig.frame(Hands { left_trigger: true, ..at(15.0, 30.0, 0.0).pressed() });
+        // 23.2 long (the window's grid may hold the end a little off it, never past 23.5).
+        rig.frame(Hands { left_trigger: true, ..at(28.2, 30.0, 0.0).pressed() });
+        let readout = rig.draw.readout().unwrap_or_default().to_string();
+        assert!(readout.contains("23") && readout.contains("snap"), "{readout}");
+        assert_eq!((rig.draw.json()["snap"].as_bool(), rig.draw.json()["level"].as_str()), (Some(true), Some("normal")));
+        rig.frame(Hands { left_trigger: true, ..at(28.2, 30.0, 0.0) });
+        let lines = rig.lines();
+        assert!(matches!(lines.as_slice(), [(a, b)] if near(*a, 5.0, 30.0, 1e-6) && near(*b, 28.0, 30.0, 1e-6)), "{lines:?}");
+        // Fine: the stick back with the end at 15, the ray then moved 10 further: the end at 16.
+        rig.frame(at(5.0, 60.0, 0.0));
+        rig.frame(at(5.0, 60.0, 0.0).pressed());
+        rig.frame(at(15.0, 60.0, 0.0).pressed());
+        rig.frame(Hands { stick: -1.0, ..at(15.0, 60.0, 0.0).pressed() });
+        assert_eq!((rig.draw.json()["level"].as_str(), rig.draw.json()["fine"].as_bool()), (Some("fine"), Some(true)));
+        rig.frame(Hands { stick: -1.0, ..at(25.0, 60.0, 0.0).pressed() });
+        rig.frame(Hands { stick: -1.0, ..at(25.0, 60.0, 0.0) });
+        let lines = rig.lines();
+        assert!(lines.iter().any(|(a, b)| near(*a, 5.0, 60.0, 0.3) && near(*b, 16.0, 60.0, 0.3)), "{lines:?}");
+    }
+
+    /// With nothing open, a press on the block's top face selects it as ever; pressed and dragged
+    /// it opens a sketch on that face and draws a line on it from where the trigger went down to
+    /// where it is let go.
+    #[test]
+    fn a_drag_on_a_flat_face_opens_a_sketch_there_and_draws() {
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length":20,"width":10,"height":5,"corner":[-10,-5,0],"operation":"new_body","body_name":"Block"})).unwrap();
+        h.settle();
+        h.app.set_origin_shown(false);
+        let mut rig = Rig::new(h);
+        rig.tap([4.0, 2.0, 5.0]);
+        assert!(rig.h.app.session.active_sketch.is_none(), "a press only selects");
+        assert!(matches!(rig.h.app.session.selection.as_slice(), [Sel::Face { .. }]), "{:?}", rig.h.app.session.selection);
+        rig.drag([4.0, 2.0, 5.0], [-4.0, -2.0, 5.0]);
+        let ends: Vec<_> = rig.ends().into_iter().map(|(_, _, a, b)| (a, b)).collect();
+        let close = |p: [f64; 3], q: [f64; 3]| (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f64>().sqrt() < 0.5;
+        let (from, to) = ([4.0, 2.0, 5.0], [-4.0, -2.0, 5.0]);
+        // The face's own edges are in the new sketch too (projected, as on the desktop).
+        let drawn: Vec<_> = ends.iter().filter(|(a, b)| (close(*a, from) && close(*b, to)) || (close(*b, from) && close(*a, to))).collect();
+        assert_eq!(drawn.len(), 1, "{ends:?}");
+        assert!(rig.h.app.tool.is_none() && rig.h.app.session.active_sketch.is_some(), "the sketch stays open");
+    }
+
+    /// The readout says the tool and the shape's sizes: a rectangle's width and height.
+    #[test]
+    fn the_readout_says_the_tool_and_the_shapes_sizes() {
+        let mut rig = Rig::sketch();
+        rig.draw.current = "sketch.rectangle.two_point";
+        rig.frame(at(0.0, 0.0, 0.0));
+        rig.frame(at(0.0, 0.0, 0.0).pressed());
+        rig.frame(at(20.0, 10.0, 0.0).pressed());
+        let name = bridge::name(&rig.h.app, "sketch.rectangle.two_point");
+        let mm = |v: f64| solidcraft_ui_egui::prefs::show_mm(&rig.h.app, v, 1);
+        let words = solidcraft_ui_text::format("vr.draw_box", &[("tool", &name), ("width", &mm(20.0)), ("height", &mm(10.0))]);
+        assert_eq!(rig.draw.readout(), Some(words.as_str()));
+        assert_eq!(rig.draw.json()["readout"], words);
+        assert_eq!(shape_of("sketch.circle.center"), Some(Shape::Circle));
+        assert_eq!(shape_of("sketch.dimension"), None);
+    }
+
+    /// The shape's sizes stand at the shape in the room as it is drawn (`labels`): a rectangle's
+    /// width at the middle of its side along x through the first corner, its height at the middle
+    /// of its side along y through the corner being placed, each along its side; the controller
+    /// keeps the tool and no size. Nothing stands before a shape is under way.
+    #[test]
+    fn the_shapes_sizes_stand_at_the_shape() {
+        let mut rig = Rig::sketch();
+        rig.draw.current = "sketch.rectangle.two_point";
+        rig.frame(at(0.0, 0.0, 0.0));
+        assert!(rig.draw.labels(&rig.h.app, &ROOM).is_empty(), "nothing drawn yet");
+        rig.frame(at(0.0, 0.0, 0.0).pressed());
+        rig.frame(at(20.0, 10.0, 0.0).pressed());
+        let mm = |v: f64| solidcraft_ui_egui::prefs::show_mm(&rig.h.app, v, 1);
+        let labels = rig.draw.labels(&rig.h.app, &ROOM);
+        let words: Vec<&str> = labels.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(words, [mm(20.0), mm(10.0)]);
+        let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-6);
+        assert!(near(labels[0].at, ROOM.apply([10.0, 0.0, 0.0])) && near(labels[1].at, ROOM.apply([20.0, 5.0, 0.0])), "{labels:?}");
+        assert!(labels[0].along.is_some_and(|a| a[1].abs() < 1e-9 && a[0].abs() > 0.0), "along x: {labels:?}");
+        assert!(labels[1].along.is_some_and(|a| a[0].abs() < 1e-9 && a[1].abs() > 0.0), "along y: {labels:?}");
+        let (cmd, hint) = rig.draw.controller(&rig.h.app).expect("a shape under way");
+        assert_eq!(cmd, "sketch.rectangle.two_point");
+        assert!(hint.is_none_or(|h| !h.contains(&mm(10.0))), "no size at the controller");
+    }
+
+    /// B pressed while an element is being drawn, and held for frames as a thumb holds it, ends
+    /// that element only: no press of it reaches Back (nothing is undone), and a trigger still
+    /// held after starts nothing. A fresh press of B after the shape is finished is Back's.
+    #[test]
+    fn b_while_drawing_cancels_the_element_and_never_reaches_back() {
+        let b = |h: Hands| Hands { b: true, ..h };
+        // Held three frames, then let go.
+        let hold_b = |rig: &mut Rig, h: Hands| {
+            for _ in 0..3 {
+                rig.frame(b(h));
+            }
+            rig.frame(h);
+        };
+        // Mid-drag, the trigger held through B and after it.
+        let mut rig = Rig::sketch();
+        let undo = rig.h.app.session.undo.len();
+        rig.frame(at(-8.0, 3.0, 0.0));
+        rig.frame(at(-8.0, 3.0, 0.0).pressed());
+        rig.frame(at(10.0, 3.0, 0.0).pressed());
+        hold_b(&mut rig, at(10.0, 3.0, 0.0).pressed());
+        rig.frame(at(12.0, 3.0, 0.0).pressed());
+        rig.frame(at(12.0, 3.0, 0.0));
+        assert_eq!((rig.backs, rig.lines().len(), rig.h.app.session.undo.len()), (0, 0, undo), "{}", rig.draw.json());
+        assert!(rig.h.app.tool.is_none() && rig.h.app.session.active_sketch.is_some());
+        // After a quick press: the Line's first point, a rectangle's first corner.
+        for tool in [LINE, "sketch.rectangle.two_point"] {
+            let mut rig = Rig::sketch();
+            rig.draw.current = tool;
+            let undo = rig.h.app.session.undo.len();
+            rig.tap([-8.0, 3.0, 0.0]);
+            assert_eq!(bridge::points(&rig.h.app).len(), 1, "{tool}");
+            hold_b(&mut rig, at(-8.0, 3.0, 0.0));
+            assert_eq!((rig.backs, rig.lines().len(), rig.h.app.session.undo.len()), (0, 0, undo), "{tool}");
+            assert!(rig.h.app.tool.is_none(), "{tool}: its tool stops");
+        }
+        // Mid-polyline: the segment drawn stays.
+        let mut rig = Rig::sketch();
+        rig.tap([-8.0, 3.0, 0.0]);
+        rig.tap([12.0, 3.0, 0.0]);
+        let undo = rig.h.app.session.undo.len();
+        hold_b(&mut rig, at(12.0, 13.0, 0.0));
+        assert_eq!((rig.backs, rig.lines().len(), rig.h.app.session.undo.len()), (0, 1, undo));
+        // An arc waiting for the point it passes through.
+        let mut rig = Rig::sketch();
+        rig.draw.current = "sketch.arc.three_point";
+        let undo = rig.h.app.session.undo.len();
+        rig.drag([-8.0, 3.0, 0.0], [12.0, 3.0, 0.0]);
+        assert_eq!(bridge::points(&rig.h.app).len(), 2);
+        hold_b(&mut rig, at(2.0, 9.0, 0.0));
+        assert_eq!((rig.backs, rig.h.app.session.undo.len()), (0, undo));
+        assert!(rig.h.app.tool.is_none() && rig.ends().is_empty());
+        // A fresh press after the shape is finished is Back's: with nothing open or running it
+        // does nothing, and the shape stays (Undo is the left Y's).
+        rig.drag([-8.0, 3.0, 0.0], [12.0, 3.0, 0.0]);
+        rig.tap([2.0, 9.0, 0.0]);
+        let made = rig.h.app.session.undo.len();
+        assert!(made > undo && rig.h.app.tool.is_none());
+        hold_b(&mut rig, at(2.0, 9.0, 0.0));
+        assert_eq!((rig.backs, rig.h.app.session.undo.len()), (1, made), "one press of Back, nothing undone");
+    }
+
+    /// B right after a drag on a face opened a sketch there, the trigger still held: the element
+    /// is dropped, the sketch stays open and nothing is undone.
+    #[test]
+    fn b_after_a_face_drag_opened_its_sketch_undoes_nothing() {
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length":20,"width":10,"height":5,"corner":[-10,-5,0],"operation":"new_body","body_name":"Block"})).unwrap();
+        h.settle();
+        h.app.set_origin_shown(false);
+        let mut rig = Rig::new(h);
+        rig.frame(at(4.0, 2.0, 5.0));
+        rig.frame(at(4.0, 2.0, 5.0).pressed());
+        rig.frame(at(-4.0, -2.0, 5.0).pressed());
+        assert!(rig.h.app.session.active_sketch.is_some(), "the sketch opened");
+        let undo = rig.h.app.session.undo.len();
+        let lines = rig.lines().len();
+        for _ in 0..3 {
+            rig.frame(Hands { b: true, ..at(-4.0, -2.0, 5.0).pressed() });
+        }
+        rig.frame(at(-4.0, -2.0, 5.0).pressed());
+        rig.frame(at(-4.0, -2.0, 5.0));
+        assert_eq!((rig.backs, rig.h.app.session.undo.len(), rig.lines().len()), (0, undo, lines));
+        assert!(rig.h.app.session.active_sketch.is_some() && rig.h.app.tool.is_none());
+    }
+
+    /// The point drawn snaps onto an end within reach, the first one of a press too, with a mark
+    /// in the room where (first in the preview's lines) and the readout naming it; with nothing
+    /// near there is no mark. A press on a face that opens a sketch puts its first point on the
+    /// face's corner when it went down near it.
+    #[test]
+    fn the_drawn_point_snaps_and_the_headset_shows_where() {
+        let mut rig = Rig::sketch();
+        rig.drag([5.0, 30.0, 0.0], [25.0, 30.0, 0.0]);
+        assert_eq!(rig.lines().len(), 1);
+        // Near the line's end (1.1 mm off at 100: 0.6°): the snap shows before the press.
+        rig.frame(at(25.8, 30.7, 0.0));
+        assert_eq!(rig.draw.json()["snapped"]["kind"], "end", "{}", rig.draw.json());
+        let mark = rig.design.preview.first().copied().expect("a mark");
+        let mid = [0, 1, 2].map(|k| (mark[0][k] + mark[1][k]) * 0.5);
+        assert!((mid[0] - 25.0).abs() < 0.05 && (mid[1] - 30.0).abs() < 0.05, "at the end: {mark:?}");
+        let end = solidcraft_ui_text::tr(bridge::SnapKind::End.words()).to_string();
+        assert!(rig.draw.readout().is_some_and(|r| r.contains(&end)), "{:?}", rig.draw.readout());
+        // Pressed there and dragged away: the new line starts on that end exactly.
+        rig.frame(at(25.8, 30.7, 0.0).pressed());
+        rig.frame(at(25.8, 45.0, 0.0).pressed());
+        rig.frame(at(25.8, 45.0, 0.0));
+        let lines = rig.lines();
+        assert!(lines.iter().any(|(a, b)| near(*a, 25.0, 30.0, 1e-9) && (b[1] - 45.0).abs() < 0.5), "{lines:?}");
+        // Nothing near: no snap, no mark.
+        rig.frame(at(-40.0, -40.0, 0.0));
+        assert!(rig.draw.json()["snapped"].is_null());
+        // A face drag beginning near the face's corner starts on the corner: 2.55 mm off it at
+        // 100 (1.46°), and 1.8 off its edges, so that the ray is still on the face as it goes down.
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length":20,"width":10,"height":5,"corner":[-10,-5,0],"operation":"new_body","body_name":"Block"})).unwrap();
+        h.settle();
+        h.app.set_origin_shown(false);
+        let mut rig = Rig::new(h);
+        rig.drag([8.2, 3.2, 5.0], [0.0, 0.0, 5.0]);
+        let ends: Vec<_> = rig.ends().into_iter().map(|(_, _, a, b)| (a, b)).collect();
+        let at_corner = |p: [f64; 3]| (p[0] - 10.0).abs() < 1e-6 && (p[1] - 5.0).abs() < 1e-6 && (p[2] - 5.0).abs() < 1e-6;
+        let to_middle = |p: [f64; 3]| p[0].abs() < 0.5 && p[1].abs() < 0.5;
+        assert!(ends.iter().any(|(a, b)| (at_corner(*a) && to_middle(*b)) || (at_corner(*b) && to_middle(*a))), "{ends:?}");
+    }
+
+    /// A rectangle sketched on XY, the sketch open, nothing running.
+    fn rectangles(corners: &[([f64; 2], [f64; 2])]) -> Rig {
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        for (p0, p1) in corners {
+            h.app.run("sketch.rectangle.two_point", json!({"p0": p0, "p1": p1})).unwrap();
+        }
+        h.settle();
+        Rig::new(h)
+    }
+
+    /// The Extrude dialog's picks.
+    fn extruding(rig: &Rig) -> Option<usize> {
+        rig.h
+            .app
+            .dialog
+            .as_ref()
+            .filter(|d| matches!(d.kind, solidcraft_ui_egui::dialogs::Kind::Extrude { .. }))
+            .map(|d| d.inputs.first().map_or(0, |i| i.items.len()))
+    }
+
+    /// With nothing open, the trigger held on a shown sketch's closed shape selects it as ever, and
+    /// the hand moved across the sketch's plane past the threshold starts Extrude on it, the hand
+    /// going on pulling its distance; a hand that only slides along the plane pulls nothing.
+    #[test]
+    fn pulling_a_shown_sketchs_closed_shape_with_the_trigger_starts_extrude() {
+        let mut rig = rectangles(&[([0.0, 0.0], [20.0, 10.0])]);
+        rig.h.app.run("sketch.finish", json!({})).unwrap();
+        rig.h.settle();
+        assert!(rig.h.app.session.active_sketch.is_none());
+        rig.frame(at(5.0, 5.0, 0.0));
+        rig.frame(at(5.0, 5.0, 0.0));
+        assert!(bridge::profile_over(&rig.h.app).is_some(), "the pointer is on the closed shape");
+        rig.frame(at(5.0, 5.0, 0.0).pressed());
+        assert_eq!(rig.draw.json()["press"]["stage"], "profile", "{}", rig.draw.json());
+        rig.frame(at(5.01, 5.0, 0.0).pressed());
+        assert_eq!(extruding(&rig), None, "slid along the plane: no pull");
+        rig.frame(Hands { lift: 0.02, ..at(5.0, 5.0, 0.0).pressed() });
+        assert_eq!(extruding(&rig), Some(1), "Extrude on the shape: {}", rig.draw.json());
+        assert_eq!(rig.draw.json()["last"], "pulled");
+        for lift in [2.0, 6.0, 10.0, 10.0] {
+            rig.frame(Hands { lift, ..at(5.0, 5.0, 0.0).pressed() });
+        }
+        let pull = &rig.handles.json()["pull"];
+        assert_eq!(pull["by"], "trigger", "{pull}");
+        assert!((pull["value"].as_f64().unwrap().abs() - 10.0).abs() < 0.1, "{pull}");
+        rig.frame(Hands { lift: 10.0, ..at(5.0, 5.0, 0.0) });
+        assert_eq!(extruding(&rig), Some(1), "let go, Extrude stays open");
+    }
+
+    /// The trigger held in a closed region and the hand pulled back along its aim past the
+    /// threshold: nothing is drawn (the press's point is dropped, no undo step but the sketch's own
+    /// finish, as Extrude started from the window makes it), Extrude opens on the region, and the
+    /// hand goes on pulling its distance with the trigger: 10 more hand, 10 mm. Let go, Extrude
+    /// stays open.
+    #[test]
+    fn pulling_a_region_with_the_trigger_starts_extrude_on_it() {
+        let mut rig = rectangles(&[([0.0, 0.0], [20.0, 10.0])]);
+        // What Extrude started from the window on the same profile leaves in the history.
+        let mut window = Harness::new();
+        window.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        window.app.run("sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [20, 10]})).unwrap();
+        window.settle();
+        let sketch = window.app.session.active_sketch.unwrap();
+        window.app.run("select.set", json!({"items": [Sel::Profile { sketch, index: 0 }]})).unwrap();
+        window.app.start("solid.extrude");
+        let expected = window.app.session.undo.len();
+        rig.frame(at(5.0, 5.0, 0.0));
+        rig.frame(at(5.0, 5.0, 0.0).pressed());
+        assert_eq!(bridge::points(&rig.h.app).len(), 1, "a press puts its point down first");
+        rig.frame(Hands { lift: 0.01, ..at(5.0, 5.0, 0.0).pressed() });
+        assert_eq!(extruding(&rig), None, "1 cm: not yet");
+        rig.frame(Hands { lift: 0.02, ..at(5.0, 5.0, 0.0).pressed() });
+        assert_eq!(extruding(&rig), Some(1), "Extrude on the profile: {}", rig.draw.json());
+        assert_eq!(rig.draw.json()["last"], "pulled");
+        assert!(rig.h.app.session.active_sketch.is_none() && rig.h.app.tool.is_none(), "the sketch finished");
+        assert_eq!(rig.h.app.session.undo.len(), expected, "no step of the press");
+        let state = rig.h.app.session.model.state();
+        let curves = state.sketches.iter().map(|s| s.sketch.curves.len()).sum::<usize>();
+        assert_eq!(curves, 4, "nothing drawn");
+        for lift in [2.0, 6.0, 10.0, 10.0] {
+            rig.frame(Hands { lift, ..at(5.0, 5.0, 0.0).pressed() });
+        }
+        let pull = &rig.handles.json()["pull"];
+        assert_eq!(pull["by"], "trigger", "{pull}");
+        // Toward the hand's side of the plane, whichever way Extrude's arrow points.
+        assert!((pull["value"].as_f64().unwrap().abs() - 10.0).abs() < 0.1, "{pull}");
+        rig.frame(Hands { lift: 10.0, ..at(5.0, 5.0, 0.0) });
+        assert!(rig.handles.json()["pull"].is_null());
+        assert_eq!(extruding(&rig), Some(1), "let go, Extrude stays open");
+        assert_eq!((rig.clicks, rig.backs), (0, 0));
+    }
+
+    /// The ray swept past the drawing's threshold first: a drawing, never a pull; and a quick
+    /// press in a region is a point of the drawing tool as ever.
+    #[test]
+    fn a_sweep_first_draws_in_a_region() {
+        let mut rig = rectangles(&[([0.0, 0.0], [20.0, 10.0])]);
+        rig.frame(at(5.0, 5.0, 0.0));
+        rig.frame(at(5.0, 5.0, 0.0).pressed());
+        rig.frame(at(15.0, 5.0, 0.0).pressed());
+        rig.frame(Hands { lift: 0.05, ..at(15.0, 5.0, 0.0).pressed() });
+        rig.frame(Hands { lift: 0.05, ..at(15.0, 5.0, 0.0) });
+        assert_eq!(extruding(&rig), None);
+        assert_eq!(rig.lines().len(), 5, "a line drawn in the rectangle");
+        rig.tap([5.0, 5.0, 0.0]);
+        assert_eq!((extruding(&rig), bridge::points(&rig.h.app).len()), (None, 1), "a press: a point");
+    }
+
+    /// With several profiles selected and the press in one of them, the pull extrudes them all.
+    #[test]
+    fn a_pull_extrudes_every_profile_selected() {
+        let mut rig = rectangles(&[([0.0, 0.0], [10.0, 10.0]), ([20.0, 0.0], [30.0, 10.0])]);
+        let sketch = rig.h.app.session.active_sketch.unwrap();
+        let items = [Sel::Profile { sketch, index: 0 }, Sel::Profile { sketch, index: 1 }];
+        rig.h.app.run("select.set", json!({"items": items})).unwrap();
+        rig.frame(at(5.0, 5.0, 0.0));
+        rig.frame(at(5.0, 5.0, 0.0).pressed());
+        rig.frame(Hands { lift: 0.03, ..at(5.0, 5.0, 0.0).pressed() });
+        assert_eq!(extruding(&rig), Some(2), "{}", rig.draw.json());
+    }
+}

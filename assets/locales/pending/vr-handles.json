@@ -1,0 +1,10 @@
+{
+  "en": {
+    "prefs.vr.handles": "Handles on the model",
+    "prefs.vr.handles_hint": "While a tool runs, its values stand on the model: an arrow for a distance, an outline for an angle. Point at one and hold the trigger, or touch it with the grab sphere and hold the grip, then move the hand. The other hand's stick held forward moves it ten times as far, held back a tenth; the other hand's trigger held snaps to steps, and its grip still moves the model."
+  },
+  "de": {
+    "prefs.vr.handles": "Griffe am Modell",
+    "prefs.vr.handles_hint": "Während ein Werkzeug läuft, stehen seine Werte am Modell: ein Pfeil für einen Abstand, ein Umriss für einen Winkel. Auf einen zeigen und den Trigger halten, oder ihn mit der Greifkugel berühren und den Griff halten, dann die Hand bewegen. Der Stick der anderen Hand, nach vorn gehalten, bewegt ihn zehnmal so weit, nach hinten ein Zehntel; der Trigger der anderen Hand, gehalten, rastet auf Schritte ein, und ihr Griff bewegt weiter das Modell."
+  }
+}

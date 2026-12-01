@@ -276,6 +276,7 @@ pub fn expr_row_positive(ui: &mut Ui, label: &str, value: &mut String) -> bool {
         if let Some(scrub) = scrub {
             super::fields::scrub(ui, scrub, value, true);
         }
+        super::hand_scrub::mark_next(ui, None, true);
         super::field(ui, value)
     })
 }
@@ -302,6 +303,7 @@ pub fn hint_row_positive(ui: &mut Ui, label: &str, value: &mut String, hint: &st
         if let Some(scrub) = scrub {
             super::fields::scrub(ui, scrub, value, true);
         }
+        super::hand_scrub::mark_next(ui, None, true);
         super::hint_field(ui, value, hint)
     })
 }

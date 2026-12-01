@@ -1,0 +1,38 @@
+{
+  "en": {
+    "vr.sketch_dimension": "Dimension",
+    "vr.sketch_dimension_added": "Dimension added",
+    "vr.sketch_dimension_armed": "Dimension (armed)",
+    "vr.sketch_dimension_cancelled": "Dimension taken back",
+    "vr.sketch_dimension_conflicts": "That dimension conflicts with the sketch constraints",
+    "vr.sketch_dimension_gone": "That dimension is not in the open sketch",
+    "vr.sketch_dimension_next": "{tool} · pick one more",
+    "vr.sketch_dimension_off": "Dimension disarmed",
+    "vr.sketch_dimension_on": "Dimension armed: pick with the grip, B to stop",
+    "vr.sketch_dimension_positive": "Enter a dimension greater than zero",
+    "vr.sketch_dimension_value": "{tool} · {value}",
+    "vr.sketch_deleted": "Deleted",
+    "vr.sketch_driven": "A driven dimension measures the sketch: it has no value to change",
+    "vr.sketch_moved": "Moved by {x}, {y}",
+    "vr.sketch_turned": "{moved} · turned {angle}",
+    "vr.sketch_nothing_deleted": "Nothing to delete"
+  },
+  "de": {
+    "vr.sketch_dimension": "Bemaßung",
+    "vr.sketch_dimension_added": "Bemaßung hinzugefügt",
+    "vr.sketch_dimension_armed": "Bemaßung (aktiviert)",
+    "vr.sketch_dimension_cancelled": "Bemaßung zurückgenommen",
+    "vr.sketch_dimension_conflicts": "Diese Bemaßung widerspricht den Abhängigkeiten der Skizze",
+    "vr.sketch_dimension_gone": "Diese Bemaßung ist nicht in der offenen Skizze",
+    "vr.sketch_dimension_next": "{tool} · noch eins wählen",
+    "vr.sketch_dimension_off": "Bemaßung deaktiviert",
+    "vr.sketch_dimension_on": "Bemaßung aktiviert: mit dem Griff wählen, B zum Beenden",
+    "vr.sketch_dimension_positive": "Eine Bemaßung größer als null eingeben",
+    "vr.sketch_dimension_value": "{tool} · {value}",
+    "vr.sketch_deleted": "Gelöscht",
+    "vr.sketch_driven": "Eine getriebene Bemaßung misst die Skizze: Sie hat keinen Wert zum Ändern",
+    "vr.sketch_moved": "Verschoben um {x}, {y}",
+    "vr.sketch_turned": "{moved} · gedreht um {angle}",
+    "vr.sketch_nothing_deleted": "Nichts zu löschen"
+  }
+}

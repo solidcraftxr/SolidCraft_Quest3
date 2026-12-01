@@ -15,3 +15,5 @@ solidcraft-xr = { workspace = true }
 # The controllers' models the VR software hands out: core glTF, pictures as PNG
 gltf = { workspace = true, features = ["utils"] }
 image = { workspace = true }
+# A model whose pictures it cannot read (KTX2) is read again with them taken out of its JSON
+serde_json = { workspace = true }

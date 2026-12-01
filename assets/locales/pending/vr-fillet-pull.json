@@ -1,0 +1,18 @@
+{
+  "en": {
+    "prefs.vr.tangent_chain": "Tangent chain",
+    "prefs.vr.tangent_chain_auto": "Automatic",
+    "prefs.vr.tangent_chain_hint": "Fillet and Chamfer in the headset. Automatic: with one edge picked they follow its tangent chain, with more (a corner's edges, a face) they round exactly those, until the box is changed by hand. Tool's default leaves the box as the tool has it.",
+    "prefs.vr.tangent_chain_tool": "Tool's default",
+    "vr.round_chamfer": "Chamfer",
+    "vr.round_fillet": "Fillet"
+  },
+  "de": {
+    "prefs.vr.tangent_chain": "Tangentenkette",
+    "prefs.vr.tangent_chain_auto": "Automatisch",
+    "prefs.vr.tangent_chain_hint": "Abrunden und Fase im Headset. Automatisch: Mit einer gewählten Kante folgen sie ihrer Tangentenkette, mit mehreren (den Kanten einer Ecke, einer Fläche) runden sie genau diese, bis das Kästchen von Hand geändert wird. Vorgabe des Werkzeugs lässt das Kästchen, wie das Werkzeug es hat.",
+    "prefs.vr.tangent_chain_tool": "Vorgabe des Werkzeugs",
+    "vr.round_chamfer": "Fase",
+    "vr.round_fillet": "Abrundung"
+  }
+}

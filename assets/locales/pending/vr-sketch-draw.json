@@ -1,0 +1,32 @@
+{
+  "en": {
+    "vr.arc_context_sketch": "Sketch",
+    "vr.arc_context_sketch_selection": "Sketch selection",
+    "vr.draw_arc": "{tool} · R {radius} · {angle}",
+    "vr.draw_box": "{tool} · {width} × {height}",
+    "vr.draw_circle": "{tool} · Ø{diameter}",
+    "vr.draw_closed": "Outline closed",
+    "vr.draw_ended": "Drawing ended",
+    "vr.draw_length": "{tool} · {length}",
+    "vr.draw_line": "{tool} · {length} · {angle}",
+    "vr.draw_radius": "{tool} · R {radius}",
+    "vr.draw_slot": "{tool} · {length} × {width}",
+    "vr.draw_snapped": "{value} · {snap}",
+    "vr.relation_added": "{relation} added",
+    "vr.relation_apply_hint": "A",
+    "vr.relation_refused": "{relation} not added: {why}",
+    "vr.relation_unfit": "{relation} does not fit what is selected",
+    "vr.snap_centre": "Centre",
+    "vr.snap_corner": "Corner",
+    "vr.snap_curve": "On curve",
+    "vr.snap_edge": "On edge",
+    "vr.snap_edge_centre": "Edge centre",
+    "vr.snap_edge_middle": "Edge middle",
+    "vr.snap_end": "End",
+    "vr.snap_midpoint": "Midpoint",
+    "vr.snap_origin": "Origin",
+    "vr.snap_point": "Point",
+    "vr.stick_relation_before": "Relation before",
+    "vr.stick_relation_next": "Next relation"
+  }
+}
