@@ -60,6 +60,7 @@ pub mod scrub;
 pub mod section;
 pub mod sketch_draw;
 pub mod tool_arc;
+pub mod tool_picker;
 pub mod tune;
 
 /// Small vector helpers for the room's metres.

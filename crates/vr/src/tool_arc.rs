@@ -244,6 +244,11 @@ pub const LEAVE_AT: f64 = 0.07;
 /// Browser menu's `CLOSE_SMALL`.
 pub const LEAVE_SMALL: f64 = 0.5;
 
+/// While the arc is arranged, two presses of its own button within this long of each other
+/// (seconds) make the tool the hand is on the one the arc opens on (its home). A press let go
+/// within this long moves nothing: what it picked up goes back where it was.
+pub const HOME_DOUBLE_SECONDS: f64 = 0.35;
+
 /// The arc's tunable numbers. Out-of-range numbers are held to the limits each one names, and a
 /// number that is not one counts as the default.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -507,6 +512,9 @@ pub struct Layout {
     pub items: Vec<Item>,
     pub focus: usize,
     pub changed: bool,
+    /// The home was chosen while arranging (a double press of the arc's button): kept even with
+    /// the tab's own row.
+    pub homed: bool,
 }
 
 /// How one place of the row is moving: a tool's or, while the arc is arranged, a "+"'s or
@@ -651,7 +659,9 @@ enum Cell {
     Tool(usize),
     /// While arranged: the column's "+".
     Add,
-    /// While arranged: the palette's tool at this index, offered by a "+".
+    /// While arranged: the palette's tool at this index, offered by a "+". No longer shown: the
+    /// "+"s offer their tools in the host's tool picker (`tool_picker`).
+    #[allow(dead_code)]
     Offer(usize),
 }
 
@@ -739,6 +749,19 @@ struct Editor {
     remove_was: bool,
     /// Something was changed.
     changed: bool,
+    /// The "+" whose tool picker is open (`ToolArc::picking`), and whether the host is still to
+    /// be told it was asked for ([`ToolArc::take_ask`]).
+    picking: Option<AddTo>,
+    asked: bool,
+    /// The arc's own button as last read, when it last went down (seconds since opening), and
+    /// when the last quick press of it (let go within [`HOME_DOUBLE_SECONDS`]) went down.
+    button_was: bool,
+    button_at: f64,
+    tapped: Option<f64>,
+    /// The home was chosen by a double press: the item, for the host to say once
+    /// ([`ToolArc::homed`]), and that it was at all ([`Layout::homed`]).
+    homed: Option<usize>,
+    home_set: bool,
 }
 
 /// Where the row is and what the hand has picked on it.
@@ -800,7 +823,8 @@ struct Row {
     column_shift: f64,
     /// How far the hand has pointed past an end of the row toward closing the arc (0 to 1:
     /// [`ToolArc::leaving`]), and whether it has been within [`LEAVE_FROM`] of the row's ends, on
-    /// the row, since it last could not close it: only then does going past an end count.
+    /// the row or an end's column, since it last could not close it: only then does going past an
+    /// end count.
     leaving: f64,
     leave_armed: bool,
     /// The open column's place of the row, side and picked card; `None` while no column with
@@ -1064,19 +1088,28 @@ impl ToolArc {
     /// other way, so a card comes under the pointer every [`SPACING`] / (1 + slide) of that
     /// travel, and the first and last cards are under it at fixed crossings; how far the
     /// crossing is past those is the overshoot, whatever the row's easing is doing. It counts
-    /// only along the row: not with the hand raised or lowered toward a column (until it has
-    /// come back within [`LEAVE_FROM`] of the row's ends, so lowering it far past an end closes
-    /// nothing), and not while the arc is arranged, whose "+"s stand at its ends.
+    /// along the row, and with the hand raised or lowered toward the column of the row's first
+    /// card (past that end only) or of its last (past that end only): the crossing is level, so
+    /// reaching up or down a column moves it not. Not up or down any other column (and from
+    /// there only once it has come back within [`LEAVE_FROM`] of the row's ends), and not while
+    /// the arc is arranged, whose "+"s stand at its ends.
     fn leave(&mut self, tuned: &Tuned) {
         let Some(last) = self.items.len().checked_sub(1) else { return };
         let r = &mut self.row;
-        if self.edit.is_some() || r.side.is_some() || r.pick.is_some() || !r.crossing.is_finite() {
+        let raised = r.side.is_some() || r.pick.is_some();
+        let end = [r.hovered == 0, r.hovered == last];
+        if self.edit.is_some() || (raised && !end[0] && !end[1]) || !r.crossing.is_finite() {
             (r.leaving, r.leave_armed) = (0.0, false);
             return;
         }
         let reach = SPACING / (1.0 + tuned.slide);
         let (first, last) = (-r.centre * reach, (last as f64 - r.centre) * reach);
-        let over = (first - r.crossing).max(r.crossing - last);
+        // Up or down an end's column, only past that end counts.
+        let over = match (raised, end) {
+            (true, [true, false]) => first - r.crossing,
+            (true, [false, true]) => r.crossing - last,
+            _ => (first - r.crossing).max(r.crossing - last),
+        };
         let (from, at) = (crate::tune!(LEAVE_FROM), crate::tune!(LEAVE_AT));
         r.leave_armed |= over < from;
         let gone = if at > from {
@@ -1211,6 +1244,13 @@ impl ToolArc {
             grab_was: true,
             remove_was: true,
             changed: false,
+            picking: None,
+            asked: false,
+            button_was: true,
+            button_at: 0.0,
+            tapped: None,
+            homed: None,
+            home_set: false,
         });
         true
     }
@@ -1225,7 +1265,93 @@ impl ToolArc {
         // they stand.
         self.renumber(-1.0);
         self.phase = Phase::Closing { chosen: None, flight: None, time: 0.0 };
-        Some(Layout { items: self.items.clone(), focus: self.focus, changed: edit.changed })
+        Some(Layout { items: self.items.clone(), focus: self.focus, changed: edit.changed, homed: edit.home_set })
+    }
+
+    /// The "+" whose tool picker was asked for since this was last asked (the hand pressed it with
+    /// room left there): the host opens its picker. `None` otherwise.
+    pub fn take_ask(&mut self) -> Option<AddTo> {
+        let edit = self.edit.as_mut()?;
+        if std::mem::take(&mut edit.asked) { edit.picking } else { None }
+    }
+
+    /// The "+" whose tool picker is open: meanwhile the arc's own gestures do nothing
+    /// ([`ToolArc::edit`]).
+    pub fn picking(&self) -> Option<AddTo> {
+        self.edit.as_ref().and_then(|e| e.picking)
+    }
+
+    /// The tool picker closed with nothing added.
+    pub fn end_picking(&mut self) {
+        if let Some(edit) = self.edit.as_mut() {
+            (edit.picking, edit.asked) = (None, false);
+        }
+    }
+
+    /// The tool `id` chosen in the open picker added where its "+" stands (as a palette pick
+    /// adds it), and the picker closed. Whether it was added.
+    pub fn add_picked(&mut self, id: &str) -> bool {
+        let Some(to) = self.picking() else { return false };
+        self.end_picking();
+        let Some(tool) = self.palette().iter().position(|t| t == id) else { return false };
+        self.add(tool, to)
+    }
+
+    /// The tools the "+" that adds `to` a place offers, in the palette's order: those not in the
+    /// row (for its ends, while it has room), or not in the column nor its row tool (while it has
+    /// room). Empty while not arranged.
+    pub fn offered(&self, to: AddTo) -> Vec<&str> {
+        let Some(edit) = &self.edit else { return Vec::new() };
+        let picks = match to {
+            AddTo::End { .. } => self.row_offers(),
+            AddTo::Column { item, up } => {
+                let Some(it) = self.items.get(item) else { return Vec::new() };
+                let column = if up { &it.up } else { &it.down };
+                if column.len() >= MAX_COLUMN {
+                    return Vec::new();
+                }
+                offers(&edit.tools, |id| id == it.id || column.iter().any(|c| c == id))
+            }
+        };
+        picks.into_iter().filter_map(|k| edit.tools.get(k).map(String::as_str)).collect()
+    }
+
+    /// The row item made the home by a double press of the arc's button since this was last
+    /// asked, for the host to say once.
+    pub fn homed(&mut self) -> Option<usize> {
+        self.edit.as_mut()?.homed.take()
+    }
+
+    /// The tool the hand is on (a row item, or its column's entry: its item) made the one the arc
+    /// opens on. Whether there was one.
+    fn set_home(&mut self) -> bool {
+        let item = match self.hovered() {
+            Some(Entry::Item(i)) => i,
+            Some(Entry::Column { item, .. }) => item,
+            _ => return false,
+        };
+        if item >= self.items.len() {
+            return false;
+        }
+        self.focus = item;
+        if let Some(edit) = self.edit.as_mut() {
+            edit.changed = true;
+            edit.homed = Some(item);
+            edit.home_set = true;
+        }
+        true
+    }
+
+    /// The "+" that adds `to` a place pressed: its tool picker is asked for, where it offers
+    /// anything. Whether it was.
+    fn ask(&mut self, to: AddTo) -> bool {
+        if self.offered(to).is_empty() {
+            return false;
+        }
+        if let Some(edit) = self.edit.as_mut() {
+            (edit.picking, edit.asked, edit.carried) = (Some(to), true, None);
+        }
+        true
     }
 
     /// Every frame while the arc is arranged, after [`ToolArc::update`]: how far the trigger is
@@ -1239,14 +1365,42 @@ impl ToolArc {
         if !self.is_open() {
             return None;
         }
+        let now = self.row.open_time;
         let edit = self.edit.as_mut()?;
         let trigger = if trigger.is_finite() { trigger } else { 0.0 };
         edit.trigger = if edit.trigger { trigger > TRIGGER_OFF } else { trigger > TRIGGER_ON };
         let grab = edit.trigger || button;
         let (pressed, released) = (grab && !edit.grab_was, !grab && edit.grab_was);
         let removed = remove && !edit.remove_was;
+        let (button_down, button_up) = (button && !edit.button_was, !button && edit.button_was);
         edit.grab_was = grab;
         edit.remove_was = remove;
+        edit.button_was = button;
+        // While the tool picker is open the hand's gestures are the picker's.
+        if edit.picking.is_some() {
+            return None;
+        }
+        let window = crate::tune!(HOME_DOUBLE_SECONDS).max(0.0);
+        // The button's second quick press: the tool the hand is on becomes the home.
+        let double = button_down && edit.tapped.is_some_and(|at| now - at <= window);
+        if button_down {
+            edit.button_at = now;
+        }
+        if button_up && now - edit.button_at <= window {
+            // A quick press and let go (the first of a double, or a tap): what it picked up goes
+            // back where it was, nothing moved.
+            edit.tapped = Some(edit.button_at);
+            if !edit.trigger {
+                edit.carried = None;
+            }
+        }
+        if double {
+            edit.tapped = None;
+            edit.carried = None;
+            if self.set_home() {
+                return EDIT_PULSE.bounded();
+            }
+        }
         let mut done = false;
         if removed {
             done |= self.remove();
@@ -1457,30 +1611,20 @@ impl ToolArc {
 
     /// [`ToolArc::cells`], with `row_offers` what the row's "+"s offer
     /// ([`ToolArc::row_offers`]). A tool's column holds its entries and, while arranged and not
-    /// full, its "+", past which the palette shows once the hand reaches it. Each "+" of the row
-    /// offers half of the tools not in the row, the first half above it and the rest below.
-    fn cells_with(&self, slot: Slot, up: bool, row_offers: &[usize]) -> Vec<Cell> {
+    /// full, its "+". A "+" offers its tools in a picker window of the host's
+    /// ([`ToolArc::take_ask`]), not in columns, so the row's "+"s have none.
+    fn cells_with(&self, slot: Slot, up: bool, _row_offers: &[usize]) -> Vec<Cell> {
         match slot {
             Slot::Tool(i) => {
                 let Some(item) = self.items.get(i) else { return Vec::new() };
                 let len = shown_len(item, up);
                 let mut cells: Vec<Cell> = (0..len).map(Cell::Tool).collect();
-                if let Some(edit) = &self.edit
-                    && len < MAX_COLUMN
-                {
+                if self.edit.is_some() && len < MAX_COLUMN {
                     cells.push(Cell::Add);
-                    if edit.extended == Some((i, up)) {
-                        cells.extend(self.column_offers(i, up).into_iter().map(Cell::Offer));
-                    }
                 }
                 cells
             }
-            Slot::Add(_) => {
-                let (above, below) = row_offers.split_at(row_offers.len().div_ceil(2));
-                let half = if up { above } else { below };
-                half.iter().copied().take(MAX_PALETTE).map(Cell::Offer).collect()
-            }
-            Slot::Reset => Vec::new(),
+            Slot::Add(_) | Slot::Reset => Vec::new(),
         }
     }
 
@@ -2045,7 +2189,9 @@ impl ToolArc {
             Entry::Column { item, up, index } => Carried::Column { item, from_up: up, from: index, up, to: index, level: index as f64 },
             Entry::Offer { tool, to } => return self.add(tool, to),
             Entry::Reset => return self.reset(),
-            Entry::Add { .. } | Entry::ColumnAdd { .. } => return false,
+            // A "+" with room opens its tool picker.
+            Entry::Add { right } => return self.ask(AddTo::End { right }),
+            Entry::ColumnAdd { item, up } => return self.ask(AddTo::Column { item, up }),
         };
         if let Some(edit) = self.edit.as_mut() {
             edit.carried = Some(carried);

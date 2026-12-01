@@ -329,6 +329,34 @@ fn arc_json(open: &ArcOpen, icons: Option<&crate::arc_icons::Loaded>) -> Value {
         Entry::Item(_) | Entry::Column { .. } => arc.tool_of(entry).map(str::to_string),
     };
     let row: Vec<Value> = arc.items().iter().map(|item| json!({"id": item.id, "up": item.up, "down": item.down})).collect();
+    // The arranged arc's tool picker, while open: where it adds, its tabs and the shown one, the
+    // tiles shown (each tool and whether it fits), what the ray is on and how far a hold has gone.
+    let picker = open.picker.as_ref().map(|p| {
+        use solidcraft_vr::tool_arc::AddTo;
+        use solidcraft_vr::tool_picker::Spot;
+        let to = match p.to() {
+            AddTo::End { right } => json!({"end": if right { "right" } else { "left" }}),
+            AddTo::Column { item, up } => json!({"item": arc.items().get(item).map(|i| i.id.clone()), "up": up}),
+        };
+        let tiles: Vec<Value> =
+            p.shown().iter().filter_map(|(i, _, _)| p.tiles().get(*i)).map(|t| json!({"id": t.id, "fits": t.fits})).collect();
+        let hovered = p.hovered().map(|spot| match spot {
+            Spot::Tab(k) => json!({"tab": p.tabs().get(k).map(|t| t.name.clone())}),
+            Spot::Tile(i) => json!({"tile": p.tiles().get(i).map(|t| t.id.clone())}),
+        });
+        json!({
+            "open": true,
+            "to": to,
+            "tab": p.tabs().get(p.tab()).map(|t| t.name.clone()),
+            "tabs": p.tabs().iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
+            "tools": p.tiles().len(),
+            "tiles": tiles,
+            "scroll": p.scroll(),
+            "hovered": hovered,
+            "hold": p.progress().map(|(_, share)| share),
+            "pointer": p.pointer(),
+        })
+    });
     let models: serde_json::Map<String, Value> =
         open.entries.values().map(|e| (e.id.to_string(), json!(icons.is_some_and(|l| e.icon.is_some_and(|i| l.of(i).is_some()))))).collect();
     json!({
@@ -347,6 +375,7 @@ fn arc_json(open: &ArcOpen, icons: Option<&crate::arc_icons::Loaded>) -> Value {
         "carrying": arc.carried().and_then(|e| arc.tool_of(e)),
         "changed": arc.changed(),
         "palette": arc.palette().len(),
+        "picker": picker,
         "row": row,
         "icons_3d": icons.is_some(),
         "models": models,

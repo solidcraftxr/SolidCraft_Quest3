@@ -80,7 +80,7 @@ impl Loaded {
 /// The icons read with `files`, the log saying what was left out and why.
 fn read(mut files: Files) -> Option<Loaded> {
     let began = std::time::Instant::now();
-    let library = match icon_models::load(&mut *files) {
+    let mut library = match icon_models::load(&mut *files) {
         Ok(library) => library,
         Err(e) => {
             log::info!("VR: the tool arc's 3D icons were not read ({e}): it shows the flat icons");
@@ -93,6 +93,8 @@ fn read(mut files: Files) -> Option<Loaded> {
     if library.skipped.len() > SKIPS_TOLD {
         log::info!("VR: {} more 3D icons were left out", library.skipped.len() - SKIPS_TOLD);
     }
+    // The arranged arc's "+", made in code.
+    icon_models::add_plus(&mut library);
     let vertices = library.vertex_bytes();
     let edges = outline_ways(&vertices, &library.icons);
     let loaded = Loaded { vertices, indices: library.index_bytes(), spans: library.icons, ids: library.ids, edges };

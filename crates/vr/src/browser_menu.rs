@@ -116,7 +116,26 @@ pub const ITEMS_AT: f64 = 0.0133;
 
 /// How far right of where the menu opened the hand goes before it is on the row's buttons
 /// (metres).
-pub const ACTIONS_AT: f64 = 0.0533;
+pub const ACTIONS_AT: f64 = 0.0733;
+
+/// Where along the lit row the pointer rests while the hand is in the list (a share of the row's
+/// width from its left end: 0.5 its middle, 0 its start): the menu slides sideways so that this
+/// point of the row stands in front of the controller.
+pub const ROW_REST: f64 = 0.5;
+
+/// How many rows a second the left stick moves the list under the hand, pushed all the way up
+/// (toward the list's top) or down (its bottom); less in proportion past [`STICK_DEAD`]. The
+/// groups move the same way while the hand is on them.
+pub const STICK_ROWS_PER_SECOND: f64 = 25.0;
+
+/// How far off its middle the left stick is pushed, up or down, before it moves the list (a share
+/// of its travel).
+pub const STICK_DEAD: f64 = 0.15;
+
+/// How far off its middle the left stick is held, up or down, for its click to jump to the list's
+/// first or last row (a share of its travel): a click with the stick nearer its middle does
+/// nothing.
+pub const STICK_JUMP: f64 = 0.5;
 
 /// How far back left of the list's threshold the hand comes before the list closes again
 /// (metres): a hand resting on the threshold opens and closes nothing.
@@ -390,6 +409,22 @@ impl Strip {
         self.top = up + self.at * pitch;
     }
 
+    /// The left stick moved the strip under the hand, now `up` above the frame's origin: the
+    /// place level with it moves on by `places` (down the strip for more), or `jump`s to the
+    /// first (`Some(true)`) or the last of `len`; no further than [`END`] past either.
+    fn scroll(&mut self, places: f64, jump: Option<bool>, up: f64, pitch: f64, len: usize) {
+        let last = len.saturating_sub(1) as f64;
+        let at = match jump {
+            Some(true) => 0.0,
+            Some(false) => last,
+            None => self.at + places,
+        };
+        if at.is_finite() && at != self.at {
+            self.at = at.clamp(-END, last + END);
+            self.top = up + self.at * pitch;
+        }
+    }
+
     /// `place` level with the hand again, the hand back on this strip at another height: it
     /// glides there, or stands there at once where it was not `seen`.
     fn settle(&mut self, place: f64, up: f64, pitch: f64, seen: bool) {
@@ -460,6 +495,10 @@ pub struct Menu {
     end: Option<[f64; 3]>,
     end_on: Option<Part>,
     blend: Option<([f64; 3], f64)>,
+    /// The left stick for the next update ([`Menu::stick`]): how far it is pushed up (down below
+    /// 0, −1 to 1), and its click's jump to the first (`Some(true)`) or the last place.
+    stick: f64,
+    jump: Option<bool>,
 }
 
 impl Menu {
@@ -528,6 +567,8 @@ impl Menu {
             end: None,
             end_on: None,
             blend: None,
+            stick: 0.0,
+            jump: None,
         })
     }
 
@@ -610,6 +651,29 @@ impl Menu {
         }
     }
 
+    /// The left stick this frame, told before [`Menu::update`]: pushed up (`push` toward 1) the
+    /// list moves under the hand toward its top, down (toward −1) toward its bottom, past
+    /// [`STICK_DEAD`] at up to [`STICK_ROWS_PER_SECOND`] rows a second in proportion, adding to
+    /// the hand's own moves (the groups the same while the hand is on them). `clicked` (its
+    /// click just went down) with the stick held past [`STICK_JUMP`] jumps to the list's last row
+    /// (held down) or its first (held up). Counts for the next update only.
+    pub fn stick(&mut self, push: f64, clicked: bool) {
+        self.stick = if push.is_finite() { push.clamp(-1.0, 1.0) } else { 0.0 };
+        if clicked && self.stick.abs() >= crate::tune!(STICK_JUMP) {
+            self.jump = Some(self.stick > 0.0);
+        }
+    }
+
+    /// The places the stick moves the column under the hand by in `dt` seconds (down the column
+    /// for more), and its jump; both then spent.
+    fn stick_places(&mut self, dt: f64) -> (f64, Option<bool>) {
+        let push = std::mem::take(&mut self.stick);
+        let dead = crate::tune!(STICK_DEAD).clamp(0.0, 0.95);
+        let past = ((push.abs() - dead) / (1.0 - dead)).max(0.0);
+        let places = -push.signum() * past * crate::tune!(STICK_ROWS_PER_SECOND).max(0.0) * dt;
+        (if places.is_finite() { places } else { 0.0 }, self.jump.take())
+    }
+
     /// The menu moved with the hand, now at `hand` in the room, by as far as the hand moved since
     /// it was last tracked: the hand is where it was on the menu, so nothing is picked by the
     /// move. For a hand doing something else meanwhile (holding the model).
@@ -640,6 +704,7 @@ impl Menu {
         let dt = if dt.is_finite() { dt.clamp(0.0, LONGEST_STEP) } else { 0.0 };
         let before = (self.column, self.category, self.item, self.action);
         let [right, rise] = self.track(hand, dt);
+        let stick = self.stick_places(dt);
         let [across, up] = self.hand;
         let categories = lists.categories().min(MAX_CATEGORIES);
         self.category = self.category.min(categories.saturating_sub(1));
@@ -648,6 +713,7 @@ impl Menu {
                 return Moved { closed: true, ..Moved::default() };
             }
             self.groups.follow(up, rise, crate::tune!(CATEGORY_PITCH), categories);
+            self.groups.scroll(stick.0, stick.1, up, crate::tune!(CATEGORY_PITCH), categories);
             self.category = pick(self.category, self.groups.at, categories);
         }
         let in_list =
@@ -662,7 +728,7 @@ impl Menu {
         } else if self.column == Column::Categories {
             self.open_items(up, items);
         } else {
-            self.in_list(across, right, up, rise, items, lists);
+            self.in_list(across, right, up, rise, stick, items, lists);
         }
         self.animate(dt);
         Moved {
@@ -717,10 +783,13 @@ impl Menu {
     }
 
     /// The hand in the list of `items`, on a row or on its buttons: its height picks the row, and
-    /// how far right it is the button.
-    fn in_list(&mut self, across: f64, right: f64, up: f64, rise: f64, items: usize, lists: &mut dyn Lists) {
+    /// how far right it is the button; the left stick (`stick`: [`Menu::stick_places`]) moves
+    /// the list under it too.
+    #[allow(clippy::too_many_arguments)]
+    fn in_list(&mut self, across: f64, right: f64, up: f64, rise: f64, stick: (f64, Option<bool>), items: usize, lists: &mut dyn Lists) {
         let from = self.item.min(items - 1);
         self.list.follow(up, rise, crate::tune!(ROW_PITCH), items);
+        self.list.scroll(stick.0, stick.1, up, crate::tune!(ROW_PITCH), items);
         self.item = pick(from, self.list.at, items);
         self.scroll_to = scrolled(self.scroll_to, self.item, items);
         // However fast the hand went, its row is among the ones drawn.
@@ -795,14 +864,19 @@ impl Menu {
     /// How far right of where it stands the menu is headed (metres), so that what the hand is on
     /// is in front of the hand sideways too: on the groups where it stands (the hand is within a
     /// list's threshold of the lit group, and moving off it to the left closes the menu); in the
-    /// list [`GROUPS_SHIFT`] left, the lit row's start in front of the hand; on a row's buttons
-    /// as far as puts the place of their line the hand is at ([`ACTION_ASIDE`] beside it) in
-    /// front of the hand, so the menu slides against the hand as it steps through them, as the
-    /// tool arc's row does.
+    /// list as far left as puts the lit row's point [`ROW_REST`] along it in front of the hand
+    /// (at least [`GROUPS_SHIFT`] left), so the pointer rests there; on a row's buttons as far as
+    /// puts the place of their line the hand is at ([`ACTION_ASIDE`] beside it) in front of the
+    /// hand, so the menu slides against the hand as it steps through them, as the tool arc's row
+    /// does.
     fn slide_to(&self) -> f64 {
         match self.column {
             Column::Categories => 0.0,
-            Column::Items => -crate::tune!(GROUPS_SHIFT),
+            Column::Items => {
+                let width = crate::tune!(ROW_GROWTH) * crate::tune!(ROW_HEIGHT) * ROW_ASPECT;
+                let rest = crate::tune!(ITEMS_LEFT) + crate::tune!(ROW_REST).clamp(0.0, 1.0) * width;
+                (self.hand[0] - rest).min(-crate::tune!(GROUPS_SHIFT))
+            }
             Column::Actions => {
                 let first =
                     crate::tune!(ITEMS_LEFT) + crate::tune!(ROW_GROWTH) * (crate::tune!(ROW_HEIGHT) * ROW_ASPECT - crate::tune!(ACTION_INSET));

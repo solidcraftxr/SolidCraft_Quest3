@@ -312,6 +312,11 @@ pub(crate) struct BrowserMenu {
     question: Option<String>,
     /// What the menu lit in the design.
     lit: Lit,
+    /// The left stick as [`BrowserMenu::take`] read it while the menu is open: pushed up (−1 to
+    /// 1), and its click just went down; and the click as the last frame read it.
+    stick: f32,
+    stick_clicked: bool,
+    click_was: bool,
 }
 
 impl BrowserMenu {
@@ -398,10 +403,16 @@ impl BrowserMenu {
         if self.masked[2] {
             hands[OTHER].secondary = false;
         }
+        // The left stick moves the open menu's list (its click jumps to an end): nothing else
+        // reads it, nor the thumb resting on it.
+        let click = hands[HAND].stick_click;
+        let clicked = click && !std::mem::replace(&mut self.click_was, click);
+        (self.stick, self.stick_clicked) = if open { (hands[HAND].stick[1], clicked) } else { (0.0, false) };
         if open {
             hands[HAND].trigger = 0.0;
             hands[HAND].stick = [0.0; 2];
             hands[HAND].stick_click = false;
+            hands[HAND].sensors.on &= !solidcraft_xr::input::Control::StickTouch.bit();
         }
         hands
     }
@@ -463,6 +474,8 @@ impl BrowserMenu {
             return felt;
         };
         open.follow(app);
+        // The left stick moves the list under the hand, its click jumps to the list's end.
+        open.menu.stick(f64::from(self.stick), std::mem::take(&mut self.stick_clicked));
         let moved = open.update(app, hand, pointing, step.holding, step.dt);
         if moved.closed {
             // Left past the groups, and a little more: closed, as B closes it.

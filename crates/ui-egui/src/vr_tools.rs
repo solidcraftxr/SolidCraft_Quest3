@@ -662,17 +662,143 @@ pub fn save_arc_layout(
     max_row: usize,
     max_column: usize,
 ) {
+    keep_arc_layout(app, tab, row, home, max_row, max_column, false);
+}
+
+/// [`save_arc_layout`] for a layout whose home was chosen in the headset (a double press while
+/// arranging): kept even where the row is the tab's own, which keeps no home of its own.
+pub fn save_arc_layout_homed(
+    app: &mut SolveApp,
+    tab: &str,
+    row: Vec<crate::vr_settings::ArcLayoutItem>,
+    home: Option<String>,
+    max_row: usize,
+    max_column: usize,
+) {
+    keep_arc_layout(app, tab, row, home, max_row, max_column, true);
+}
+
+/// [`save_arc_layout`], kept even as the tab's own row where `always`.
+fn keep_arc_layout(
+    app: &mut SolveApp,
+    tab: &str,
+    row: Vec<crate::vr_settings::ArcLayoutItem>,
+    home: Option<String>,
+    max_row: usize,
+    max_column: usize,
+    always: bool,
+) {
     let stock = stock_arc(app, tab, max_row, max_column);
     let same = |a: &[&str], b: &[String]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| *a == b.as_str());
     let own = stock.len() == row.len() && stock.iter().zip(&row).all(|(s, r)| s.id == r.id && same(&s.up, &r.up) && same(&s.down, &r.down));
     let layouts = &mut app.preferences.vr.tool_arcs;
     layouts.retain(|l| l.tab != tab);
-    if !own {
+    if !own || always {
         layouts.push(crate::vr_settings::ArcLayout { tab: tab.to_string(), row, home });
         // Kept to as many as there can be: the oldest go first.
         let over = layouts.len().saturating_sub(crate::vr_settings::ARC_LAYOUTS);
         *layouts = layouts.split_off(over);
     }
+}
+
+/// One tab of the arranged tool arc's tool picker ([`arc_picker`]): a group of the ribbon's (a
+/// panel of the tab, or a context's own tools) with the tools it offers, each with whether it fits
+/// the place being added to ([`picker_fits`]), those that fit first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PickerTab {
+    pub name: String,
+    pub tools: Vec<(&'static str, bool)>,
+}
+
+/// The ribbon tab whose panels group the tools of the arc kept under `tab`: the tab itself, or for
+/// a context the tab its palette comes from (`vr_arc_contexts::palette`).
+fn picker_base(tab: &str) -> &str {
+    use crate::vr_arc_contexts::ArcContext;
+    match ArcContext::of_key(tab) {
+        Some(ArcContext::Sketch | ArcContext::SketchSelection) => "SKETCH",
+        Some(_) => "MODEL",
+        None => tab,
+    }
+}
+
+/// The tool family `id` is of: a sketch family of the ribbon's split buttons
+/// (`sketch_families`), else the drawing tools' kinds of shape (`vr_sketch_draw::FAMILIES`).
+fn family_of(id: &str) -> Option<&'static [&'static str]> {
+    crate::sketch_families::family(id)
+        .map(|f| f.commands)
+        .or_else(|| crate::vr_sketch_draw::family_of(id).and_then(|(f, _)| crate::vr_sketch_draw::FAMILIES.get(f).copied()))
+}
+
+/// Whether tool `id` fits the place being added to in the arc kept under `tab`: at the end of a
+/// column whose row tool is `anchor`, the same family as it ([`family_of`]: a rectangle's column
+/// takes the other rectangles) or, for a tool of no family, the same ribbon panel; at an end of the
+/// row (`anchor` `None`), a context's own tools (a tab's arc: every tool of the tab fits). The
+/// picker shows those first and the rest greyed.
+pub fn picker_fits(app: &SolveApp, tab: &str, anchor: Option<&str>, id: &str) -> bool {
+    match anchor {
+        Some(anchor) => match family_of(anchor) {
+            Some(family) => family.contains(&id),
+            None => offered(app, picker_base(tab))
+                .iter()
+                .any(|(_, commands, _)| commands.iter().any(|c| c.id == anchor) && commands.iter().any(|c| c.id == id)),
+        },
+        None => match crate::vr_arc_contexts::ArcContext::of_key(tab) {
+            Some(context) => crate::vr_arc_contexts::stock(app, context, usize::MAX, usize::MAX)
+                .iter()
+                .any(|item| item.id == id || item.up.contains(&id) || item.down.contains(&id)),
+            None => true,
+        },
+    }
+}
+
+/// The tool picker's tabs for adding one of `offered` (what the "+" offers) to the arc kept under
+/// `tab`: the ribbon's panels of its tab in their order (a context's own tools first, under the
+/// context's name, then the panels of the tab its palette comes from), each with the offered tools
+/// it holds, those that fit ([`picker_fits`]; `anchor`: the row tool of the column added to, `None`
+/// for the row) first, each group in the ribbon's order. Each tool once, in the first tab that has
+/// it; one in no panel goes with the first tab. Tabs with nothing are left out.
+pub fn arc_picker(app: &SolveApp, tab: &str, anchor: Option<&str>, offered_ids: &[String]) -> Vec<PickerTab> {
+    let mut groups: Vec<(String, Vec<&'static str>)> = Vec::new();
+    if let Some(context) = crate::vr_arc_contexts::ArcContext::of_key(tab) {
+        let own: Vec<&'static str> = crate::vr_arc_contexts::stock(app, context, usize::MAX, usize::MAX)
+            .iter()
+            .flat_map(|item| std::iter::once(item.id).chain(item.up.iter().copied()).chain(item.down.iter().copied()))
+            .collect();
+        groups.push((solidcraft_ui_text::tr(context.words()).to_string(), own));
+    }
+    for (panel, commands, _) in offered(app, picker_base(tab)) {
+        let name = app.tr_label(&crate::workspace::word_cased(panel)).to_string();
+        groups.push((name, commands.iter().map(|c| c.id).collect()));
+    }
+    let wanted = |id: &str| offered_ids.iter().any(|o| o == id);
+    let mut placed: Vec<&'static str> = Vec::new();
+    let mut tabs: Vec<PickerTab> = Vec::new();
+    for (name, ids) in groups {
+        let mut tools: Vec<(&'static str, bool)> = Vec::new();
+        for id in ids {
+            if wanted(id) && !placed.contains(&id) {
+                placed.push(id);
+                tools.push((id, picker_fits(app, tab, anchor, id)));
+            }
+        }
+        tabs.push(PickerTab { name, tools });
+    }
+    // Offered but in no group: with the first tab.
+    let rest: Vec<(&'static str, bool)> = offered_ids
+        .iter()
+        .filter_map(|id| solidcraft_engine::find_command(id).map(|c| c.id))
+        .filter(|id| !placed.contains(id))
+        .map(|id| (id, picker_fits(app, tab, anchor, id)))
+        .collect();
+    if let Some(first) = tabs.first_mut() {
+        first.tools.extend(rest);
+    }
+    for t in &mut tabs {
+        // Those that fit first, each part in its order.
+        t.tools.sort_by_key(|(_, fits)| !*fits);
+    }
+    tabs.retain(|t| !t.tools.is_empty());
+    tabs
 }
 
 /// Every tab's tool arc as its own again: the layouts arranged in the headset for the tabs dropped

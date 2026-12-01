@@ -307,6 +307,44 @@ pub fn load(read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>) -> Result<Lib
     Ok(library)
 }
 
+/// The id of the arranged tool arc's "+" model ([`add_plus`]): no command's icon is named so.
+pub const PLUS: &str = "\u{1}vr_plus";
+
+/// A plus made in code (two crossed bars, of unit size, its middle at the origin, in the light
+/// role), added to `library` under [`PLUS`]: the arranged tool arc's "+" drawn in 3D, with no
+/// file of its own.
+pub fn add_plus(library: &mut Library) {
+    let mut vertices: Vec<Vertex> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+    let role = Role::Light.index() as f32;
+    let (long, thick) = (0.5_f32, 0.13_f32);
+    for half in [[long, thick, thick], [thick, long, thick]] {
+        for axis in 0..3 {
+            for sign in [-1.0_f32, 1.0] {
+                let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+                let mut normal = [0.0_f32; 3];
+                normal[axis] = sign;
+                let base = vertices.len() as u32;
+                for (su, sv) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    let mut p = [0.0_f32; 3];
+                    p[axis] = sign * half[axis];
+                    p[a] = su * half[a];
+                    p[b] = sv * half[b];
+                    vertices.push([p[0], p[1], p[2], normal[0], normal[1], normal[2], role]);
+                }
+                // Wound outward (counter-clockwise seen from outside), as the icons are.
+                let order: [u32; 6] = if sign > 0.0 { [0, 1, 2, 0, 2, 3] } else { [0, 2, 1, 0, 3, 2] };
+                indices.extend(order.map(|k| base + k));
+            }
+        }
+    }
+    let span = Span { base_vertex: library.vertices.len() as u32, first_index: library.indices.len() as u32, solid: indices.len() as u32, glass: 0 };
+    library.vertices.extend(vertices);
+    library.indices.extend(indices);
+    library.icons.push(span);
+    library.ids.insert(PLUS.to_string(), library.icons.len() - 1);
+}
+
 /// How far the icon's top is tipped back, away from the viewer (radians: 14°): the icons are
 /// modelled facing straight out, and a little of their top gives them depth.
 pub const PRESENTATION_TILT: f64 = 14.0 * std::f64::consts::PI / 180.0;

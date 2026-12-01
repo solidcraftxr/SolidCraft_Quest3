@@ -126,7 +126,13 @@ pub enum Look {
     /// The mark over (`up`) or under the Browser menu's list where it holds more rows: a small
     /// white arrowhead outlined dark, as the hovered name's words are.
     BrowserMore { up: bool },
+    /// A hold's progress (the tool picker's tile held to choose it): a faint circle, and an arc
+    /// in the accent from its top clockwise, `steps` of [`PROGRESS_STEPS`] round.
+    Progress { steps: u8 },
 }
+
+/// How many steps a hold's ring ([`Look::Progress`]) fills in: each is a picture painted again.
+pub const PROGRESS_STEPS: u8 = 24;
 
 impl Look {
     /// The picture's size in pixels.
@@ -147,6 +153,7 @@ impl Look {
             Look::BrowserRow { .. } => BROWSER_ROW_PX,
             Look::BrowserAction { .. } | Look::BrowserSpot { .. } => BROWSER_ACTION_PX,
             Look::BrowserMore { .. } => BROWSER_MORE_PX,
+            Look::Progress { .. } => [128, 128],
         }
     }
 }
@@ -358,6 +365,23 @@ impl Painter {
                 }
                 Look::BrowserRow { icon, eye, lit, picked, fade } => {
                     paint_browser_row(painter, app, screen, text, icon, eye, lit, picked, fade, accent)
+                }
+                Look::Progress { steps } => {
+                    let t = solidcraft_theme::Tokens::get();
+                    let side = h as f32;
+                    let (c, r, width) = (screen.center(), side * 0.4, side * 0.1);
+                    painter.circle_stroke(c, r, egui::Stroke::new(width, t.dialog_border));
+                    let share = f32::from(steps.min(PROGRESS_STEPS)) / f32::from(PROGRESS_STEPS);
+                    if share > 0.0 {
+                        let n = (64.0 * share).ceil().max(2.0) as usize;
+                        let points: Vec<egui::Pos2> = (0..=n)
+                            .map(|k| {
+                                let a = std::f32::consts::TAU * share * k as f32 / n as f32;
+                                egui::pos2(c.x + r * a.sin(), c.y - r * a.cos())
+                            })
+                            .collect();
+                        painter.add(egui::Shape::line(points, egui::Stroke::new(width, accent.color)));
+                    }
                 }
                 Look::BrowserAction { icon, lit } => {
                     // A small tile as a row is drawn, its icon in the middle.
@@ -668,7 +692,10 @@ fn paint_bubble(
     let ink = if lit { accent.ink } else { t.form_ink };
     let inside = board.shrink(corner * 0.6);
     let paint_icon = |at: egui::Rect, name: &str| {
-        solidcraft_ui_egui::ui_kit::icons::paint_accented(&painter, at, name, solidcraft_theme::TabAccent::current_icon_accent(app), 1.0);
+        // A 3D icon stands there (the tool picker's tiles): its place is kept, nothing painted.
+        if name != MODEL_ICON {
+            solidcraft_ui_egui::ui_kit::icons::paint_accented(&painter, at, name, solidcraft_theme::TabAccent::current_icon_accent(app), 1.0);
+        }
     };
     match icon {
         // Without words the icon alone fills the middle.

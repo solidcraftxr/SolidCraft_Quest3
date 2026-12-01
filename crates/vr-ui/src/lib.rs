@@ -96,6 +96,7 @@ use solidcraft_vr::marks::{self, Style, Vertex};
 use solidcraft_vr::room::{self, Transform};
 use solidcraft_vr::section::{self, Plane};
 use solidcraft_vr::tool_arc::{self, ToolArc};
+use solidcraft_vr::tool_picker;
 use solidcraft_xr::input::{Button, Hand, HandInput, Pulse};
 use solidcraft_xr::view::{self, Eye, Pose};
 use std::collections::HashMap;
@@ -418,6 +419,8 @@ struct ArcOpen {
     /// what a hand was on, which a tool taken from it selects first. `None`: the tab's arc.
     context: Option<ArcContext>,
     hover: Option<ArcHover>,
+    /// While arranged, the tool picker a "+" opened (`tool_picker`).
+    picker: Option<tool_picker::Picker>,
 }
 
 impl ArcOpen {
@@ -433,6 +436,7 @@ impl ArcOpen {
             menu_was: [true; 2],
             context: None,
             hover: None,
+            picker: None,
         }
     }
 
@@ -538,10 +542,87 @@ fn save_arc(app: &mut SolveApp, open: &mut ArcOpen) -> bool {
         let row =
             layout.items.iter().map(|item| settings::ArcLayoutItem { id: item.id.clone(), up: item.up.clone(), down: item.down.clone() }).collect();
         let home = layout.items.get(layout.focus).map(|item| item.id.clone());
-        solidcraft_ui_egui::vr_tools::save_arc_layout(app, tab, row, home, ARC_ROW, tool_arc::MAX_COLUMN);
+        // A home chosen with a double press is kept even on the tab's own row.
+        if layout.homed {
+            solidcraft_ui_egui::vr_tools::save_arc_layout_homed(app, tab, row, home, ARC_ROW, tool_arc::MAX_COLUMN);
+        } else {
+            solidcraft_ui_egui::vr_tools::save_arc_layout(app, tab, row, home, ARC_ROW, tool_arc::MAX_COLUMN);
+        }
         open.custom = true;
     }
     true
+}
+
+/// The arranged tool arc's tool picker one frame (`tool_picker`): opened by the window when a "+"
+/// asks for it (`ToolArc::take_ask`; its tabs `vr_tools::arc_picker`, standing by the arc, facing
+/// `head`), then driven by the ray and the trigger of the hand holding the arc (`held`); a tool
+/// chosen is added where its "+" stands, and the picker closes; B, or the trigger pressed off the
+/// window with the arc's pointer on the same "+", closes it with nothing added. The buzz and the
+/// words for that hand.
+fn picker_step(app: &SolveApp, open: &mut ArcOpen, held: &HandInput, head: Option<[f64; 3]>, dt: f64) -> (Option<Pulse>, Option<String>) {
+    use tool_arc::{AddTo, Entry};
+    use tool_picker::{Event, Picker};
+    if let Some(to) = open.arc.take_ask() {
+        let anchor = match to {
+            AddTo::Column { item, .. } => open.arc.items().get(item).map(|i| i.id.clone()),
+            AddTo::End { .. } => None,
+        };
+        let offered: Vec<String> = open.arc.offered(to).into_iter().map(str::to_string).collect();
+        let tabs: Vec<tool_picker::Tab> = open
+            .tab
+            .map(|tab| solidcraft_ui_egui::vr_tools::arc_picker(app, tab, anchor.as_deref(), &offered))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|t| tool_picker::Tab {
+                name: t.name,
+                tiles: t.tools.into_iter().map(|(id, fits)| tool_picker::Tile { id: id.to_string(), fits }).collect(),
+            })
+            .collect();
+        let middle = open.arc.workings().map(|w| w.middle);
+        open.picker = middle.zip(head).and_then(|(middle, head)| Picker::open(to, tabs, 0, middle, head));
+        if open.picker.is_none() {
+            open.arc.end_picking();
+            return (None, None);
+        }
+    }
+    if open.arc.picking().is_none() {
+        open.picker = None;
+        return (None, None);
+    }
+    let Some(picker) = open.picker.as_mut() else {
+        open.arc.end_picking();
+        return (None, None);
+    };
+    if picker.back(held.secondary) {
+        open.picker = None;
+        open.arc.end_picking();
+        return (Some(Pulse::TICK), None);
+    }
+    let ray = held.aim.as_ref().and_then(|aim| Some((aim.position, aim.axes()?))).map(|(at, [_, _, back])| (at, back.map(|v| -v)));
+    match picker.update(ray, held.trigger > tool_arc::TRIGGER_ON, dt) {
+        Some(Event::Chosen(id)) => {
+            let name = open.entries.get(id.as_str()).map(|e| e.label.clone());
+            let added = open.arc.add_picked(&id);
+            open.picker = None;
+            if added { (tool_arc::EDIT_PULSE.bounded(), name) } else { (Some(confirm::REFUSED), None) }
+        }
+        Some(Event::Outside) => {
+            // The "+" pressed again: closed, nothing added.
+            let plus = match picker.to() {
+                AddTo::End { right } => Entry::Add { right },
+                AddTo::Column { item, up } => Entry::ColumnAdd { item, up },
+            };
+            if open.arc.hovered() == Some(plus) {
+                open.picker = None;
+                open.arc.end_picking();
+                (Some(Pulse::TICK), None)
+            } else {
+                (None, None)
+            }
+        }
+        Some(Event::Hover | Event::Tab) => (Some(Pulse::TICK), None),
+        None => (None, None),
+    }
 }
 
 /// The tool arc gone at once (the headset taken off, the session ending, another design): one
@@ -1819,15 +1900,33 @@ impl Vr {
             let aim = hands[open.hand].aim.unwrap_or(lost);
             // Its tuning from the settings, live (Options › Tool arc).
             *open.arc.settings_mut() = arc_workings::settings(&set.arc_tuning);
-            if let Some(pulse) = open.arc.update(dt, &aim, &aim) {
+            // While the tool picker is open the arc's own ticks are not felt (the ray is on the
+            // picker).
+            if let Some(pulse) = open.arc.update(dt, &aim, &aim)
+                && open.picker.is_none()
+            {
                 buzz(session, Hand::BOTH[open.hand], pulse);
             }
             // Pinned to be arranged: the trigger or the arc's own button picks a tool up, drops it
-            // and adds one a "+" offers, B takes one out.
+            // and opens a "+"'s tool picker, B takes one out; two quick presses of the button make
+            // the tool the hand is on the arc's home.
             let held = &hands[open.hand];
             let button = self.buttons.get(open.hand).is_some_and(|b| b[TOOL_ARC].down);
             if let Some(pulse) = open.arc.edit(held.trigger, button, held.secondary) {
                 buzz(session, Hand::BOTH[open.hand], pulse);
+            }
+            if let Some(item) = open.arc.homed() {
+                buzz(session, Hand::BOTH[open.hand], Pulse::TICK);
+                if let Some(name) = open.arc.items().get(item).and_then(|it| open.entries.get(it.id.as_str())).map(|e| e.label.clone()) {
+                    self.pointer.say(open.hand, name);
+                }
+            }
+            let (pulse, said) = picker_step(app, open, held, head, dt);
+            if let Some(pulse) = pulse {
+                buzz(session, Hand::BOTH[open.hand], pulse);
+            }
+            if let Some(said) = said {
+                self.pointer.say(open.hand, said);
             }
             open.follow();
             !open.arc.visible()
@@ -2447,6 +2546,11 @@ impl Vr {
             (Some(open), Some(icons)) => arc_models(&mut boards, open, icons),
             _ => Vec::new(),
         };
+        // The arranged arc's tool picker: its boards, and its shown tiles' 3D icons.
+        if let Some(open) = &self.arc {
+            let room = arc_icons::MAX_SHOWN.saturating_sub(icon_draws.len());
+            icon_draws.extend(picker_boards(&mut boards, open, icon_models, room));
+        }
         let room = arc_icons::MAX_SHOWN.saturating_sub(icon_draws.len());
         icon_draws.extend(carousel_draws.into_iter().take(room));
         let accent = vr_accent(ctx, &set);
@@ -2604,7 +2708,10 @@ impl Vr {
             accent,
             preview: &self.design_pointer.preview,
             corners: self.selecting.vertices(head),
-            arc_pointer: self.arc.as_ref().and_then(|open| Some((open.hand, open.arc.pointer()?))),
+            arc_pointer: self
+                .arc
+                .as_ref()
+                .and_then(|open| Some((open.hand, open.picker.as_ref().and_then(tool_picker::Picker::pointer).or_else(|| open.arc.pointer())?))),
             menu_pointer: hands[browser_menu::HAND].aim.zip(self.browser_menu.pointer()),
             arc_workings: workings_marks.unwrap_or_default(),
             handles: handle_marks,
@@ -2945,7 +3052,15 @@ const OPTIONS: usize = WINDOW + 1;
 /// Where the joints' glyphs are among the boards: after the belt and the windows (the boards
 /// before [`JOINTS`] from [`BELT`] on are the belt's and the windows', hidden behind what is
 /// nearer).
-const JOINTS: usize = FRAMES + 2 * window_frame::BOARDS;
+const JOINTS: usize = PICKER + PICKER_SLOTS;
+
+/// Where the arranged tool arc's tool picker is among the boards (`tool_picker`): its panel, its
+/// tabs, its tiles, the marks over and under its grid, and a hold's ring; in the room as the
+/// windows are.
+const PICKER: usize = FRAMES + 2 * window_frame::BOARDS;
+
+/// How many boards the tool picker has ([`PICKER`]).
+const PICKER_SLOTS: usize = 1 + tool_picker::MAX_TABS + tool_picker::TILE_SLOTS + 3;
 
 /// Where the windows' controls are among the boards (`window_frame`): the Browser's window's,
 /// then the Options window's, in the room as the windows are.
@@ -3218,6 +3333,13 @@ fn arc_label(open: &ArcOpen) -> Option<String> {
     if !open.arc.is_open() {
         return None;
     }
+    // The tool picker open: the name of the tile or the tab the ray is on.
+    if let Some(picker) = &open.picker {
+        return match picker.hovered()? {
+            tool_picker::Spot::Tile(i) => picker.tiles().get(i).and_then(|t| open.entries.get(t.id.as_str())).map(|e| e.label.clone()),
+            tool_picker::Spot::Tab(k) => picker.tabs().get(k).map(|t| t.name.clone()),
+        };
+    }
     let entry = open.arc.carried().or_else(|| open.arc.hovered())?;
     let name = match entry {
         Entry::Add { .. } | Entry::ColumnAdd { .. } => Some("+".to_string()),
@@ -3344,17 +3466,99 @@ fn arc_models(out: &mut [Option<Board>; BOARDS], open: &ArcOpen, icons: &arc_ico
         // The item its slot shows (a column closing shares its places with one opening).
         let Some(slot) = arc_slot(card.place) else { continue };
         let Some(board) = out[slot].as_mut().filter(|b| b.at == card.at) else { continue };
-        let Some(icon) = open.arc.tool_of(card.entry).and_then(|id| open.entries.get(id)).and_then(|e| e.icon).and_then(|i| icons.of(i)) else {
+        // The arranging's "+" is a plus made in code, alone: no flat plus, no box, no ring.
+        let plus = matches!(card.entry, tool_arc::Entry::Add { .. } | tool_arc::Entry::ColumnAdd { .. });
+        let model = if plus {
+            icons.of(icon_models::PLUS)
+        } else {
+            open.arc.tool_of(card.entry).and_then(|id| open.entries.get(id)).and_then(|e| e.icon).and_then(|i| icons.of(i))
+        };
+        let Some(icon) = model else { continue };
+        let sign::Look::ArcIcon { icon: shown, fade, ring, home } = &mut board.look else { continue };
+        let Some(world) = icon_models::placement(card.at, card.axes, tool_arc::CARD_SIZE * card.scale * if plus { 0.7 } else { 1.0 }, card.spin)
+        else {
             continue;
         };
-        let sign::Look::ArcIcon { icon: shown, fade, ring, home } = &mut board.look else { continue };
-        let Some(world) = icon_models::placement(card.at, card.axes, tool_arc::CARD_SIZE * card.scale, card.spin) else { continue };
         *shown = Some(sign::MODEL_ICON);
         draws.push(arc_icons::Draw { icon, world, opacity: f32::from(*fade) / 100.0, glow: open.arc.glow(&card) as f32 });
         // Nothing left to paint: no board at all (the model glows itself).
-        if matches!(*ring, sign::Ring::None | sign::Ring::Glow(_)) && !*home {
+        if plus || (matches!(*ring, sign::Ring::None | sign::Ring::Glow(_)) && !*home) {
             out[slot] = None;
         }
+    }
+    draws
+}
+
+/// The arranged tool arc's tool picker into `out` ([`PICKER`] on), standing on its window's
+/// face: its panel; its tabs (the shown one lit); the tiles shown, each the tool's name under its
+/// icon (its 3D icon where `icons` has one and there is `room` among the icons drawn, else its
+/// flat one), the one the ray is on lit, those that do not fit greyed; the marks over and under the
+/// grid where it holds more; and while the trigger is held on a tile, the hold's ring on it. The
+/// 3D icons to draw. Only the tiles shown are drawn, each keeping its board while it is shown.
+fn picker_boards(out: &mut [Option<Board>; BOARDS], open: &ArcOpen, icons: Option<&arc_icons::Loaded>, room: usize) -> Vec<arc_icons::Draw> {
+    use tool_picker::{MAX_TABS, Spot, TILE_SLOTS};
+    let mut draws = Vec::new();
+    let Some(picker) = &open.picker else { return draws };
+    let t = solidcraft_theme::Tokens::get();
+    let (_, [right, up, outward]) = picker.frame();
+    let g = picker.grid();
+    let board = |text: String, look: sign::Look, uv: [f64; 2], lift: f64, height: f64| Board {
+        text,
+        at: picker.point(uv, lift),
+        height: Some(height),
+        factor: 1.0,
+        look,
+        fill: t.nav_tip,
+        ink: t.nav_tip_ink,
+        bend: None,
+        axes: Some([right, up]),
+    };
+    let ratio_tenths = ((g.width / g.height) * 10.0).round().clamp(10.0, 200.0) as u32;
+    out[PICKER] = Some(board(String::new(), sign::Look::Panel { ratio_tenths }, [0.0, 0.0], 0.0, g.height));
+    let bubble = f64::from(sign::BUBBLE_PX[1]) / f64::from(sign::BUBBLE_PX[0]);
+    let n = picker.tabs().len();
+    for (k, tab) in picker.tabs().iter().enumerate().take(MAX_TABS) {
+        let (uv, w) = g.tab(k, n);
+        let lit = k == picker.tab();
+        let fade = if lit || picker.hovered() == Some(Spot::Tab(k)) { 100 } else { 75 };
+        let height = (g.tab_height * 0.9).min(w * 0.96 * bubble);
+        out[PICKER + 1 + k] = Some(board(tab.name.clone(), sign::Look::Bubble { icon: None, lit, fade }, uv, 0.003, height));
+    }
+    let unfit = (tool_picker::Picker::unfit_fade() * 100.0).round().clamp(5.0, 100.0) as u8;
+    let tiles = picker.tiles();
+    let tile_height = |inside: f64| g.pitch * 0.94 * bubble * inside;
+    for (i, uv, inside) in picker.shown() {
+        let Some(tile) = tiles.get(i) else { continue };
+        let Some(e) = open.entries.get(tile.id.as_str()) else { continue };
+        let lit = picker.hovered() == Some(Spot::Tile(i));
+        let fade = if tile.fits { 100 } else { unfit };
+        let height = tile_height(inside);
+        let model = icons.filter(|_| draws.len() < room).and_then(|l| e.icon.and_then(|icon| l.of(icon)));
+        let icon = if model.is_some() { Some(sign::MODEL_ICON) } else { e.icon };
+        out[PICKER + 1 + MAX_TABS + i % TILE_SLOTS] = Some(board(e.label.clone(), sign::Look::Bubble { icon, lit, fade }, uv, 0.004, height));
+        // The 3D icon where the bubble keeps its pictogram's place: above its words, out of it.
+        if let Some(model) = model
+            && let Some(world) =
+                solidcraft_vr::icon_models::placement(picker.point([uv[0], uv[1] + height * 0.12], 0.004 + height * 0.3), [right, up, outward], height * 0.5, 0.0)
+        {
+            draws.push(arc_icons::Draw { icon: model, world, opacity: f32::from(fade) / 100.0, glow: if lit { 1.0 } else { 0.0 } });
+        }
+    }
+    let marks = PICKER + 1 + MAX_TABS + TILE_SLOTS;
+    let most = g.most_scroll(tiles.len());
+    let bottom = g.top - g.rows as f64 * g.row_pitch;
+    for (k, (up_mark, more, v)) in [(true, picker.scroll() > 0.02, g.top + g.pad * 0.5), (false, picker.scroll() < most - 0.02, bottom - g.pad * 0.5)].into_iter().enumerate() {
+        if more {
+            out[marks + k] = Some(board(String::new(), sign::Look::BrowserMore { up: up_mark }, [0.0, v], 0.004, g.pad.max(0.008)));
+        }
+    }
+    if let Some((i, share)) = picker.progress()
+        && share > 0.0
+    {
+        let steps = (share * f64::from(sign::PROGRESS_STEPS)).round() as u8;
+        let uv = g.tile(i, picker.scroll());
+        let height = tile_height(1.0);
+        out[marks + 2] = Some(board(String::new(), sign::Look::Progress { steps }, [uv[0], uv[1] + height * 0.12], 0.012, height * 0.7));
     }
     draws
 }
