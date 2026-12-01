@@ -9350,6 +9350,77 @@ mod glass_tests {
         assert!(shown(&drawn(true)), "and the next view with the ground shows it again");
     }
 
+    /// A headset's eye culls the scene's placements for its own camera: on the GPU where the
+    /// device has indirect draws (the window's GPU cull), and on the CPU on a device opened
+    /// without them, as the headset app opens a Quest's (`headset_device`). A placement outside
+    /// the window's view but inside the eye's shows in the eye, the one only the window sees does
+    /// not, and the window's next picture, culled again with its depth pyramid, is its own.
+    #[test]
+    fn a_second_view_culls_the_placements_for_its_own_camera() {
+        let Some((adapter, device, queue)) = crate::open_headless(crate::test_env::policy()).ok() else { return };
+        let limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()).or_worse_values_from(&adapter.limits());
+        let without = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("no indirect draws"),
+            required_features: crate::depth_features(&adapter) - crate::INDIRECT_DRAWS,
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .expect("the same adapter opens a device without indirect draws");
+        let indirect = gpu_cull::supported(&device);
+        assert!(!gpu_cull::supported(&without.0));
+        for (device, queue, gpu) in [(device, queue, indirect), (without.0, without.1, false)] {
+            let depth = crate::depth_format(&device, true);
+            let format = wgpu::TextureFormat::Rgba8Unorm;
+            let scene_target = GpuTarget { format, depth: Some(depth), samples: 1, tess: false, oit: false, edges: false };
+            let window_target = GpuTarget { format, depth: None, samples: 1, tess: false, oit: false, edges: false };
+            let mut r = Renderer::with_window_target(&device, scene_target, window_target, None);
+            let mesh = solidcore_tess::Mesh {
+                positions: vec![Vec3::new(-3.0, -3.0, 0.0), Vec3::new(3.0, -3.0, 0.0), Vec3::new(0.0, 3.0, 0.0)],
+                normals: vec![Vec3::Z; 3],
+                triangles: vec![[0, 1, 2]],
+                ..Default::default()
+            };
+            let mut part = InstancedMesh {
+                key: 1,
+                tris: Arc::new(SharedTris::new(&mesh)),
+                instances: Vec::new(),
+                look: InstanceLook::Opaque,
+                levels: Vec::new(),
+                closed: false,
+                edges: None,
+            };
+            let mut scene = GpuScene::default();
+            let (red, green) = (scene.color([255, 0, 0, 255]), scene.color([0, 255, 0, 255]));
+            // The window sees x from -10 to 10 (`test_frame`), the eye below from 5 to 25.
+            part.place([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], red);
+            part.place([[1.0, 0.0, 0.0, 15.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], green);
+            scene.instanced.push(part);
+            let mut frame = test_frame(scene, 1.0);
+            // Culled again at every frame with the last one's depth, as the window draws while the
+            // view moves: never a picture kept from before.
+            frame.occlusion = true;
+            let has = |pixels: &[u8], rgb: [u8; 3]| pixels.chunks(4).any(|p| p[3] > 200 && (0..3).all(|c| p[c].abs_diff(rgb[c]) < 60));
+            let window_before = render_frame(&mut r, &device, &queue, &frame, false);
+            assert!(has(&window_before, [255, 0, 0]) && !has(&window_before, [0, 255, 0]), "the window shows its placement only");
+            assert_eq!(r.pic.model.gpu_cull.is_some(), gpu, "culled on the GPU only where the device draws indirectly");
+
+            // The eye as `stereo` makes it: its own camera and size, nothing left out by the
+            // window's depth.
+            let mut eye = frame.clone();
+            eye.view_proj[3][0] -= 1.5;
+            eye.occlusion = false;
+            let mut target = None;
+            assert!(r.draw_second_view(&device, &queue, &eye, [64, 64], [0, 0, 64, 64], true, &mut target));
+            let seen = read_second_view(&r, &device, &queue, target.as_ref().unwrap());
+            assert!(has(&seen, [0, 255, 0]), "gpu cull {gpu}: the eye draws the placement only it sees");
+            assert!(!has(&seen, [255, 0, 0]), "gpu cull {gpu}: and not the one only the window sees");
+
+            let window_after = render_frame(&mut r, &device, &queue, &frame, false);
+            let max = window_before.iter().zip(&window_after).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+            assert!(max <= 1, "gpu cull {gpu}: the window's next picture is its own (max difference {max})");
+        }
+    }
+
     /// A GT 740 had no video memory left for the viewport's frame, and the app closed with "wgpu
     /// error: Out of Memory" (#7296). A frame the device refuses is drawn smaller instead, and the
     /// device's refusals are reported. A texture past the device's largest side stands in for
