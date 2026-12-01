@@ -171,7 +171,7 @@ pub fn open_with(describe: &dyn Fn(&wgpu::Adapter) -> wgpu::DeviceDescriptor<'st
     // Whether the real room can be shown: SteamVR offers it to PC apps only in newer betas.
     let passthrough = session.set_passthrough(false);
     solidcraft_engine::note!("SolidCraft VR: the real room (passthrough) is {}offered by the VR software", if passthrough { "" } else { "not " });
-    Ok((Vr { session: Some(session), runtime: name, headset, ..Vr::blank(Status::Waiting) }, gpu))
+    Ok((Vr { session: Some(session), runtime: name, headset, runtime_device: true, ..Vr::blank(Status::Waiting) }, gpu))
 }
 
 /// VR for one run.
@@ -185,6 +185,9 @@ pub struct Vr {
     status: Status,
     /// Frames were shown in the headset at some point of this run.
     ran: bool,
+    /// The host draws on the device the VR runtime made for the session ([`open_with`]), also
+    /// once the session has ended.
+    runtime_device: bool,
     /// The status last put in Preferences and on the status line, and the language it was put
     /// in (Preferences shows it again in another one when the language changes).
     told: Option<(Status, String)>,
@@ -961,6 +964,7 @@ impl Vr {
             headset: String::new(),
             status,
             ran: false,
+            runtime_device: false,
             told: None,
             source: None,
             put_back: false,
@@ -1029,6 +1033,13 @@ impl Vr {
     /// Whether a session is open: VR asked for and started (it may still wait for the headset).
     pub fn has_session(&self) -> bool {
         self.session.is_some()
+    }
+
+    /// Whether the host draws on the device the VR runtime made: a session was opened at the
+    /// start, and may have ended since. A lost one can't be replaced from the same device setup,
+    /// which names it (the desktop then closes and starts again, `watch_device`).
+    pub fn runtime_device(&self) -> bool {
+        self.runtime_device
     }
 
     /// What VR is doing.
@@ -5587,6 +5598,7 @@ mod tests {
         let vr = Vr::off(Found::NoRuntime);
         assert_eq!(vr.status(), &Status::Off(Found::NoRuntime));
         assert!(!vr.has_session());
+        assert!(!vr.runtime_device(), "the window made its own device: a lost one is replaced in-process");
         assert_eq!(vr.start_failure(), None, "VR not asked for adds nothing to the start's notice");
         let words = [Found::Ready, Found::NoLoader, Found::NoRuntime].map(off_words);
         assert_eq!(words[0], ("vr.status_off_found", None));

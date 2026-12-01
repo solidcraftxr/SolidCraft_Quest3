@@ -19,7 +19,7 @@ impl log::Log for Stderr {
 
     fn log(&self, record: &log::Record<'_>) {
         if self.enabled(record.metadata()) {
-            eprintln!("{} {}", record.level(), record.args());
+            write_line(format_args!("{} {}", record.level(), record.args()));
         }
     }
 
@@ -27,6 +27,16 @@ impl log::Log for Stderr {
 }
 
 static LOG: Stderr = Stderr;
+
+/// A line on standard error, as `eprintln!` writes it but without its panic when the stream is
+/// gone (a pipe its reader closed): `solidcraft_engine::note!`, which this binary has only where
+/// it runs the frames.
+fn write_line(args: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let mut err = std::io::stderr().lock();
+    let _ = err.write_fmt(args).and_then(|()| err.write_all(b"
+"));
+}
 
 fn main() -> ExitCode {
     if log::set_logger(&LOG).is_ok() {
@@ -49,7 +59,7 @@ fn run() -> ExitCode {
         match arg.as_str() {
             "--control" => port = args.next().and_then(|p| p.parse().ok()),
             other => {
-                eprintln!("SolidCraft headset: `{other}` is not an option; usage: solidcraft-headset-pc [--control PORT]");
+                solidcraft_engine::note!("SolidCraft headset: `{other}` is not an option; usage: solidcraft-headset-pc [--control PORT]");
                 return ExitCode::FAILURE;
             }
         }
@@ -65,14 +75,14 @@ fn run() -> ExitCode {
     let ran = match host::spawn(move || host::run(dirs, options, icons, || None)) {
         Ok(frames) => frames.join(),
         Err(e) => {
-            eprintln!("SolidCraft headset: no thread for the frames: {e}");
+            solidcraft_engine::note!("SolidCraft headset: no thread for the frames: {e}");
             return ExitCode::FAILURE;
         }
     };
     match ran {
         Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(e)) => {
-            eprintln!("SolidCraft headset: no view in the headset: {e}");
+            solidcraft_engine::note!("SolidCraft headset: no view in the headset: {e}");
             ExitCode::FAILURE
         }
         // The panic's message is on standard error already.
@@ -102,6 +112,6 @@ fn icon_files() -> Option<solidcraft_vr_ui::IconFiles> {
 
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
 fn run() -> ExitCode {
-    eprintln!("SolidCraft headset: there is no OpenXR on this system");
+    write_line(format_args!("SolidCraft headset: there is no OpenXR on this system"));
     ExitCode::FAILURE
 }

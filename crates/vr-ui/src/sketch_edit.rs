@@ -3137,8 +3137,9 @@ mod tests {
     }
 
     /// With the right trigger held a dragged point snaps onto other geometry of the sketch, and
-    /// let go there it is tied to it in the drag's one undo step: onto a line's end, Coincident;
-    /// onto a line's middle, Midpoint; onto a line away from its ends and middle, on it.
+    /// let go there it is tied to it in the drag's one undo step: onto another line's end, the two
+    /// ends become one point (Coincident between two curves' ends merges them, as in the window,
+    /// since 0.53); onto a line's middle, Midpoint; onto a line away from its ends and middle, on it.
     #[test]
     fn the_right_trigger_snaps_a_drag_onto_geometry_and_letting_go_ties_it() {
         use solidcraft_engine::sketch::ConstraintKind;
@@ -3151,11 +3152,15 @@ mod tests {
         // The first line's end onto the vertical line's top end.
         let end = point_id(&h, [20.0, 0.0]);
         let coincident = relations(&h, |k| matches!(k, ConstraintKind::Coincident { .. }));
-        let depth = h.app.session.undo.len();
+        let (depth, points) = (h.app.session.undo.len(), held_sketch(&h).points.len());
         let (snapped, _) = drag_snapping(&mut edit, &mut h, [20.0, 0.0], [60.6, 79.5], 0.0);
         assert_eq!(snapped["kind"], "end", "{snapped}");
         assert_eq!(edit.json()["last"], "dragged_snapped");
-        assert_eq!(relations(&h, |k| matches!(k, ConstraintKind::Coincident { .. })), coincident + 1, "tied");
+        assert_eq!(relations(&h, |k| matches!(k, ConstraintKind::Coincident { .. })), coincident, "merged, no relation between them");
+        let sk = held_sketch(&h);
+        assert_eq!(sk.points.len(), points - 1, "tied: the two ends are one point");
+        let shared = sk.resolve_point(&end).expect("the dragged end is the point kept");
+        assert_eq!(sk.curves.iter().filter(|c| c.kind.uses(shared)).count(), 2, "both lines end at it");
         let [x, y] = point_pos(&h, &end);
         assert!((x - 60.0).abs() < 1e-6 && (y - 80.0).abs() < 1e-6, "on it: {x}, {y}");
         assert_eq!(h.app.session.undo.len(), depth + 1, "the drag and its tie: one undo step");

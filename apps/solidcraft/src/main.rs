@@ -818,10 +818,11 @@ impl App {
         let oom = device_lost::is_out_of_memory(Some(&reason));
         // On our own runner, once the app is up: a new device for the same windows, and the app
         // keeps everything (`device_recovery`).
-        // Not with a headset's session open: it lives on the lost device (the VR runtime made it),
-        // and a new device can't carry it, so the app closes and starts again as on eframe's runner.
+        // Not on the device the VR runtime made (session open or ended): the window's device setup
+        // names that device, so no new one can be made from it; the app closes and starts again
+        // as on eframe's runner.
         #[cfg(any(target_os = "windows", target_os = "linux"))]
-        let vr_session = self.vr.as_ref().is_some_and(vr::Vr::has_session);
+        let vr_session = self.vr.as_ref().is_some_and(vr::Vr::runtime_device);
         #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         let vr_session = false;
         if self.up && self.recovery.available() && !vr_session {
