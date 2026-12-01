@@ -282,6 +282,41 @@ fn cpu_picture(scene: &solidcraft_viewport::Scene, cam: &solidcraft_viewport::Ca
     solidcraft_engine::capture::Picture { rgba: canvas.rgba, renderer: "cpu" }
 }
 
+/// A frame's output `out` made ready without painting it, for a host whose window nobody looks at
+/// this frame (the headset app's hidden window, `paint_output` for the frames where something
+/// reads its picture): the textures egui changed, and every paint callback's prepare (the 3D
+/// view's uploads the scenes VR draws from), in one submit. Nothing else of the window is
+/// tessellated, uploaded or drawn, and its picture keeps what was last painted into it. It does
+/// not wait for the GPU. How many paint callbacks were prepared.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn prepare_output(
+    ctx: &egui::Context,
+    out: &mut egui::FullOutput,
+    renderer: &std::sync::Arc<egui::epaint::mutex::RwLock<egui_wgpu::Renderer>>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size_in_pixels: [u32; 2],
+) -> usize {
+    // Only the callbacks: they tessellate to themselves, the rest to nothing that is needed.
+    let callbacks: Vec<egui::epaint::ClippedShape> =
+        std::mem::take(&mut out.shapes).into_iter().filter(|s| matches!(s.shape, egui::Shape::Callback(_))).collect();
+    let jobs = ctx.tessellate(callbacks, out.pixels_per_point);
+    let screen = egui_wgpu::ScreenDescriptor { size_in_pixels, pixels_per_point: out.pixels_per_point };
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("offscreen UI prepared") });
+    let mut renderer = renderer.write();
+    for (id, deltas) in out.textures_delta.set.drain() {
+        for delta in deltas {
+            renderer.update_texture(device, queue, id, &delta);
+        }
+    }
+    let extra = renderer.update_buffers(device, queue, &mut encoder, &jobs, &screen);
+    queue.submit(extra.into_iter().chain([encoder.finish()]));
+    for id in out.textures_delta.free.drain() {
+        renderer.free_texture(&id);
+    }
+    jobs.len()
+}
+
 /// Paint a frame's output `out` of `viewport` into `target`, a texture in the renderer's format
 /// with one sample and no depth, for a host that draws the window offscreen (the headset app's
 /// window no one sees; the tests' fixture): the textures, every paint callback's prepare (which

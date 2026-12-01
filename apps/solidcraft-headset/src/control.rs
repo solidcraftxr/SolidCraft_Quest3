@@ -303,6 +303,8 @@ impl Control {
                 let mut state = vr.state(now);
                 if let Some(o) = state.as_object_mut() {
                     o.insert("frames".into(), report.json(now));
+                    // The hidden window's last pass: ran, painted, and why it painted.
+                    o.insert("hidden".into(), report.hidden());
                 }
                 state
             })),

@@ -9997,8 +9997,11 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     let overlay_rect = crate::shell::bottom_readout_rect(app, notice);
     let mut legends = Vec::new();
     if !card {
-        legends.extend(crate::viewport_details::legacy_legends(app, ui, overlay_rect));
-        placement_note(app, &painter, overlay_rect);
+        // A window nobody sees (the headset's) lays out no legends or notes for nobody to read.
+        if !app.chrome_hidden {
+            legends.extend(crate::viewport_details::legacy_legends(app, ui, overlay_rect));
+            placement_note(app, &painter, overlay_rect);
+        }
         crate::frame_rate::paint(app, ui, &painter, overlay_rect);
     }
 

@@ -66,6 +66,20 @@ pub(crate) const CONTROLLER_SHELL: f64 = 1.0;
 /// second.
 pub(crate) const GPU_TIMES: f64 = 0.0;
 
+/// The headset app's hidden window (`solidcraft-headset`'s `host`) painted every frame, as it was
+/// before 2026-12-02. Off (the default): painted only on a frame whose picture something reads (a
+/// screenshot, `ui.screenshot`); every other frame only its paint callbacks are prepared (the 3D
+/// view's uploads the scenes the eyes draw) and egui's shapes are neither tessellated nor drawn.
+/// The VR panels (the Browser's and the tools' windows, Options) draw pictures of their own from
+/// the app, not from the hidden window's.
+pub(crate) const HIDDEN_PAINT_ALWAYS: f64 = 0.0;
+
+/// Whether the hidden window is painted every frame ([`HIDDEN_PAINT_ALWAYS`]), as live tuning has
+/// it now: read once a frame by the headset app.
+pub fn hidden_paint_always() -> bool {
+    on(solidcraft_vr::tune!(HIDDEN_PAINT_ALWAYS))
+}
+
 /// How the switches stand this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Switches {
