@@ -312,8 +312,10 @@ pub(crate) fn nearest_body(app: &SolveApp, o: Vec3, d: Vec3, section: &[SectionP
     let bounds = crate::viewport::body_bounds(app, &st);
     let active_bodies = crate::viewport::active_body_names(app);
     let replaced: &[String] = app.preview.effective_replaced();
-    let mut cands = face_candidates(app, &st, &bounds, &input, &active_bodies, replaced, false);
-    cands.sort_by(|a, b| a.t.total_cmp(&b.t));
+    // No context: the answer is this frame's, a body's triangles scanned where its index is not built yet.
+    let mut cands = face_candidates(app, &st, &bounds, &input, &active_bodies, replaced, false, None).unwrap_or_default();
+    // A disabled placement's faces after every enabled one, as the mouse picker takes them.
+    sort_enabled_first(app, &mut cands);
     let kept = cands.into_iter().find(|c| section_keeps(section, c.point));
     let cap = section_cap(app, &st, &bounds, &input, section, kept.as_ref().map(|c| c.t), false, replaced, &active_bodies);
     match (kept, cap) {

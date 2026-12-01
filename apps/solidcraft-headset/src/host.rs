@@ -302,18 +302,19 @@ impl Host {
 fn render_state(gpu: solidcraft_xr::Gpu) -> egui_wgpu::RenderState {
     let options = egui_wgpu::RendererOptions { msaa_samples: 1, depth_stencil_format: None, ..Default::default() };
     let renderer = egui_wgpu::Renderer::new(&gpu.device, FORMAT, options);
-    egui_wgpu::RenderState {
+    let rs = egui_wgpu::RenderState {
         available_adapters: vec![gpu.adapter.clone()],
-        msaa_supported: egui_wgpu::supported_msaa_samples(&gpu.adapter, &gpu.device, FORMAT, None),
-        device_lost: egui_wgpu::DeviceLost::watch(&gpu.device),
         renderer: std::sync::Arc::new(egui::epaint::mutex::RwLock::new(renderer)),
         target_format: FORMAT,
-        msaa_samples: 1,
         adapter: gpu.adapter,
         instance: gpu.instance,
         device: gpu.device,
         queue: gpu.queue,
-    }
+    };
+    // What stock egui-wgpu's render state does not keep: the device's loss, watched from here on,
+    // and the one sample the hidden window's own pass draws with (`gpu::window_device` reads them).
+    solidcraft_ui_egui::gpu::watch_window(&rs, 1);
+    rs
 }
 
 /// The hidden window's picture: as big as the window, in the renderer's format (RGBA, 8 bits), and
@@ -406,7 +407,7 @@ fn services(designs: Option<PathBuf>) -> Services {
 fn install_view(app: &mut SolveApp, rs: &egui_wgpu::RenderState) {
     let depth_bits = if rs.device.features().contains(solidcraft_viewport_gpu::FLOAT_DEPTH_STENCIL) { 32 } else { 24 };
     let depth = egui_wgpu::depth_format_from_bits(depth_bits, STENCIL_BITS);
-    let supported = egui_wgpu::supported_msaa_samples(&rs.adapter, &rs.device, rs.target_format, depth);
+    let supported = solidcraft_ui_egui::gpu::supported_msaa_samples(&rs.adapter, &rs.device, rs.target_format, depth);
     let backend = rs.adapter.get_info().backend;
     let asked = solidcraft_ui_egui::gpu::scene_samples(backend, app.preferences.msaa, &supported);
     let samples = app.set_wgpu_split(rs, depth_bits, STENCIL_BITS, asked);

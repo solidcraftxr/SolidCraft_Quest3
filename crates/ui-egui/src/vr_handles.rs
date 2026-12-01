@@ -462,16 +462,24 @@ fn picked_count(s: &solidcraft_engine::Session, picked: &[Sel]) -> usize {
 /// pull. The arrows stand over the picks' middle, or over `stand` taken onto the picks' plane
 /// ([`Handles::stand_at`]).
 fn extrude(app: &SolveApp, d: &Dialog, base: &Base, stand: Option<Vec3>) -> Option<Vec<Handle>> {
-    let Kind::Extrude { distance, direction, distance2, taper, to_offset, start, all, .. } = &d.kind else { return None };
+    let Kind::Extrude { distance, direction, distance2, taper, taper2, thin, offset_start, symmetric_offset, to_offset, start, all, .. } = &d.kind
+    else {
+        return None;
+    };
     let doc = &app.session.doc;
     let n = base.normal;
     let centre = stand.map(|at| at - n * n.dot(at - base.centre)).filter(|at| at.is_finite()).unwrap_or(base.centre);
     let plane = Plane::from_normal(centre, n)?;
     let two_sided = crate::dialogs::two_sided(*direction);
-    // The window sends a taper only with one side, as the build gets it.
-    let sent_taper = if *direction < 2 { taper.as_str() } else { "" };
+    // The tapers the window sends, as the build gets them (`canvas`): none where it offers none,
+    // the second only with two sides.
+    let tapers = match (crate::dialogs::extrude_taper_shown(*direction, *thin, *offset_start && *symmetric_offset), two_sided) {
+        (false, _) => ["", ""],
+        (true, false) => [taper.as_str(), ""],
+        (true, true) => [taper.as_str(), taper2.as_str()],
+    };
     // Where the extrude starts above its picks, as the window's own arrow has it.
-    let from = crate::canvas::from_slope_height(app, d, &plane, centre, *all, sent_taper, two_sided)
+    let from = crate::canvas::from_slope_height(app, d, &plane, centre, *all, tapers, two_sided)
         .or_else(|| crate::canvas::reference_height(app, d, "From Object", &plane, centre))
         .unwrap_or(0.0);
     let offset = if start.trim().is_empty() { 0.0 } else { crate::length_input::eval(doc, start, ValueKind::Length).ok()? };

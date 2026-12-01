@@ -811,11 +811,22 @@ pub fn glyphs(app: &SolveApp, side: f64, dims: &[Shown], touched: Option<&str>) 
             });
             let name = c.kind.name();
             let icon = pattern.or_else(|| crate::icons::markers::glyph_icon(name));
-            let glyph = Glyph { icon, letter: crate::icons::markers::glyph_letter(name), ink, fill, edge };
+            let glyph = Glyph { icon, letter: glyph_letter(name), ink, fill, edge };
             let (at, from) = (world(sp), world(base));
             at.iter().all(|v| v.is_finite()).then(|| ShownGlyph { id, at, base: from, leader: sp.dist(base) > side * 1.6, glyph })
         })
         .collect()
+}
+
+/// The letter a relation with no icon of its own shows on its board. The window's glyphs had it
+/// (`icons::markers`) until every relation the window draws had an icon; a headset's board still
+/// says something for one that has none.
+fn glyph_letter(name: &str) -> &'static str {
+    match name {
+        "Horizontal" => "-",
+        "Vertical" => "|",
+        _ => "?",
+    }
 }
 
 /// A relation's glyph painted into `rect` as the window paints one (`sketch_tools`): its fill and
@@ -1072,7 +1083,7 @@ fn hit_of(app: &SolveApp, sketch: u64, on: &On) -> Option<Hit> {
             let at = plane_of(app, sketch)?.to_local(vec3(*at));
             Some(Hit::SketchPoint { sketch, id: id.clone(), at })
         }
-        On::Curve { id, straight, at } => Some(Hit::SketchCurve { sketch, id: id.clone(), straight: *straight, point: vec3(*at) }),
+        On::Curve { id, straight, at } => Some(Hit::SketchCurve { sketch, id: id.clone(), straight: *straight, point: vec3(*at), ink_frame: None }),
         On::Profile { index, .. } => Some(Hit::Profile { sketch, index: *index }),
         // A body's edge or corner as the design view's pick names it (`vr_grab::hit`).
         On::Model { .. } => on.touched_model().and_then(|touched| crate::vr_grab::hit(app, &touched)),

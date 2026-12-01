@@ -645,7 +645,7 @@ impl Frame {
                 let [x, y] = row_middle(half, k);
                 let lit = on(Handle::Menu(*row));
                 let (fill, ink) = if lit { (t.accent, t.on_accent) } else { (t.dialog_body, t.form_ink) };
-                let text = solidcraft_ui_text::tr(words).to_string();
+                let text = solidcraft_ui_text::tr_by_id(words).to_string();
                 out[5 + k] = board(super::sign::Look::MenuRow, [f64::from(x), f64::from(y)], ROW_H, 0.0, text, fill, ink);
             }
         }

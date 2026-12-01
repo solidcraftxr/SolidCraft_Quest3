@@ -28,11 +28,13 @@ impl Source {
     ///
     /// Supersampling and ambient occlusion are taken out: both are prepared for the window's own
     /// camera and size (the occlusion's depth prepass is the window's view), and an eye's picture
-    /// is filtered by the headset's own compositor.
+    /// is filtered by the headset's own compositor. So is leaving out what the last frame's depth
+    /// hides (`occlusion`): that depth is the window's view's, not an eye's.
     pub fn new(frame: &Frame, camera: Camera, background: [egui::Color32; 2]) -> Source {
         let mut frame = frame.clone();
         frame.ssaa = 1.0;
         frame.ao_radius = 0.0;
+        frame.occlusion = false;
         frame.upload_error = None;
         Source { frame, camera, background }
     }
@@ -88,6 +90,7 @@ pub(crate) fn test_frame() -> Frame {
         sketch_slot: none(),
         hl_key: 0,
         hl_slot: none(),
+        hover_body: None,
         pv_key: 0,
         pv_slot: none(),
         pv_hide: false,
@@ -102,6 +105,7 @@ pub(crate) fn test_frame() -> Frame {
             clip
         },
         clip_hatch: [0; solidcraft_viewport_gpu::view::MAX_SECTION_PLANES],
+        selection_all: false,
         cap: [0.0; 4],
         images: Vec::new(),
         clouds: Vec::new(),
@@ -112,6 +116,8 @@ pub(crate) fn test_frame() -> Frame {
         eye: [0.0, 0.0, 100.0, 1.0],
         ao_radius: 4.0,
         ao_samples: 32,
+        edge_px: solidcraft_viewport_gpu::view::EDGE_PX,
+        occlusion: true,
         ssaa: 2.0,
         hover_tint: [0.0; 3],
         selection_tint: [0.0; 3],
@@ -151,6 +157,7 @@ mod tests {
         assert_eq!(source.frame.clip[0], [1.0, 0.0, 0.0, 5.0]);
         assert!(source.frame.outline);
         assert_eq!((source.frame.ssaa, source.frame.ao_radius), (1.0, 0.0));
+        assert!(!source.frame.occlusion, "what the window's depth hides is not left out of an eye's picture");
         assert!(source.frame.upload_error.is_none());
         assert_eq!((source.camera, source.background), (camera, BACKGROUND));
     }

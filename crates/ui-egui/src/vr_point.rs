@@ -134,6 +134,7 @@ impl Kind {
             Hit::SketchCurve { .. } | Hit::Centreline { .. } => Kind::Curve,
             Hit::SketchPoint { .. }
             | Hit::SketchPoint3d { .. }
+            | Hit::PlacedSketchPoint { .. }
             | Hit::SketchMidpoint { .. }
             | Hit::ConstructionPoint { .. }
             | Hit::PointCloudPoint { .. }
@@ -223,7 +224,8 @@ pub(crate) fn view(app: &SolveApp, origin: [f64; 3], direction: [f64; 3], reach:
     let back = up.to_frame(-d);
     let pitch = back.z.clamp(-1.0, 1.0).asin();
     let yaw = (-back.x).atan2(-back.y);
-    let cam = Camera { target: o + d * distance, yaw, pitch, roll: 0.0, distance, fov, up };
+    // No view frame of the design's: the camera only looks along the ray, by the world's up axis.
+    let cam = Camera { target: o + d * distance, yaw, pitch, roll: 0.0, distance, fov, up, frame: None };
     let rect = Rect::from_min_size(Pos2::ZERO, vec2(SIDE, SIDE));
     let vp = cam.view_proj_bounds(1.0, &solidcraft_engine::render::view_bounds(&bounds));
     Some((Proj { cam, vp, rect, bounds: Some(bounds) }, rect.center()))
@@ -647,7 +649,7 @@ fn stop(app: &SolveApp, proj: &Proj, at: Pos2) -> Option<Vec3> {
         return ahead(plane.to_world(*p));
     }
     let on = match app.viewport.hover.as_ref() {
-        Some(Hit::SketchPoint3d { at, .. }) => Some(*at),
+        Some(Hit::SketchPoint3d { at, .. } | Hit::PlacedSketchPoint { at, .. }) => Some(*at),
         Some(Hit::SketchPoint { sketch, at, .. } | Hit::SketchMidpoint { sketch, at, .. }) => plane_of(*sketch).map(|plane| plane.to_world(*at)),
         Some(
             Hit::SketchCurve { point, .. }

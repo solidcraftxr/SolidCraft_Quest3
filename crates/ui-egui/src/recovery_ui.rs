@@ -774,7 +774,7 @@ mod tests {
         documents::new_tab(&mut app);
         name(&mut app, "In front");
         edit(&mut app);
-        tick(&mut app);
+        tick(&mut app, &egui::Context::default());
         assert!(entries(&dir).is_empty(), "nothing is due for an hour");
         flush(&mut app);
         let names: Vec<String> = entries(&dir).into_iter().map(|e| e.name).collect();

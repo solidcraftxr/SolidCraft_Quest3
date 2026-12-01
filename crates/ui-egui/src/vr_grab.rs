@@ -415,7 +415,7 @@ pub fn corner_edges(body: &ModelBody, vertex: usize) -> Vec<usize> {
 /// outward normals there added up, each the kernel's own on the face's exact surface. `None`
 /// where none can be had, or they cancel.
 fn outward(body: &ModelBody, faces: &[usize], at: [f64; 3]) -> Option<[f64; 3]> {
-    use solidcore_ops::{ClassifiedPoint, PointNormalFace};
+    use solidcraft_engine::kernel::points::{ClassifiedPoint, PointNormalFace};
     let p = vec3(at);
     let mut sum = Vec3::new(0.0, 0.0, 0.0);
     for face in faces {
