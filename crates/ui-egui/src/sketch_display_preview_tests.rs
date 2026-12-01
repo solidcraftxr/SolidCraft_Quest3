@@ -175,7 +175,7 @@ fn a_headsets_preview_is_whole_however_big_it_grows() {
             .collect();
         let (proj, _) = crate::vr_point::view(&h.app, origin, direction, 1.0).unwrap();
         let mut cut: Vec<Vec<Vec3>> = Vec::new();
-        super::preview_paths(&h.app, &t, &Plane::XY, &(at, None), &proj, 1.0, &mut |points, _| cut.push(points.to_vec()));
+        super::preview_paths(&h.app, &t, &Plane::XY, &(at, None), &proj, 1.0, &mut |points, _, _| cut.push(points.to_vec()));
         let mut missed = 0;
         for index in 0..exact.curves.len() {
             for piece in exact.exact_pieces(index) {

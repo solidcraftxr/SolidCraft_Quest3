@@ -82,7 +82,7 @@ impl Renderer {
         if target.as_ref().is_none_or(|t| t.frame.size != size || t.samples != samples || t.reversed != self.target.reversed_depth()) {
             // The old picture goes before the new one is asked for.
             *target = None;
-            match allocated(device, || self.supersampled(device, size, true)) {
+            match allocated(device, || self.supersampled(device, size)) {
                 Ok(made) => {
                     clear_resolve_targets(&mut encoder, made.resolve.as_ref());
                     *target = Some(ViewTarget { frame: made, samples, reversed: self.target.reversed_depth(), oit: None });

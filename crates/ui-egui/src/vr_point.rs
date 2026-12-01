@@ -610,7 +610,7 @@ pub fn preview(app: &SolveApp, picker: &RayPicker) -> Vec<Vec<[f64; 3]>> {
     let (Some(hover), Some(sketch)) = (tool.hover.as_ref(), crate::sketch_view::active_sketch(app)) else { return out };
     let state = crate::open_meshing::session_world(&app.session);
     let Some(ss) = state.sketch(sketch) else { return out };
-    crate::tools::preview_paths_whole(app, tool, &ss.plane, hover, &mut |points, _| {
+    crate::tools::preview_paths_whole(app, tool, &ss.plane, hover, &mut |points, _, _| {
         out.push(points.iter().map(|p| [p.x, p.y, p.z]).collect());
     });
     out
