@@ -443,7 +443,8 @@ fn the_gpus_time_is_said_over_the_frames_that_have_one() {
         report.frame(at, Sample { headset: ms(3), waited: ms(1), drew: ms(2), ui: ms(8), paint: ms(2), gpu });
     }
     let text = report.text(at - start);
-    assert!(text.ends_with(", gpu 6.0/9.0/9.0"), "{text}");
+    // After the parts, before how often the hidden window painted (none of these frames did).
+    assert!(text.ends_with(", gpu 6.0/9.0/9.0; window painted 0 times"), "{text}");
     let numbers = report.numbers(at - start);
     assert_eq!(numbers["gpu_ms"], serde_json::json!([6.0, 9.0, 9.0]), "{numbers}");
     assert!(Report::new(start).numbers(ms(1))["gpu_ms"].is_null());
