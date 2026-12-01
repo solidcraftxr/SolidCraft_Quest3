@@ -1700,8 +1700,17 @@ An OpenXR runtime composes the pictures it allocated, so it has to create the Vu
 and device (`XR_KHR_vulkan_enable2`). That is why VR is chosen at start: `vr::open` connects to
 the runtime, has it create the instance and the device with the features and limits the window
 would have asked for, wraps both for wgpu (`wgpu-hal`'s `from_raw` constructors) and hands them
-to eframe as an existing device. The window, the viewport and the headset then share one device,
-and the model is uploaded once.
+to the window's runner as an existing device. The window, the viewport and the headset then share
+one device, and the model is uploaded once.
+
+The runner is SolidCraft's own (`crates/window-gpu`, the desktop's default since 0.53); eframe's
+runs instead with `SOLIDCRAFT_WINDOW_RUNNER=eframe`, and VR works the same on both: the
+headset's frame runs in the window's logic pass, and either runner gives a minimized window a
+pass at most every 100 ms (the known limit below). A lost graphics device is replaced in-process
+on our own runner (`device_recovery`), but not when the window draws on the device the VR
+runtime made (`Vr::runtime_device`), session open or ended: the window's device setup names that
+device (and a session lives on it), so no new one can be made from it. The app then closes and
+starts again, as it always did on eframe's runner.
 
 Those calls have no safe API. They are in `crates/xr/src/session/interop.rs`, one function each
 with its `SAFETY` note, and so are the controllers' models (`XR_EXT_render_model`), which the
