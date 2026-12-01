@@ -71,6 +71,8 @@ mod switches;
 mod tune;
 mod window_frame;
 
+pub use switches::hidden_paint_always;
+
 pub use arc_icons::{Files as IconFiles, MAX_FILE as MAX_ICON_FILE};
 pub use belt::{design_folders, open_designs_from};
 pub use controllers::keep_models_in as keep_controller_models_in;

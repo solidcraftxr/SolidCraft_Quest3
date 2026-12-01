@@ -108,6 +108,7 @@ pub fn run(
         }
         raw.time = Some(host.clock.elapsed().as_secs_f64());
         let pass = host.pass(raw);
+        report.window(pass.painted);
         ui_ran = true;
         if host.app.ready_to_quit() {
             break;
@@ -153,7 +154,8 @@ pub fn run(
 pub(crate) struct Host {
     pub(crate) app: SolveApp,
     pub(crate) ctx: egui::Context,
-    /// The window's picture, painted each frame, and copied out for a screenshot (`ui.screenshot`).
+    /// The window's picture, painted on a pass whose picture is read (a screenshot, `ui.screenshot`,
+    /// copied out of it) or on every pass with the `HIDDEN_PAINT_ALWAYS` switch.
     target: wgpu::Texture,
     pub(crate) rs: egui_wgpu::RenderState,
     prefs: Option<PrefsFile>,
@@ -237,13 +239,28 @@ impl Host {
         let laid_out = Instant::now();
         app.retain_view_pictures(Some(&self.rs));
         let rs = &self.rs;
-        solidcraft_ui_egui::gpu::paint_output(egui::ViewportId::ROOT, &self.ctx, &mut out, &rs.renderer, &rs.device, &rs.queue, &self.target);
-        if !shots.is_empty() {
-            copy_out(rs, &self.target, shots);
+        // The picture is painted only when something reads it: a screenshot asked for this pass
+        // (the VR panels draw their own pictures from the app). Otherwise only the paint callbacks
+        // are prepared, the 3D view's uploading the scenes the eyes draw next frame.
+        let why = if !shots.is_empty() {
+            Some("screenshot")
+        } else if solidcraft_vr_ui::hidden_paint_always() {
+            Some("HIDDEN_PAINT_ALWAYS")
+        } else {
+            None
+        };
+        if why.is_some() {
+            solidcraft_ui_egui::gpu::paint_output(egui::ViewportId::ROOT, &self.ctx, &mut out, &rs.renderer, &rs.device, &rs.queue, &self.target);
+            if !shots.is_empty() {
+                copy_out(rs, &self.target, shots);
+            }
+        } else {
+            let size = self.target.size();
+            solidcraft_ui_egui::gpu::prepare_output(&self.ctx, &mut out, &rs.renderer, &rs.device, &rs.queue, [size.width, size.height]);
         }
         // Done callbacks and buffer maps (a screenshot's among them); never waits.
         let _ = rs.device.poll(wgpu::PollType::Poll);
-        Pass { ui: laid_out.saturating_duration_since(began), paint: laid_out.elapsed() }
+        Pass { ui: laid_out.saturating_duration_since(began), paint: laid_out.elapsed(), painted: why }
     }
 
     /// Whether the preferences file is due to be written at `now`: within a second of a change to
@@ -447,9 +464,13 @@ fn autosave_every(minutes: f64) -> Duration {
 pub(crate) struct Pass {
     /// The app's logic and its UI laid out (`run_ui`).
     pub(crate) ui: Duration,
-    /// The window's picture painted: the shapes made into triangles, the design view's scenes
-    /// uploaded, the commands recorded and submitted.
+    /// The window's picture painted (the shapes made into triangles, the design view's scenes
+    /// uploaded, the commands recorded and submitted), or on a frame nothing reads it only the
+    /// paint callbacks prepared (the design view's scenes uploaded).
     pub(crate) paint: Duration,
+    /// Why the picture was painted this pass (a screenshot, or the `HIDDEN_PAINT_ALWAYS` switch);
+    /// `None`: only its callbacks were prepared.
+    pub(crate) painted: Option<&'static str>,
 }
 
 /// Where one frame's time went.
@@ -489,11 +510,28 @@ pub(crate) struct Report {
     /// How long a frame may take at the rate the display runs at now: a frame is late against it
     /// (against the usual frame, the median, where it is not known).
     pub(crate) budget: Option<Duration>,
+    /// How many passes of the hidden window painted its picture since the log last spoke.
+    painted: usize,
+    /// The hidden window's last pass: whether it ran, whether it painted and why (`vr.state`'s
+    /// `hidden`).
+    hidden: Value,
 }
 
 impl Report {
     pub(crate) fn new(now: Instant) -> Report {
-        Report { since: now, last: None, periods: Vec::new(), samples: Vec::new(), said: None, budget: None }
+        Report { since: now, last: None, periods: Vec::new(), samples: Vec::new(), said: None, budget: None, painted: 0, hidden: Value::Null }
+    }
+
+    /// The hidden window's pass ran this frame, its picture painted for the reason `painted` gives
+    /// (`None`: only its paint callbacks prepared, nothing reading the picture).
+    pub(crate) fn window(&mut self, painted: Option<&'static str>) {
+        self.painted += usize::from(painted.is_some());
+        self.hidden = json!({"ran": true, "painted": painted.is_some(), "why": painted});
+    }
+
+    /// `vr.state`'s `hidden`: the hidden window's last pass (null before the first).
+    pub(crate) fn hidden(&self) -> Value {
+        self.hidden.clone()
     }
 
     /// A frame was shown at `now`, its parts taking `sample`.
@@ -506,9 +544,9 @@ impl Report {
         let over = now.saturating_duration_since(self.since);
         if over >= REPORT_EVERY {
             log::info!("SolidCraft headset: {}", self.text(over));
-            let (last, said, budget) = (self.last, Some(self.numbers(over)), self.budget);
+            let (last, said, budget, hidden) = (self.last, Some(self.numbers(over)), self.budget, std::mem::take(&mut self.hidden));
             *self = Report::new(now);
-            (self.last, self.said, self.budget) = (last, said, budget);
+            (self.last, self.said, self.budget, self.hidden) = (last, said, budget, hidden);
         }
     }
 
@@ -558,6 +596,8 @@ impl Report {
             "budget_ms": budget,
             "ms": parts,
             "gpu_ms": gpu,
+            // Passes of the hidden window that painted its picture (the rest only prepared it).
+            "window_painted": self.painted,
         })
     }
 
@@ -579,13 +619,14 @@ impl Report {
         // The GPU's time, where it was taken (the headset's GPU_TIMES switch).
         let gpu = self.gpu().map_or(String::new(), |[median, high, most]| format!(", gpu {}/{}/{}", ms(median), ms(high), ms(most)));
         format!(
-            "{rate:.0} frames a second, {late} late{budget}; ms (median/95%/longest): {}, {}, {}, {}, {}, {}{gpu}",
+            "{rate:.0} frames a second, {late} late{budget}; ms (median/95%/longest): {}, {}, {}, {}, {}, {}{gpu}; window painted {} times",
             part("work", Sample::work),
             part("waiting", |s| s.waited),
             part("headset", |s| s.headset),
             part("eyes", |s| s.drew),
             part("logic and UI", |s| s.ui),
-            part("paint", |s| s.paint)
+            part("paint", |s| s.paint),
+            self.painted
         )
     }
 }
