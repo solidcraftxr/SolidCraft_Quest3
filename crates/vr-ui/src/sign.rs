@@ -82,12 +82,16 @@ pub enum Look {
     /// background, on one line ending at the picture's right edge (`right`) or starting at its left.
     Label { right: bool },
     /// The box around a group of slots (the belt): the dialog's body and border, `ratio` times as
-    /// wide as tall (in tenths, so it can be compared and kept).
+    /// wide as tall (in tenths, so it can be compared and kept). The belt's box, handle and lock
+    /// are its shape now ([`Look::BeltShape`]); these stay for what else may show them.
+    #[allow(dead_code)]
     Panel { ratio_tenths: u32 },
     /// The bar under the belt that says where to take hold of it; `lit` while a hand is on it.
+    #[allow(dead_code)]
     Handle { lit: bool },
     /// The belt's lock beside its handle: a padlock, closed while the belt is `locked`, its
     /// shackle up and open otherwise; `lit` while a ray is on it.
+    #[allow(dead_code)]
     Lock { locked: bool, lit: bool },
     /// A picture drawn elsewhere (the Browser's window), `size` pixels.
     Picture { size: [u32; 2] },
@@ -129,6 +133,48 @@ pub enum Look {
     /// A hold's progress (the tool picker's tile held to choose it): a faint circle, and an arc
     /// in the accent from its top clockwise, `steps` of [`PROGRESS_STEPS`] round.
     Progress { steps: u8 },
+    /// The Browser menu's rollback bar (`browser_menu`): a thin line in the accent across a row's
+    /// picture, thicker while the hand is on it (`lit`).
+    RollbackBar { lit: bool },
+    /// The rollback bar's circle: a filled dot in the accent, ringed white while the hand is on it
+    /// (`lit`).
+    RollbackDot { lit: bool },
+    /// A popup's background (the tool picker's window): a dark rounded rectangle, `alpha` of 255
+    /// opaque, `ratio_tenths` tenths as wide as tall (narrower than tall too), its corners round
+    /// at any shape.
+    Popup { ratio_tenths: u32, alpha: u8 },
+    /// A tab of the tool picker: its name on one line, its letters `text_share` percent of the
+    /// picture's height; the shown one (`lit`) on a pill of the accent's tint, the others plain
+    /// white words (brighter where the ray is, `hovered`). `ratio_tenths` as for [`Look::Popup`].
+    /// At `fade` percent opacity (one cut by the end of its scrolled row).
+    PickerTab { lit: bool, hovered: bool, ratio_tenths: u32, text_share: u8, fade: u8 },
+    /// A tool's name under its icon in the tool picker: no background, centred, white (the accent
+    /// where the ray is: `lit`), on one line where it fits, at most two (words kept whole), at
+    /// `fade` percent opacity.
+    TileName { lit: bool, fade: u8 },
+    /// The belt's shape (`belt`), in a picture `ratio_tenths` tenths as wide as tall: opened
+    /// `morph` of 32 from its resting circle (`disc` thousandths of the picture's height across)
+    /// into its bar (as wide as the picture, `bar` thousandths tall), its bubbles `bubble`
+    /// thousandths. Resting, a ring round the circle shows the work under way (`ring`: 0 none, a
+    /// quiet glyph in the middle; 1 to 101 that percent less one, the arc from the top clockwise,
+    /// the board's words in the middle; 102 to 125 a sweep without a number, at that step less 102
+    /// of 24 round). Under it the handle row, round the circle's bottom while resting, straight
+    /// under the bar once open: the handle (`handle_lit`) and left of it the lock (`lock`: 0 a dot,
+    /// 1 a dot in the accent (locked), 2 the open lock, 3 the closed one: a ray is on it).
+    /// The ring (its track, its arc and its number) is `ring_fade` of 10 faded in, the glyph the
+    /// rest of the way: no track at all at 0.
+    BeltShape { ratio_tenths: u32, disc: u16, bar: u16, bubble: u16, morph: u8, ring: u8, ring_fade: u8, handle_lit: bool, lock: u8 },
+    /// The open belt's progress strip: the work's name (the board's words) over a bar `percent`
+    /// full (255: the work does not count its steps, and a short piece sweeps across, at `sweep`
+    /// of 24).
+    BusyStrip { percent: u8, sweep: u8 },
+}
+
+/// A picture `ratio_tenths` tenths as wide as tall, its longer side `long` pixels (the shorter at
+/// least 16).
+fn shaped(ratio_tenths: u32, long: u32) -> [u32; 2] {
+    let r = f64::from(ratio_tenths.clamp(1, 200)) / 10.0;
+    if r >= 1.0 { [long, ((f64::from(long) / r).round() as u32).max(16)] } else { [((f64::from(long) * r).round() as u32).max(16), long] }
 }
 
 /// How many steps a hold's ring ([`Look::Progress`]) fills in: each is a picture painted again.
@@ -153,7 +199,14 @@ impl Look {
             Look::BrowserRow { .. } => BROWSER_ROW_PX,
             Look::BrowserAction { .. } | Look::BrowserSpot { .. } => BROWSER_ACTION_PX,
             Look::BrowserMore { .. } => BROWSER_MORE_PX,
-            Look::Progress { .. } => [128, 128],
+            Look::Progress { .. } | Look::RollbackDot { .. } => [128, 128],
+            Look::RollbackBar { .. } => BROWSER_ROW_PX,
+            Look::Popup { ratio_tenths, .. } => shaped(ratio_tenths, 512),
+            // 96 pixels tall, as wide as its shape.
+            Look::PickerTab { ratio_tenths, .. } => [(ratio_tenths.clamp(1, 160) * 96 / 10).clamp(24, 1536), 96],
+            Look::TileName { .. } => [384, 128],
+            Look::BeltShape { ratio_tenths, .. } => [(ratio_tenths.clamp(10, 80) * 256 / 10).min(2048), 256],
+            Look::BusyStrip { .. } => [768, 96],
         }
     }
 }
@@ -381,6 +434,180 @@ impl Painter {
                             })
                             .collect();
                         painter.add(egui::Shape::line(points, egui::Stroke::new(width, accent.color)));
+                    }
+                }
+                Look::BeltShape { disc, bar, bubble, morph, ring, ring_fade, handle_lit, lock, .. } => {
+                    let t = solidcraft_theme::Tokens::get();
+                    let (wf, hf) = (w as f32, h as f32);
+                    let size = |v: u16| f32::from(v) / 1000.0 * hf;
+                    let (d, bar_h, b) = (size(disc), size(bar), size(bubble));
+                    let e = f32::from(morph.min(32)) / 32.0;
+                    let c = egui::pos2(wf * 0.5, d.max(bar_h) * 0.5);
+                    // The shape: the circle widening into the bar's rounded box.
+                    let (sw, sh) = (d + (wf - d) * e, d + (bar_h - d) * e);
+                    let corner = d * 0.5 + (bar_h * 0.3 - d * 0.5) * e;
+                    let rect = egui::Rect::from_center_size(c, egui::vec2(sw.max(1.0), sh.max(1.0)));
+                    painter.rect(rect, corner, t.dialog_body, egui::Stroke::new(b * 0.03, t.dialog_border), egui::StrokeKind::Inside);
+                    // Resting: the ring of the work under way, its number or a quiet glyph in the
+                    // middle; fading out as it opens.
+                    let open_fade = 1.0 - e;
+                    let shown = f32::from(ring_fade.min(10)) / 10.0;
+                    // The quiet glyph while no ring shows (crossfading with it).
+                    if open_fade * (1.0 - shown) > 0.02 {
+                        let ink = t.form_dim.gamma_multiply(open_fade * (1.0 - shown));
+                        for k in [-1.0_f32, 0.0, 1.0] {
+                            let y = c.y + k * d * 0.1;
+                            painter.line_segment([egui::pos2(c.x - d * 0.14, y), egui::pos2(c.x + d * 0.14, y)], egui::Stroke::new(d * 0.035, ink));
+                        }
+                    }
+                    let fade = open_fade * shown;
+                    if fade > 0.02 {
+                        let radius = d * 0.5 * 0.8;
+                        let width = d * 0.08;
+                        let track = egui::Color32::from_gray(110).gamma_multiply(fade);
+                        painter.circle_stroke(c, radius, egui::Stroke::new(width, track));
+                        let arc = |from: f32, to: f32| {
+                            let n = ((to - from).abs() * 40.0).ceil().max(2.0) as usize;
+                            let points: Vec<egui::Pos2> = (0..=n)
+                                .map(|k| {
+                                    let a = from + (to - from) * k as f32 / n as f32;
+                                    egui::pos2(c.x + radius * a.sin(), c.y - radius * a.cos())
+                                })
+                                .collect();
+                            let ink = egui::Color32::WHITE.gamma_multiply(fade);
+                            painter.add(egui::Shape::line(points.clone(), egui::Stroke::new(width, ink)));
+                            for end in [points.first(), points.last()].into_iter().flatten() {
+                                painter.circle_filled(*end, width * 0.5, ink);
+                            }
+                        };
+                        let tau = std::f32::consts::TAU;
+                        match ring {
+                            1..=101 => {
+                                let share = f32::from(ring - 1) / 100.0;
+                                if share > 0.0 {
+                                    arc(0.0, tau * share);
+                                }
+                                let font = egui::FontId::proportional(d * 0.34);
+                                painter.text(c, egui::Align2::CENTER_CENTER, text, font, egui::Color32::WHITE.gamma_multiply(fade));
+                            }
+                            102..=125 => {
+                                let start = f32::from(ring - 102) / 24.0 * tau;
+                                arc(start, start + tau * 0.25);
+                            }
+                            _ => {}
+                        }
+                    }
+                    // The handle row: round the circle's bottom while resting, straight under the
+                    // bar once open (`belt::row_point`, the same as where a ray finds them).
+                    let at = |along: f32| {
+                        let [x, y] = crate::belt::row_point(f64::from(along), f64::from(e), f64::from(d), f64::from(bar_h), f64::from(b));
+                        egui::pos2(c.x + x as f32, c.y - y as f32)
+                    };
+                    let half = b * crate::belt::HANDLE_LENGTH as f32 * 0.5;
+                    let pill: Vec<egui::Pos2> = (0..=16).map(|k| at(-half + 2.0 * half * k as f32 / 16.0)).collect();
+                    let ink = if handle_lit { accent.color } else { t.form_dim };
+                    let thick = b * 0.12;
+                    painter.add(egui::Shape::line(pill.clone(), egui::Stroke::new(thick, ink)));
+                    for end in [pill.first(), pill.last()].into_iter().flatten() {
+                        painter.circle_filled(*end, thick * 0.5, ink);
+                    }
+                    // Left of it the lock: a dot, the lock itself while a ray is on it.
+                    let spot = at(-b * crate::belt::LOCK_ALONG as f32);
+                    match lock {
+                        2 | 3 => {
+                            let side = b * crate::belt::LOCK_SIZE as f32;
+                            paint_lock(painter, egui::Rect::from_center_size(spot, egui::Vec2::splat(side)), lock == 3, accent.color);
+                        }
+                        _ => {
+                            let dot = if lock == 1 { accent.color } else { t.form_dim };
+                            painter.circle_filled(spot, b * 0.07, dot);
+                        }
+                    }
+                }
+                Look::BusyStrip { percent, sweep } => {
+                    let t = solidcraft_theme::Tokens::get();
+                    let (wf, hf) = (w as f32, h as f32);
+                    painter.rect(screen.shrink(1.0), hf * 0.3, t.dialog_body, egui::Stroke::new(hf * 0.03, t.dialog_border), egui::StrokeKind::Inside);
+                    let pad = hf * 0.25;
+                    let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), hf * 0.32, t.form_ink, wf - pad * 2.0, 1));
+                    painter.galley(egui::pos2(pad, hf * 0.12), galley, t.form_ink);
+                    let track = egui::Rect::from_min_max(egui::pos2(pad, hf * 0.62), egui::pos2(wf - pad, hf * 0.78));
+                    painter.rect_filled(track, track.height() * 0.5, egui::Color32::from_gray(90));
+                    let fill = if percent <= 100 {
+                        let right = track.left() + track.width() * f32::from(percent) / 100.0;
+                        egui::Rect::from_min_max(track.min, egui::pos2(right, track.bottom()))
+                    } else {
+                        let piece = track.width() * 0.25;
+                        let left = track.left() + (track.width() - piece) * f32::from(sweep.min(24)) / 24.0;
+                        egui::Rect::from_min_max(egui::pos2(left, track.top()), egui::pos2(left + piece, track.bottom()))
+                    };
+                    if fill.width() > 0.5 {
+                        painter.rect_filled(fill, track.height() * 0.5, accent.color);
+                    }
+                }
+                Look::Popup { alpha, .. } => {
+                    // Rounded generously at any shape: a share of the shorter side.
+                    let short = (w as f32).min(h as f32);
+                    let a = f32::from(alpha) / 255.0;
+                    let fill = egui::Color32::from_rgba_premultiplied((16.0 * a) as u8, (18.0 * a) as u8, (22.0 * a) as u8, alpha);
+                    let edge = egui::Color32::from_rgba_premultiplied(40, 40, 44, 40);
+                    painter.rect(screen.shrink(short * 0.004), short * 0.09, fill, egui::Stroke::new(short * 0.004, edge), egui::StrokeKind::Inside);
+                }
+                Look::PickerTab { lit, hovered, text_share, fade, .. } => {
+                    let mut painter = painter.clone();
+                    painter.multiply_opacity(f32::from(fade.min(100)) / 100.0);
+                    let height = h as f32;
+                    let size = height * f32::from(text_share.clamp(10, 100)) / 100.0;
+                    let ink = if lit {
+                        accent.ink
+                    } else if hovered {
+                        egui::Color32::WHITE
+                    } else {
+                        egui::Color32::from_rgba_premultiplied(200, 200, 204, 220)
+                    };
+                    if lit {
+                        painter.rect_filled(screen.shrink(height * 0.04), height * 0.5, accent.soft);
+                    }
+                    let pad = height * 0.3;
+                    let natural = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(size), ink).size().x;
+                    let size = fit_size(natural, w as f32 - pad * 2.0, size);
+                    let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(size), ink);
+                    painter.galley(screen.center() - galley.size() * 0.5, galley, ink);
+                }
+                Look::TileName { lit, fade } => {
+                    let mut faint = painter.clone();
+                    faint.multiply_opacity(f32::from(fade.min(100)) / 100.0);
+                    let ink = if lit { accent.color } else { egui::Color32::WHITE };
+                    let (width, height) = (w as f32 * 0.96, h as f32);
+                    let full = height * 0.4;
+                    // One line where it fits, a little smaller before it breaks; else two lines,
+                    // broken between words.
+                    let natural = faint.layout_no_wrap(text.to_string(), egui::FontId::proportional(full), ink).size().x;
+                    let galley = if natural <= width {
+                        faint.layout_no_wrap(text.to_string(), egui::FontId::proportional(full), ink)
+                    } else if natural * 0.85 <= width {
+                        faint.layout_no_wrap(text.to_string(), egui::FontId::proportional(full * 0.85), ink)
+                    } else {
+                        let mut job = wrapped(text, full * 0.85, ink, width, 2);
+                        job.halign = egui::Align::Center;
+                        faint.layout_job(job)
+                    };
+                    let at = egui::pos2(screen.center().x - galley.size().x * 0.5, (height - galley.size().y) * 0.5);
+                    let at = if galley.job.halign == egui::Align::Center { egui::pos2(screen.center().x, at.y) } else { at };
+                    faint.galley(at, galley, ink);
+                }
+                Look::RollbackBar { lit } => {
+                    let thick = h as f32 * if lit { 0.16 } else { 0.09 };
+                    let y = screen.center().y;
+                    let line = egui::Rect::from_min_max(egui::pos2(h as f32 * 0.1, y - thick * 0.5), egui::pos2(w as f32 - h as f32 * 0.1, y + thick * 0.5));
+                    painter.rect_filled(line, thick * 0.5, accent.color);
+                }
+                Look::RollbackDot { lit } => {
+                    let side = h as f32;
+                    let r = side * 0.36;
+                    painter.circle_filled(screen.center(), r, accent.color);
+                    if lit {
+                        painter.circle_stroke(screen.center(), r, egui::Stroke::new(side * 0.08, egui::Color32::WHITE));
                     }
                 }
                 Look::BrowserAction { icon, lit } => {

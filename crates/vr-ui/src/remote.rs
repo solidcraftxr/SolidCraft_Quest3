@@ -376,6 +376,16 @@ fn arc_json(open: &ArcOpen, icons: Option<&crate::arc_icons::Loaded>) -> Value {
         "changed": arc.changed(),
         "palette": arc.palette().len(),
         "picker": picker,
+        // A tool picked up from the picker, carried on the ray: the tool, where it is, the "+" it
+        // would drop on (`+left`, `+right`, `+column`), and whether it is fading away (let go off
+        // a "+").
+        "picker_carry": open.carry.as_ref().map(|c| json!({
+            "tool": c.id,
+            "at": c.at,
+            "target": c.target.and_then(|(_, entry)| named(entry)),
+            "fading": c.fading.is_some(),
+        })),
+        "picker_window": open.window_shown(),
         "row": row,
         "icons_3d": icons.is_some(),
         "models": models,
@@ -573,6 +583,30 @@ impl Vr {
             // the hand is toward closing it, and where the menu stands, to aim a scripted hand
             // along it.
             "browser_menu": self.browser_menu.json(),
+            // The active tool's icon on the right controller: the tool, whether drawn, and where.
+            "tool_in_hand": self.tool_in_hand.json(),
+            // Each controller's laser pointer as the settings make it (left mirrored), left first:
+            // its centre point's move from the controller's own (metres along the grip's right,
+            // up, forward), its turn from the controller's own way (degrees), and where the ray
+            // starts from the centre (metres); null where nothing is applied.
+            // The sketch's tool ring's settings in effect (degrees and millimetres, as set).
+            "ring": {
+                "spread": self.ring_settings[0],
+                "radius": self.ring_settings[1],
+                "longitude": self.ring_settings[2],
+                "latitude": self.ring_settings[3],
+                "dot_gap": self.ring_settings[4],
+                "unfocused": self.ring_settings[5],
+                "scale": self.ring_settings[6],
+                // How far it is in focus (0 to 1) while shown, else null.
+                "focus": self.ring_focus,
+            },
+            "pointer_adjust": self.pointer_adjust.map(|a| a.map(|p| json!({
+                "centre_moved": p.moved,
+                "longitude": p.longitude,
+                "latitude": p.latitude,
+                "start": p.start,
+            }))),
             "tool_arc": tool_arc,
             // What Confirm and Back would do now, and how the last OK asked for went (`confirm`).
             "confirm_back": self.confirm.json(),

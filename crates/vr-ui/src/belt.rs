@@ -209,7 +209,55 @@ pub struct Belt {
     pub files: Option<Vec<DesignFile>>,
     /// The design File › Open is opening, until it is in or fails.
     pub opening: Option<Opening>,
+    /// How far the belt has opened from its resting circle into the bar (0 to 1, not eased:
+    /// [`Belt::morph`]), headed open or shut, and how long a ray has been on it, or off it
+    /// (seconds).
+    opened: f64,
+    opening_to: bool,
+    on_for: f64,
+    off_for: f64,
+    /// The long work under way that the circle's ring shows ([`Busy`]), as the frame read it.
+    pub busy: Option<Busy>,
+    /// How long work has been under way without a break (seconds), and how far the ring (and the
+    /// open bar's strip) has faded in (0 to 1): only once work has run [`RING_AFTER_SECONDS`].
+    busy_for: f64,
+    ring_shown: f64,
+    /// The ring as last shown while work ran (`sign::Look::BeltShape`'s `ring`) and the number in
+    /// the middle, kept while it fades out after the work ended.
+    pub ring: u8,
+    pub ring_words: String,
 }
+
+/// How long work runs before the circle's ring (and the open bar's progress strip and Cancel)
+/// shows (seconds), and how long the ring takes to fade in or out (seconds): short work never
+/// flashes anything.
+pub const RING_AFTER_SECONDS: f64 = 2.0;
+pub const RING_FADE_SECONDS: f64 = 0.25;
+
+/// Long work under way, as the belt shows it (`solidcraft_ui_egui::operations`): its short name,
+/// how far it is (0 to 1; `None`: the work does not count its steps, and the ring sweeps), the
+/// key it is cancelled by, and whether it can be.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Busy {
+    pub label: String,
+    pub fraction: Option<f64>,
+    pub key: String,
+    pub cancellable: bool,
+}
+
+/// The resting circle's size, in bubbles (the bar is 1.5 bubbles tall).
+pub const DISC: f64 = 1.8;
+
+/// How long a ray stays inside the circle before it opens into the bar (seconds), how long no ray
+/// is on the open bar before it shuts again (seconds), and how long the shape takes to change
+/// (seconds).
+pub const OPEN_HOLD: f64 = 0.1;
+pub const SHUT_AFTER: f64 = 0.6;
+pub const MORPH_SECONDS: f64 = 0.15;
+
+/// How far the open bar's progress strip stands from the bar, in bubbles, and how tall it is.
+const STRIP_GAP: f64 = 0.25;
+pub const STRIP_HEIGHT: f64 = 0.45;
 
 /// A design file File › Open offers: its name (the file's, without the extension) and where it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -356,6 +404,11 @@ pub enum Spot {
     Item(usize),
     Handle,
     Lock,
+    /// The belt's own shape (the resting circle, or the bar between its bubbles): a ray there
+    /// opens it, and keeps it open.
+    Shape,
+    /// The open bar's Cancel for the work under way.
+    Cancel,
 }
 
 /// The curve the belt bends round: an upright cylinder (tilted back with the belt's face) whose
@@ -397,6 +450,16 @@ pub struct Layout {
     pub bend: Bend,
     /// The belt stands at the top: what branches out from it goes down, toward the view.
     pub top: bool,
+    /// How far it has opened into the bar (0: the resting circle, 1: the bar; eased), the
+    /// circle's size (metres), and where the area its shape is drawn in stands (the bar, the
+    /// circle and the handle row under them).
+    pub morph: f64,
+    pub disc: f64,
+    pub shape: Area,
+    /// While work is under way: the open bar's progress strip (its middle and width), and its
+    /// Cancel beside it (where the work can be cancelled).
+    pub strip: Option<([f64; 3], f64)>,
+    pub cancel: Option<[f64; 3]>,
 }
 
 /// How many of a group's items stand in a row above it.
@@ -411,9 +474,16 @@ const LIFT: f64 = 0.004;
 /// How wide the Browser's window is for its height.
 pub const WINDOW_RATIO: f64 = 0.62;
 
-/// How far right of the handle's middle the lock stands, in bubbles: clear of the handle (about
-/// 1.2 bubbles wide) and of its reach, so a ray on one is never on the other.
-const LOCK_ALONG: f64 = 1.0;
+/// How far left of the handle's middle the lock (a dot until a ray is on it) stands, in bubbles:
+/// clear of the handle (about 1.2 bubbles wide) and of its reach, so a ray on one is never on the
+/// other.
+pub const LOCK_ALONG: f64 = 1.0;
+
+/// How far under the bar (or the circle) the handle row stands, in bubbles.
+pub const HANDLE_BELOW: f64 = 0.3;
+
+/// The handle's length, in bubbles.
+pub const HANDLE_LENGTH: f64 = 1.2;
 
 /// How tall the lock is drawn, in bubbles.
 pub const LOCK_SIZE: f64 = 0.4;
@@ -639,11 +709,30 @@ impl Belt {
         let step = bubble * SPACING;
         let groups: Vec<[f64; 3]> = (0..GROUPS.len()).map(|i| bend.at(toward, radius - LIFT, (i as f64 - (n - 1.0) * 0.5) * step, 0.0)).collect();
         let panel = Area { middle: centre, width: n * step + bubble * 0.4, height: bubble * 1.5 };
-        let handle_rise = -panel.height * 0.5 - bubble * 0.3;
-        let handle = bend.at(toward, radius - LIFT, 0.0, handle_rise);
-        let lock = bend.at(toward, radius - LIFT, bubble * LOCK_ALONG, handle_rise);
+        // The shape as far as it has opened from its resting circle: the handle row round the
+        // circle's bottom, straightening under the bar as it opens; the lock's dot left of the
+        // handle on that row.
+        let morph = self.morph();
+        let disc = bubble * solidcraft_vr::tune!(DISC).max(0.5);
+        let row = |t: f64| row_point(t, morph, disc, panel.height, bubble);
+        let [h_along, h_rise] = row(0.0);
+        let handle = bend.at(toward, radius - LIFT, h_along, h_rise);
+        let [l_along, l_rise] = row(-bubble * LOCK_ALONG);
+        let lock = bend.at(toward, radius - LIFT, l_along, l_rise);
+        let high = disc.max(panel.height) * 0.5;
+        let low = high + bubble * (HANDLE_BELOW + 0.5);
+        let shape = Area { middle: bend.at(toward, radius, 0.0, (high - low) * 0.5), width: panel.width, height: high + low };
         // Toward the view: down from a belt at the top, up from one at the bottom.
         let view = if top { -1.0 } else { 1.0 };
+        // While work is under way, the open bar's progress strip on its far side from the view,
+        // its Cancel at the strip's right end.
+        let strip_rise = -view * (panel.height * 0.5 + bubble * (STRIP_GAP + STRIP_HEIGHT * 0.5));
+        let strip_width = panel.width * 0.6;
+        // Only once the work has run long enough to show its ring.
+        let ready = self.ring_ready();
+        let strip = self.busy.as_ref().filter(|_| ready).map(|_| (bend.at(toward, radius - LIFT, 0.0, strip_rise), strip_width));
+        let cancel =
+            self.busy.as_ref().filter(|b| ready && b.cancellable).map(|_| bend.at(toward, radius - LIFT, strip_width * 0.5 + bubble * 0.4, strip_rise));
         // The open group's items stand in rows past the box toward the view, from their group
         // out, in the belt's own curved face (in front of nothing, behind nothing), as far apart
         // as the groups.
@@ -680,24 +769,96 @@ impl Belt {
             let [width, height] = self.window_size.filter(|s| s.iter().all(|v| v.is_finite() && *v > 0.0)).unwrap_or([width, height]);
             Area { middle: bend.at(toward, radius, along, rise), width, height }
         });
-        Layout { groups, items, bubble, panel, handle, lock, window, bend, top }
+        Layout { groups, items, bubble, panel, handle, lock, window, bend, top, morph, disc, shape, strip, cancel }
     }
+
+    /// One frame of the work's ring, `dt` seconds on, the work as [`Belt::busy`] has it now
+    /// (`ring` and `words`: how the ring and its number show it): once it has run
+    /// [`RING_AFTER_SECONDS`] the ring fades in, and out again when it ends.
+    pub fn ring_step(&mut self, ring: u8, words: String, dt: f64) {
+        let dt = if dt.is_finite() { dt.clamp(0.0, 0.25) } else { 0.0 };
+        self.busy_for = if self.busy.is_some() { self.busy_for + dt } else { 0.0 };
+        let shows = self.ring_ready();
+        if shows {
+            (self.ring, self.ring_words) = (ring, words);
+        }
+        let rate = dt / solidcraft_vr::tune!(RING_FADE_SECONDS).max(0.01);
+        self.ring_shown = if shows { (self.ring_shown + rate).min(1.0) } else { (self.ring_shown - rate).max(0.0) };
+    }
+
+    /// Whether work has run long enough for its ring to show ([`RING_AFTER_SECONDS`]).
+    pub fn ring_ready(&self) -> bool {
+        self.busy.is_some() && self.busy_for >= solidcraft_vr::tune!(RING_AFTER_SECONDS).max(0.0)
+    }
+
+    /// How far the ring has faded in (0 to 1).
+    pub fn ring_shown(&self) -> f64 {
+        self.ring_shown
+    }
+
+    /// How far the belt has opened from its resting circle into the bar, eased (0 to 1).
+    pub fn morph(&self) -> f64 {
+        let t = self.opened.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// One frame of the belt's shape, `dt` seconds on: `on` a ray is on it (its shape, a bubble,
+    /// the Cancel); `pressing` something of it is held (it is moved, or a Select is down on it).
+    /// A ray inside the resting circle for [`OPEN_HOLD`] opens it into the bar; with no ray on it
+    /// for [`SHUT_AFTER`], and nothing held, it shuts back into the circle, its open group shut.
+    /// The shape changes over [`MORPH_SECONDS`].
+    pub fn morph_step(&mut self, on: bool, pressing: bool, dt: f64) {
+        let dt = if dt.is_finite() { dt.clamp(0.0, 0.25) } else { 0.0 };
+        if on {
+            (self.on_for, self.off_for) = (self.on_for + dt, 0.0);
+        } else {
+            (self.on_for, self.off_for) = (0.0, self.off_for + dt);
+        }
+        if on && (self.opening_to || self.on_for >= solidcraft_vr::tune!(OPEN_HOLD).max(0.0)) {
+            self.opening_to = true;
+        } else if !on && !pressing && self.held.is_none() && self.off_for >= solidcraft_vr::tune!(SHUT_AFTER).max(0.0) {
+            self.opening_to = false;
+        }
+        let rate = dt / solidcraft_vr::tune!(MORPH_SECONDS).max(0.01);
+        self.opened = if self.opening_to { (self.opened + rate).min(1.0) } else { (self.opened - rate).max(0.0) };
+        if !self.opening_to {
+            self.open = None;
+        }
+    }
+}
+
+/// The point `t` along the handle row (metres from its middle, to the right) of a belt opened
+/// `morph` (0 to 1, eased) into its bar `bar` tall from its resting circle `disc` across (its
+/// bubbles `bubble` big): along and up from the bar's middle (metres). Resting, the row follows
+/// a circle round the circle's bottom; open, it is straight under the bar.
+pub fn row_point(t: f64, morph: f64, disc: f64, bar: f64, bubble: f64) -> [f64; 2] {
+    let e = morph.clamp(0.0, 1.0);
+    let below = bubble * HANDLE_BELOW;
+    let r = disc * 0.5 + below;
+    let a = t / r.max(1e-6);
+    let curved = [r * a.sin(), -r * a.cos()];
+    let straight = [t, -(bar * 0.5 + below)];
+    [curved[0] + (straight[0] - curved[0]) * e, curved[1] + (straight[1] - curved[1]) * e]
 }
 
 impl Layout {
     /// The nearest bubble (or the handle, or the lock) the ray from `origin` along unit `dir`
     /// passes through, and how far along; also one the point `origin` is inside (a touch, at 0).
     pub fn hit(&self, origin: [f64; 3], dir: [f64; 3]) -> Option<(Spot, f64)> {
+        // The bubbles only once the bar is (nearly) open; the Cancel only on the open bar.
+        let open = self.morph > 0.9;
         let spots = self
             .groups
             .iter()
             .enumerate()
+            .filter(|_| open)
             .map(|(i, p)| (Spot::Group(i), *p))
-            .chain(self.items.iter().enumerate().map(|(i, p)| (Spot::Item(i), *p)))
-            .chain([(Spot::Handle, self.handle), (Spot::Lock, self.lock)]);
+            .chain(self.items.iter().enumerate().filter(|_| open).map(|(i, p)| (Spot::Item(i), *p)))
+            .chain([(Spot::Handle, self.handle), (Spot::Lock, self.lock)])
+            .chain(self.cancel.filter(|_| open).map(|p| (Spot::Cancel, p)));
         let mut best: Option<(Spot, f64)> = None;
         for (spot, p) in spots {
-            let radius = self.bubble * if spot == Spot::Lock { LOCK_REACH } else { 0.55 };
+            let radius = self.bubble * if matches!(spot, Spot::Lock | Spot::Cancel) { LOCK_REACH } else { 0.55 };
             let to = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
             let along = to[0] * dir[0] + to[1] * dir[1] + to[2] * dir[2];
             let gap2 = to.iter().map(|v| v * v).sum::<f64>() - along * along;
@@ -713,7 +874,21 @@ impl Layout {
                 best = Some((spot, t));
             }
         }
-        best
+        best.or_else(|| self.shape_hit(origin, dir))
+    }
+
+    /// The ray from `origin` along unit `dir` inside the belt's shape as it stands (the resting
+    /// circle, the bar, or between as it opens), and how far along it.
+    fn shape_hit(&self, origin: [f64; 3], dir: [f64; 3]) -> Option<(Spot, f64)> {
+        let area = self.panel;
+        let (m, _) = flat([0, 1, 2].map(|k| area.middle[k] - self.bend.axis[k]), self.bend.up);
+        let (point, t) = self.bend.meet(origin, dir, dot(m, m).sqrt())?;
+        let [u, v] = self.bend.on_area(&area, point);
+        let (x, y) = ((u - 0.5) * area.width, (0.5 - v) * area.height);
+        let e = self.morph.clamp(0.0, 1.0);
+        let half = [self.disc * 0.5 + (area.width - self.disc) * 0.5 * e, self.disc * 0.5 + (area.height - self.disc) * 0.5 * e];
+        let inside = if e < 0.5 { x.hypot(y) <= half[0].max(half[1]) } else { x.abs() <= half[0] && y.abs() <= half[1] };
+        (inside && t.is_finite()).then_some((Spot::Shape, t))
     }
 
     /// Where the ray from `origin` along unit `dir` meets the Browser's window: across and down

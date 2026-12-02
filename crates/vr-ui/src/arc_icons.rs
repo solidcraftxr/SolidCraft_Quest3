@@ -95,6 +95,8 @@ fn read(mut files: Files) -> Option<Loaded> {
     }
     // The arranged arc's "+", made in code.
     icon_models::add_plus(&mut library);
+    // The sketch's tool ring's dots, made in code.
+    icon_models::add_dot(&mut library);
     let vertices = library.vertex_bytes();
     let edges = outline_ways(&vertices, &library.icons);
     let loaded = Loaded { vertices, indices: library.index_bytes(), spans: library.icons, ids: library.ids, edges };
@@ -170,6 +172,9 @@ pub struct Draw {
     pub world: Mat4,
     pub opacity: f32,
     pub glow: f32,
+    /// How see-through it is drawn (1: solid; less: all of it blended over what is behind, with
+    /// the glass, writing no depth).
+    pub alpha: f32,
 }
 
 /// The most icons drawn in a frame: a card for every place of the arc (its row, a column above
@@ -310,7 +315,9 @@ fn fs_outline(i: O) -> @location(0) vec4<f32> {
 @fragment
 fn fs_icon_glass(i: O) -> @location(0) vec4<f32> {
     let c = shade(i);
-    return vec4<f32>(c.rgb * c.a, c.a);
+    // A see-through icon (its look's z under 1) is drawn whole here, all of it that much fainter.
+    let a = c.a * clamp(icons.items[i.item].look.z, 0.0, 1.0);
+    return vec4<f32>(c.rgb * a, a);
 }
 "#;
 
@@ -345,6 +352,8 @@ pub struct IconGpu {
     /// every solid part, and how strongly it is highlighted.
     shown: Vec<Span>,
     glows: Vec<f32>,
+    /// Each one drawn see-through (its alpha under 1): all of it with the glass.
+    see_through: Vec<bool>,
 }
 
 impl IconGpu {
@@ -431,7 +440,7 @@ impl IconGpu {
         );
         let outline =
             make(["vs_outline", "fs_outline"], &[Some(vertices), Some(edges)], None, wgpu::Face::Front, depth(false, wgpu::CompareFunction::Less));
-        IconGpu { solid, glass, outline, bind, uniform, sent: None, shown: Vec::new(), glows: Vec::new() }
+        IconGpu { solid, glass, outline, bind, uniform, sent: None, shown: Vec::new(), glows: Vec::new(), see_through: Vec::new() }
     }
 
     /// Every icon of the ones being sent is on the GPU: cards may show them.
@@ -479,6 +488,7 @@ impl IconGpu {
     pub fn prepare(&mut self, queue: &wgpu::Queue, draws: &[Draw], colours: &Colours, head: [f64; 3]) {
         self.shown.clear();
         self.glows.clear();
+        self.see_through.clear();
         if !self.ready() || draws.is_empty() {
             return;
         }
@@ -488,6 +498,7 @@ impl IconGpu {
             let Some(span) = sent.loaded.spans.get(draw.icon) else { continue };
             self.shown.push(*span);
             self.glows.push(if draw.glow.is_finite() { draw.glow } else { 0.0 });
+            self.see_through.push(draw.alpha.is_finite() && draw.alpha < 0.999);
             items.push(*draw);
         }
         queue.write_buffer(&self.uniform, 0, &uniform_bytes(head, colours, &items));
@@ -531,8 +542,18 @@ impl IconGpu {
     /// The solid parts of every icon shown, or its glass ones.
     fn draw_parts(&self, pass: &mut wgpu::RenderPass<'_>, glass: bool) {
         let Some(sent) = &self.sent else { return };
-        let count = |s: &Span| if glass { s.glass } else { s.solid };
-        if !self.shown.iter().any(|s| count(s) > 0) {
+        // Each one's index range in this pass: its solid parts (none for a see-through one), or
+        // its glass (all of it for a see-through one).
+        let range = |k: usize, s: &Span| -> (u32, u32) {
+            let through = self.see_through.get(k).copied().unwrap_or(false);
+            match (glass, through) {
+                (false, false) => (s.first_index, s.solid),
+                (false, true) => (s.first_index, 0),
+                (true, false) => (s.first_index + s.solid, s.glass),
+                (true, true) => (s.first_index, s.solid + s.glass),
+            }
+        };
+        if !self.shown.iter().enumerate().any(|(k, s)| range(k, s).1 > 0) {
             return;
         }
         pass.set_pipeline(if glass { &self.glass } else { &self.solid });
@@ -540,9 +561,8 @@ impl IconGpu {
         pass.set_vertex_buffer(0, sent.vertices.slice(..));
         pass.set_index_buffer(sent.indices.slice(..), wgpu::IndexFormat::Uint32);
         for (k, span) in self.shown.iter().enumerate() {
-            let n = count(span);
+            let (first, n) = range(k, span);
             if n > 0 {
-                let first = if glass { span.first_index + span.solid } else { span.first_index };
                 pass.draw_indexed(first..first + n, span.base_vertex as i32, k as u32..k as u32 + 1);
             }
         }
@@ -558,7 +578,8 @@ fn uniform_bytes(head: [f64; 3], colours: &Colours, items: &[Draw]) -> Vec<u8> {
         bytes.extend(item.world.iter().flatten().flat_map(|v| (*v as f32).to_le_bytes()));
         let opacity = if item.opacity.is_finite() { item.opacity.clamp(0.0, 1.0) } else { 1.0 };
         let glow = if item.glow.is_finite() { item.glow.clamp(0.0, 1.0) } else { 0.0 };
-        bytes.extend([opacity, glow, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()));
+        let alpha = if item.alpha.is_finite() { item.alpha.clamp(0.0, 1.0) } else { 1.0 };
+        bytes.extend([opacity, glow, alpha, 0.0].iter().flat_map(|v| v.to_le_bytes()));
     }
     bytes
 }
@@ -576,7 +597,7 @@ mod tests {
         let colours = colours(&solidcraft_theme::Tokens::get(), egui::Color32::from_rgb(255, 0, 0));
         let mut world = solidcraft_vr::model::IDENTITY;
         world[3] = [0.1, 0.2, 0.3, 1.0];
-        let mut draws = vec![Draw { icon: 0, world, opacity: f32::NAN, glow: f32::NAN }; MAX_SHOWN + 3];
+        let mut draws = vec![Draw { icon: 0, world, opacity: f32::NAN, glow: f32::NAN, alpha: 1.0 }; MAX_SHOWN + 3];
         draws[1].glow = 3.0;
         let bytes = uniform_bytes([1.0, 2.0, 3.0], &colours, &draws);
         assert_eq!(bytes.len() as u64, UNIFORM);

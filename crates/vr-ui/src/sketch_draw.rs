@@ -56,12 +56,14 @@
 //!   stick, the left X and Y, or started elsewhere) turns the mode off again, and so does the
 //!   sketch closing. The Line with the mode on from elsewhere shows as the construction line.
 //! - **The relation list.** While the selection fits a relation (`vr_sketch_draw::relations`, the
-//!   A-menu's Sketch selection context's filter) and no shape is held or under way, the carousel
-//!   lists the relations instead ([`SketchDraw::relating`]): left and right pick one (it only
-//!   comes to the middle), and for [`CAROUSEL_AWAKE_SECONDS`] after, the right A applies it to the
-//!   selection ([`SketchDraw::apply_relation`]; asleep, A opens the A-menu as ever), the selection
-//!   kept so another can follow. Up and down size the grab sphere meanwhile; nothing peeks above
-//!   or below.
+//!   A-menu's Sketch selection context's filter) and no shape is held or under way, the tool ring
+//!   lists the relations instead ([`SketchDraw::relating`]), as it lists the tools: offered anew
+//!   (or others as the selection changes) they pop out to show what is on offer, the one in front
+//!   named on the ring's label, and draw back in to it after [`CAROUSEL_AWAKE_SECONDS`]; left and
+//!   right pick one (it only comes to the front) and pop them out again. While they are out the
+//!   right A applies the one in front to the selection ([`SketchDraw::apply_relation`]; drawn
+//!   back in, A opens the A-menu as ever), the selection kept so another can follow. Up and down
+//!   size the grab sphere meanwhile; nothing peeks above or below.
 //! - **The readout** inside the right controller says the tool and the shape's sizes, and the
 //!   level while the left hand snaps or fine-tunes ([`SketchDraw::readout`]).
 //!
@@ -121,19 +123,6 @@ const MARK_HALF: std::ops::RangeInclusive<f64> = 0.004..=0.03;
 /// awake as long, the right A applying the one in the middle meanwhile. A first guess, to tune.
 pub(crate) const CAROUSEL_AWAKE_SECONDS: f64 = 2.0;
 
-/// The tool carousel over the right stick: its middle icon's longest side, how far over the stick
-/// it stands (along the controller's up: just over the stick's top) and how far ahead (along its
-/// forward, away from the user, toward the controller's top end), in metres. First guesses, to
-/// tune in the headset.
-const CAROUSEL_SIZE: f64 = 0.018;
-const CAROUSEL_LIFT: f64 = 0.015;
-const CAROUSEL_AHEAD: f64 = 0.045;
-
-/// No icon of the carousel comes nearer the stick's height than this (metres, along the
-/// controller's up, its longest side counted all below its middle): one that would (the way of
-/// drawing peeking out below the middle) is raised to it, clear of the controller.
-const CAROUSEL_CLEARANCE: f64 = 0.004;
-
 /// When the carousel turns from the drawing tools to the relations or back, the new list grows
 /// and comes to its colour over this long (seconds), from this share of its size.
 const CAROUSEL_SWITCH_SECONDS: f64 = 0.15;
@@ -146,12 +135,36 @@ const CAROUSEL_SWITCH_FROM: f64 = 0.8;
 const HINT_HEIGHT: f64 = 0.008;
 const HINT_AT: [f64; 3] = [0.62, -0.38, 0.25];
 
-/// Awake, the carousel is this much bigger, its icons at their full colour and its middle one
-/// outlined in the accent this strongly (0 to 1); asleep, its icons keep this share of their
-/// colour (greyed toward the card's).
+/// Awake, the ring's front tool is this much bigger and outlined in the accent this strongly (0
+/// to 1); the others keep their size (out of focus they are see-through instead: the setting).
 const CAROUSEL_AWAKE_GROW: f64 = 1.15;
+
+/// The tool ring's outer tools: how long they take to pop out of the front one on a pick
+/// (seconds), how far past their places they overshoot doing it (1: the usual ease-out "back",
+/// 0: none), how long they take to draw back into it once the ring is idle (seconds), and whether
+/// the variant dots draw back with them (1) or always show (0).
+const RING_POP_SECONDS: f64 = 0.1;
+const RING_POP_OVERSHOOT: f64 = 1.0;
+const RING_RETRACT_SECONDS: f64 = 0.25;
+const RING_DOTS_RETRACT: f64 = 1.0;
+
+/// The tool's name on the ring: how far ahead of the front tool's middle it lies (metres, along
+/// the ring's front), how far it is tipped up from lying in the ring's plane toward standing
+/// (degrees), and its size (a factor on the hovered names' size).
+const RING_LABEL_AHEAD: f64 = 0.012;
+const RING_LABEL_TILT_DEGREES: f64 = 0.0;
+const RING_LABEL_SIZE: f64 = 0.8;
+
+/// The tool's name on the ring as live tuning has it: how far ahead of the front tool's edge
+/// (metres), its tilt up from the ring's plane (radians), and its size factor.
+pub(crate) fn ring_label() -> (f64, f64, f64) {
+    (
+        solidcraft_vr::tune!(RING_LABEL_AHEAD),
+        solidcraft_vr::tune!(RING_LABEL_TILT_DEGREES).clamp(-90.0, 90.0).to_radians(),
+        solidcraft_vr::tune!(RING_LABEL_SIZE).clamp(0.2, 4.0),
+    )
+}
 const CAROUSEL_GLOW: f32 = 0.6;
-const CAROUSEL_ASLEEP_FADE: f64 = 0.7;
 
 /// With no tool picked (put down by B), the tool in the carousel's middle keeps this share of its
 /// colour: shown as where the stick picks from, not as picked. A first guess.
@@ -312,6 +325,9 @@ pub(crate) struct SketchDraw {
     /// When the right stick last picked a tool (the frame's time): for
     /// [`CAROUSEL_AWAKE_SECONDS`] after, its up and down pick the way of drawing.
     picked_at: f64,
+    /// When the tool ring's outer tools last popped out of the front one (the frame's time):
+    /// they stay out until [`CAROUSEL_AWAKE_SECONDS`] after the last pick, then draw back in.
+    out_since: f64,
     /// That pick was a relation's (the relation list), not a drawing tool's: the carousel is awake
     /// for the list it was made in only.
     picked_relation: bool,
@@ -343,6 +359,9 @@ pub(crate) struct SketchDraw {
     /// time): the new list grows in ([`CAROUSEL_SWITCH_SECONDS`]).
     relating: bool,
     relating_since: f64,
+    /// The relations the ring offered when last stepped: offered anew (others, or none before),
+    /// they pop out to show what is on offer.
+    offered: Vec<&'static str>,
     level: Level,
     /// The snapping's centre this frame (powers of ten from the normal step).
     centre: i32,
@@ -393,6 +412,7 @@ impl Default for SketchDraw {
             polyline: None,
             variants: [0; bridge::FAMILIES.len()],
             picked_at: f64::NEG_INFINITY,
+            out_since: f64::NEG_INFINITY,
             picked_relation: false,
             slid: None,
             construction_in: None,
@@ -406,6 +426,7 @@ impl Default for SketchDraw {
             relations_for: None,
             relating: false,
             relating_since: f64::NEG_INFINITY,
+            offered: Vec::new(),
             level: Level::Normal,
             centre: 0,
             snap_button: Button::default(),
@@ -460,14 +481,75 @@ impl SketchDraw {
     /// shape at the frame's time `now`: while the trigger holds a drawing or a shape is under way,
     /// and for [`CAROUSEL_AWAKE_SECONDS`] after the stick last picked a tool (the carousel is
     /// awake); otherwise, and while the carousel lists the relations, they size the grab sphere.
-    pub(crate) fn picks_variants(&self, app: &SolveApp, now: f64) -> bool {
-        self.picks_tools(app) && !self.relating(app) && (self.active() || self.awake(false, now))
+    ///
+    /// Now always, in a sketch the trigger draws in, but while the selection fits a relation (the
+    /// host leaves the stick's up and down to the grab sphere while the right grip is held).
+    pub(crate) fn picks_variants(&self, app: &SolveApp, _now: f64) -> bool {
+        self.picks_tools(app) && !self.relating(app)
+    }
+
+    /// How far the tool ring is in focus at `now` (0 to 1): while a shape is held or under way
+    /// (the drawing tools'), and for [`CAROUSEL_AWAKE_SECONDS`] after the stick's last pick in the
+    /// list shown (`relation`: the relations'), coming in and going out over
+    /// `sketch_draw::RING_FOCUS_SECONDS`.
+    fn focus(&self, relation: bool, now: f64) -> f64 {
+        if !relation && self.active() {
+            return 1.0;
+        }
+        let since = now - self.picked_at;
+        if self.picked_relation != relation || !since.is_finite() || since < 0.0 {
+            return 0.0;
+        }
+        let (awake, ease) = (solidcraft_vr::tune!(CAROUSEL_AWAKE_SECONDS), maths::ring_focus_seconds());
+        (since / ease).min((awake + ease - since) / ease).clamp(0.0, 1.0)
+    }
+
+    /// How far the tool ring's outer tools (and its variant dots) stand out from the front one at
+    /// `now` (0: drawn back into it, not shown; 1: out; a little past 1 as they pop out): popping
+    /// out over [`RING_POP_SECONDS`] from a pick that found them in, staying out until
+    /// [`CAROUSEL_AWAKE_SECONDS`] after the last pick, then drawing back in over
+    /// [`RING_RETRACT_SECONDS`] (also while a shape is held: the controller stays quiet). Only for
+    /// the list the last pick was made in (`relation`: the relations'); the other one stays in.
+    fn spread(&self, relation: bool, now: f64) -> f64 {
+        let since = now - self.picked_at;
+        if !since.is_finite() || self.picked_relation != relation {
+            return 0.0;
+        }
+        let awake = solidcraft_vr::tune!(CAROUSEL_AWAKE_SECONDS).max(0.0);
+        if since < awake {
+            let t = ((now - self.out_since) / solidcraft_vr::tune!(RING_POP_SECONDS).max(0.01)).clamp(0.0, 1.0);
+            // Out with a small overshoot (an ease-out "back").
+            let (c1, u) = (1.70158 * solidcraft_vr::tune!(RING_POP_OVERSHOOT).max(0.0), t - 1.0);
+            return 1.0 + (c1 + 1.0) * u * u * u + c1 * u * u;
+        }
+        let t = ((since - awake) / solidcraft_vr::tune!(RING_RETRACT_SECONDS).max(0.01)).clamp(0.0, 1.0);
+        1.0 - t * t * (3.0 - 2.0 * t)
+    }
+
+    /// A pick at `now` in the relations' list (`relation`) or the drawing tools': the outer ones
+    /// pop out again where they had drawn back in.
+    fn pick_at(&mut self, relation: bool, now: f64) {
+        if self.spread(relation, now) < 0.5 {
+            self.out_since = now;
+        }
+        self.picked_at = now;
+        self.picked_relation = relation;
     }
 
     /// Whether the stick's last pick, in the relation list (`relation`) or the drawing tools', was
     /// less than [`CAROUSEL_AWAKE_SECONDS`] before `now`.
     fn awake(&self, relation: bool, now: f64) -> bool {
         self.picked_relation == relation && now - self.picked_at < solidcraft_vr::tune!(CAROUSEL_AWAKE_SECONDS)
+    }
+
+    /// The relation whose name the ring's label says at `now`: the one in front while the
+    /// relations are out (offered anew, or picked, less than [`CAROUSEL_AWAKE_SECONDS`] ago), as
+    /// long as the right A applies it.
+    pub(crate) fn relation_named(&self, app: &SolveApp, now: f64) -> Option<&'static str> {
+        if !self.picks_tools(app) || !self.awake(true, now) {
+            return None;
+        }
+        self.shown_relation(&self.fitting(app))
     }
 
     /// The relations the selection fits now (`vr_sketch_draw::relations`, as last found for this
@@ -514,12 +596,12 @@ impl SketchDraw {
     /// How far the carousel still has to slide at `now` (places right, places down).
     fn slide(&self, now: f64) -> (f64, f64) {
         let Some((direction, at)) = self.slid else { return (0.0, 0.0) };
-        let left = maths::slide_left(now - at);
+        let (across, ways) = (maths::slide_left(now - at), maths::variant_left(now - at));
         match direction {
-            Direction::Right => (left, 0.0),
-            Direction::Left => (-left, 0.0),
-            Direction::Down => (0.0, left),
-            Direction::Up => (0.0, -left),
+            Direction::Right => (across, 0.0),
+            Direction::Left => (-across, 0.0),
+            Direction::Down => (0.0, ways),
+            Direction::Up => (0.0, -ways),
         }
     }
 
@@ -543,7 +625,16 @@ impl SketchDraw {
                 items.push(CarouselItem { cmd, across, down: 0.0, middle: k == 0 });
             }
         }
-        Carousel { items, awake: self.awake(true, now), relating: true, appear, picked: true }
+        Carousel {
+            items,
+            awake: self.awake(true, now),
+            relating: true,
+            appear,
+            picked: true,
+            ways: 0,
+            focus: self.focus(true, now),
+            spread: self.spread(true, now),
+        }
     }
 
     /// The right A (Confirm) pressed at the frame's time `now`: while the carousel lists the
@@ -672,7 +763,9 @@ impl SketchDraw {
         if relating {
             return Some(self.relation_carousel(&list, now, appear));
         }
-        let awake = self.picks_variants(app, now);
+        // Awake (the front tool grown and outlined) while a shape is held or just after a pick.
+        let awake = self.active() || self.awake(false, now);
+        let focus = self.focus(false, now);
         let Some((f, v)) = bridge::family_of(cmd) else {
             return Some(Carousel {
                 items: vec![CarouselItem { cmd, across: 0.0, down: 0.0, middle: true }],
@@ -680,6 +773,9 @@ impl SketchDraw {
                 relating,
                 appear,
                 picked: !self.none,
+                ways: 0,
+                focus,
+                spread: self.spread(false, now),
             });
         };
         let families = &bridge::FAMILIES;
@@ -701,21 +797,19 @@ impl SketchDraw {
                 items.push(CarouselItem { cmd: shown, across, down: if k == 0 { dy } else { 0.0 }, middle: k == 0 });
             }
         }
+        // The kind's other ways of drawing are two dots, beyond the front place and before it:
+        // just after a pick the new way grows out of one (the front one's `down` easing to 0) and
+        // the one it was shrinks into the other.
         let ways = families.get(f).copied().unwrap_or(&[]);
         let m = ways.len();
-        let peeks: &[i32] = match (m, v) {
-            (0 | 1, _) => &[],
-            (2, 0) => &[1],
-            (2, _) => &[-1],
-            _ => &[-1, 1],
-        };
-        for &j in peeks {
-            let w = (v as i64 + i64::from(j)).rem_euclid(m as i64) as usize;
-            if let Some(&shown) = ways.get(w) {
-                items.push(CarouselItem { cmd: shown, across: dx, down: f64::from(j) + dy, middle: false });
+        if m > 1 && dy != 0.0 {
+            // Forward (up) went to the way before, back (down) to the next one.
+            let old = if dy < 0.0 { (v + 1) % m } else { (v + m - 1) % m };
+            if let Some(&shown) = ways.get(old) {
+                items.push(CarouselItem { cmd: shown, across: dx, down: if dy < 0.0 { dy + 1.0 } else { dy - 1.0 }, middle: false });
             }
         }
-        Some(Carousel { items, awake, relating, appear, picked: !self.none })
+        Some(Carousel { items, awake, relating, appear, picked: !self.none, ways: m, focus, spread: self.spread(false, now) })
     }
 
     /// The tool `cmd` (a carousel entry: the construction line too) is the current one: its kind of
@@ -761,8 +855,7 @@ impl SketchDraw {
                 self.slid = Some((direction, now));
             }
             self.relation = Some(next);
-            self.picked_at = now;
-            self.picked_relation = true;
+            self.pick_at(true, now);
             return Some(next);
         }
         let families = &bridge::FAMILIES;
@@ -803,8 +896,7 @@ impl SketchDraw {
         }
         self.fine = None;
         self.snapped_at = None;
-        self.picked_at = now;
-        self.picked_relation = false;
+        self.pick_at(false, now);
         self.slid = Some((direction, now));
         Some(next)
     }
@@ -904,6 +996,16 @@ impl SketchDraw {
         if relating != self.relating {
             self.relating = relating;
             self.relating_since = s.now;
+        }
+        // Relations offered anew (the first for this selection, or others as it changed): the
+        // ring pops out to show them, awake as after a pick (the right A applies the one in
+        // front), and draws back in to that one after the usual time.
+        let offered = if relating { self.fitting(app) } else { Vec::new() };
+        if offered != self.offered {
+            if !offered.is_empty() {
+                self.pick_at(true, s.now);
+            }
+            self.offered = offered;
         }
         let ray = s.transform.zip(s.hands[RIGHT].aim.as_ref()).and_then(|(t, aim)| crate::model_ray(t, aim));
         let left = &s.hands[LEFT];
@@ -1458,6 +1560,15 @@ pub(crate) struct Carousel {
     pub appear: f64,
     /// A tool is picked (else B put it down: the middle one is only where the stick picks from).
     pub picked: bool,
+    /// How many ways of drawing the front tool's kind has (0 for the relations): with more than
+    /// one, the ring shows the two dots they are picked from.
+    pub ways: usize,
+    /// How far the ring is in focus (0 to 1, eased): out of it, the tools beside the front one
+    /// and the dots are see-through.
+    pub focus: f64,
+    /// How far the outer tools stand out from the front one (0: drawn back into it; a little past
+    /// 1 as they pop out): `SketchDraw::spread`.
+    pub spread: f64,
 }
 
 /// The carousel as it stands in the room ([`carousel_models`]).
@@ -1477,51 +1588,77 @@ pub(crate) struct CarouselShown {
 /// right, up and forward), facing the eye at `head` (`sketch_draw::carousel_frame`): each tool's
 /// or relation's 3D icon in `icons` where it has one ([`crate::arc_icons::Loaded::of`]), at its
 /// place along the carousel, as big and as faded as it is there (`sketch_draw::carousel_spot`),
-/// none nearer the stick's height than [`CAROUSEL_CLEARANCE`] (raised to it); awake, the whole a
+/// round the laser pointer's centre point (`sketch_draw::ring_spot`); awake, the whole a
 /// little bigger, at full colour, the middle one outlined; asleep, a little greyed; just turned to
 /// another list, smaller and greyer, growing in. `None` where the stick's place or axes are not
 /// numbers.
 pub(crate) fn carousel_models(
     carousel: &Carousel,
-    stick: [[f64; 3]; 4],
-    head: Option<[f64; 3]>,
+    ring: maths::RingFrame,
+    shape: maths::RingShape,
     icons: Option<&crate::arc_icons::Loaded>,
 ) -> Option<CarouselShown> {
-    let [at, right, up, forward] = stick;
-    let (middle, axes) =
-        maths::carousel_frame(at, [right, up, forward], head, solidcraft_vr::tune!(CAROUSEL_LIFT), solidcraft_vr::tune!(CAROUSEL_AHEAD))?;
-    let (grow, colour) =
-        if carousel.awake { (solidcraft_vr::tune!(CAROUSEL_AWAKE_GROW), 1.0) } else { (1.0, solidcraft_vr::tune!(CAROUSEL_ASLEEP_FADE)) };
+    let (front, front_axes) = maths::ring_spot(ring, shape, 0.0, 0.0)?;
+    let middle = front.at;
+    // Only the front tool grows and is outlined while the ring is awake; the others keep one size.
+    let grow = if carousel.awake { solidcraft_vr::tune!(CAROUSEL_AWAKE_GROW) } else { 1.0 };
     let appear = if carousel.appear.is_finite() { carousel.appear.clamp(0.0, 1.0) } else { 1.0 };
-    let size = solidcraft_vr::tune!(CAROUSEL_SIZE)
-        * grow
-        * (solidcraft_vr::tune!(CAROUSEL_SWITCH_FROM) + (1.0 - solidcraft_vr::tune!(CAROUSEL_SWITCH_FROM)) * appear);
-    let in_room = |offset: [f64; 3]| [0, 1, 2].map(|k| middle[k] + (axes[0][k] * offset[0] + axes[1][k] * offset[1] + axes[2][k] * offset[2]) * size);
+    let scale = solidcraft_vr::tune!(CAROUSEL_SWITCH_FROM) + (1.0 - solidcraft_vr::tune!(CAROUSEL_SWITCH_FROM)) * appear;
+    // Idle, the tools beside the front one (and the dots) draw back into it along the ring,
+    // shrinking and see-through as they go (passing the setting's opacity), and are not drawn once
+    // in; a pick pops them out again. A way of drawing just left, shrinking into its dot, is not
+    // one of them.
+    let spread = if carousel.spread.is_finite() { carousel.spread.clamp(0.0, 1.3) } else { 0.0 };
+    let unfocused = shape.unfocused.clamp(0.0, 1.0);
+    let others = unfocused + (1.0 - unfocused) * spread.min(1.0);
     let mut items: Vec<&CarouselItem> = carousel.items.iter().collect();
     items.sort_by(|a, b| b.middle.cmp(&a.middle).then((a.across.abs() + a.down.abs()).total_cmp(&(b.across.abs() + b.down.abs()))));
     let mut draws = Vec::new();
     let mut modelled = false;
     for item in items {
-        let (Some(spot), Some(icon)) = (maths::carousel_spot(item.across, item.down), icons.and_then(|i| i.of(bridge::icon(item.cmd)?))) else {
+        let outer = !item.middle && item.down == 0.0;
+        if outer && spread <= 0.01 {
+            continue;
+        }
+        let across = if outer { item.across * spread } else { item.across };
+        let (Some((spot, axes)), Some(icon)) = (maths::ring_spot(ring, shape, across, item.down), icons.and_then(|i| i.of(bridge::icon(item.cmd)?)))
+        else {
             continue;
         };
-        let side = size * spot.size;
-        let mut place = in_room(spot.at);
-        // Clear of the controller: its lowest point (all its side below its middle, at most) no
-        // nearer the stick's height than the clearance.
-        let low = (0..3).map(|k| (place[k] - at[k]) * up[k]).sum::<f64>() - side * 0.5;
-        if low < solidcraft_vr::tune!(CAROUSEL_CLEARANCE) {
-            place = [0, 1, 2].map(|k| place[k] + up[k] * (solidcraft_vr::tune!(CAROUSEL_CLEARANCE) - low));
-        }
-        let Some(world) = solidcraft_vr::icon_models::placement(place, axes, side, 0.0) else { continue };
-        // With no tool picked the middle one is greyed and not outlined: nothing is picked.
+        // Drawn back in, it shrinks with the way it goes, as big as its own place has it out.
+        let own = if outer { maths::ring_spot(ring, shape, item.across, 0.0).map_or(spot.size, |(s, _)| s.size) } else { spot.size };
+        let side = own * scale * if item.middle { grow } else if outer { spread.min(1.0) } else { 1.0 };
+        let Some(world) = solidcraft_vr::icon_models::placement(spot.at, axes, side, 0.0) else { continue };
+        // With no tool picked the front one is greyed and not outlined: nothing is picked.
         let unpicked = item.middle && !carousel.picked;
         let glow = if item.middle && carousel.awake && !unpicked { CAROUSEL_GLOW } else { 0.0 };
         let fade = if unpicked { solidcraft_vr::tune!(CAROUSEL_NONE_FADE) } else { 1.0 };
-        draws.push(crate::arc_icons::Draw { icon, world, opacity: (spot.fade * colour * appear * fade) as f32, glow });
+        let alpha = if outer { others * spot.fade } else if item.middle { 1.0 } else { spot.fade } * appear;
+        draws.push(crate::arc_icons::Draw { icon, world, opacity: fade as f32, glow, alpha: alpha as f32 });
         modelled |= item.middle;
     }
-    let hint = (carousel.relating && carousel.awake && modelled).then(|| (in_room(HINT_AT), solidcraft_vr::tune!(HINT_HEIGHT)));
+    // The front tool's other ways of drawing: two dots, drawn back into the front tool with the
+    // outer ones (where `RING_DOTS_RETRACT` says so).
+    let dots = if solidcraft_vr::tune!(RING_DOTS_RETRACT) > 0.5 { spread.min(1.0) } else { 1.0 };
+    if carousel.ways > 1
+        && !carousel.relating
+        && dots > 0.01
+        && let Some(dot) = icons.and_then(|i| i.of(solidcraft_vr::icon_models::DOT))
+    {
+        let dot_alpha = if dots < 1.0 { unfocused + (1.0 - unfocused) * dots } else { 1.0 };
+        for (at, side) in maths::ring_dots(ring, shape) {
+            let at = [0, 1, 2].map(|k| middle[k] + (at[k] - middle[k]) * dots);
+            if let Some(world) = solidcraft_vr::icon_models::placement(at, front_axes, side * scale * dots, 0.0) {
+                draws.push(crate::arc_icons::Draw { icon: dot, world, opacity: 1.0, glow: 0.0, alpha: (dot_alpha * appear) as f32 });
+            }
+        }
+    }
+    // The mark that the right A applies the relation in front: beside the front icon.
+    let hint = (carousel.relating && carousel.awake && modelled).then(|| {
+        let [right, _, out] = front_axes;
+        let side = front.size * scale;
+        ([0, 1, 2].map(|k| middle[k] + right[k] * side * HINT_AT[0] * 1.3 + out[k] * side * 0.4), solidcraft_vr::tune!(HINT_HEIGHT))
+    });
     Some(CarouselShown { middle, draws, modelled, hint })
 }
 
@@ -1903,43 +2040,6 @@ mod tests {
         crate::arc_icons::Loaded { vertices: Vec::new(), indices: Vec::new(), spans: Vec::new(), ids: ids.collect(), edges: Vec::new() }
     }
 
-    /// The carousel in the room: the middle icon just over the stick's top, ahead toward the
-    /// controller's top end, its neighbours either side along the controller's right, smaller and
-    /// greyer, none nearer the stick's height than the clearance (the way peeking out below raised
-    /// to it); awake, bigger and the middle one outlined. Without the 3D icons, nothing drawn and
-    /// the middle one not modelled (its flat icon stands instead).
-    #[test]
-    fn the_carousel_stands_over_the_stick_in_3d() {
-        let icons = icons();
-        let rig = Rig::sketch();
-        let mut draw = SketchDraw { current: "sketch.rectangle.two_point", ..SketchDraw::default() };
-        draw.remember("sketch.rectangle.two_point");
-        let stick = [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
-        let head = Some([0.0, 1.4, 0.4]);
-        let asleep = draw.carousel(&rig.h.app, 0.0).unwrap();
-        let shown = carousel_models(&asleep, stick, head, Some(&icons)).unwrap();
-        assert!((shown.middle[1] - 1.0 - CAROUSEL_LIFT).abs() < 1e-9 && shown.middle[2] < 0.0, "over the stick, ahead: {:?}", shown.middle);
-        assert_eq!(shown.draws.len(), asleep.items.len(), "every tool has its 3D icon");
-        assert!(shown.hint.is_none(), "no A mark for the drawing tools");
-        let side = |d: &crate::arc_icons::Draw| (0..3).map(|r| d.world[0][r] * d.world[0][r]).sum::<f64>().sqrt();
-        let lows: Vec<f64> = shown.draws.iter().map(|d| d.world[3][1] - 1.0 - side(d) * 0.5).collect();
-        assert!(lows.iter().all(|low| *low > CAROUSEL_CLEARANCE - 1e-9), "clear of the controller: {lows:?}");
-        assert!(lows.iter().any(|low| (low - CAROUSEL_CLEARANCE).abs() < 1e-9), "the way below raised to the clearance: {lows:?}");
-        let first = shown.draws[0];
-        assert_eq!(first.icon, icons.of("rect").unwrap(), "the middle first");
-        let column = |d: &crate::arc_icons::Draw, k: usize| (0..3).map(|r| d.world[k][r] * d.world[k][r]).sum::<f64>().sqrt();
-        let x = |d: &crate::arc_icons::Draw| d.world[3][0];
-        let right = shown.draws.iter().find(|d| x(d) > 0.01 && x(d) < 0.03).unwrap();
-        assert!(column(right, 0) < column(&first, 0) && right.opacity < first.opacity, "smaller and greyer to the side");
-        assert_eq!(first.glow, 0.0);
-        draw.picked_at = 0.0;
-        let awake = draw.carousel(&rig.h.app, 0.5).unwrap();
-        let lit = carousel_models(&awake, stick, head, Some(&icons)).unwrap();
-        assert!(column(&lit.draws[0], 0) > column(&first, 0) && lit.draws[0].glow > 0.0 && lit.draws[0].opacity > first.opacity);
-        let flat = carousel_models(&asleep, stick, head, None).unwrap();
-        assert!(flat.draws.is_empty() && !flat.modelled);
-    }
-
     /// With entities of the open sketch selected, the carousel lists the relations they fit
     /// instead of the drawing tools (growing in), nothing above or below. Left and right pick one
     /// without applying it, and wake the list; up and down stay the grab sphere's. Asleep, the
@@ -1965,13 +2065,13 @@ mod tests {
         let switched = rig.now;
         rig.frame(at(50.0, 50.0, 0.0));
         let c = rig.draw.carousel(&rig.h.app, switched).unwrap();
-        assert!(c.relating && !c.awake && c.appear < 0.5, "the relations, growing in: {c:?}");
+        assert!(c.relating && c.awake && c.appear < 0.5, "the relations, growing in, popped out awake: {c:?}");
         assert!(c.items.iter().all(|i| i.down == 0.0 && bridge::RELATIONS.contains(&i.cmd)), "relations only, nothing above or below: {c:?}");
         assert_eq!(rig.draw.carousel(&rig.h.app, switched + 1.0).unwrap().appear, 1.0);
         let middle = |rig: &Rig, now: f64| rig.draw.carousel(&rig.h.app, now).and_then(|c| c.items.iter().find(|i| i.middle).map(|i| i.cmd));
         assert!(!rig.draw.picks_variants(&rig.h.app, rig.now));
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now), None, "up and down are the sphere's");
-        assert_eq!(rig.draw.apply_relation(&mut rig.h.app, rig.now, false), None, "asleep: A opens the A-menu");
+        assert_eq!(rig.draw.apply_relation(&mut rig.h.app, switched + CAROUSEL_AWAKE_SECONDS + 0.1, false), None, "asleep: A opens the A-menu");
         // Right picks, applying nothing, until Parallel is in the middle; awake, the A mark shows.
         let undo = rig.h.app.session.undo.len();
         let mut picked = None;
@@ -1986,8 +2086,9 @@ mod tests {
         assert_eq!(rig.h.app.session.undo.len(), undo, "picking applies nothing");
         let awake = rig.draw.carousel(&rig.h.app, rig.now + 1.0).unwrap();
         assert!(awake.awake);
-        let stick = [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
-        let shown = carousel_models(&awake, stick, Some([0.0, 1.4, 0.4]), Some(&icons())).unwrap();
+        let ring = ([0.0, 1.0, 0.0], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]]);
+        let shape = maths::RingShape { radius: 0.085, spread_degrees: 112.0, dot_gap: 0.015, scale: 1.0, unfocused: 0.4 };
+        let shown = carousel_models(&awake, ring, shape, Some(&icons())).unwrap();
         assert!(shown.modelled && shown.hint.is_some(), "the A mark beside the middle");
         // A applies it.
         let (said, applied) = rig.draw.apply_relation(&mut rig.h.app, rig.now + 1.0, false).unwrap();

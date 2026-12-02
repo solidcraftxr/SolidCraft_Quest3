@@ -1,0 +1,10 @@
+{
+  "en": {
+    "prefs.vr.sec_tool_in_hand": "Tool in hand",
+    "prefs.vr.tool_in_hand": "Show the active tool's icon on the right controller",
+    "prefs.vr.tool_in_hand_right": "Right",
+    "prefs.vr.tool_in_hand_up": "Up",
+    "prefs.vr.tool_in_hand_forward": "Forward",
+    "prefs.vr.tool_in_hand_size": "Size"
+  }
+}

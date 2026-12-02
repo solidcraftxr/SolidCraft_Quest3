@@ -62,6 +62,7 @@ pub mod sketch_draw;
 pub mod tool_arc;
 pub mod tool_picker;
 pub mod tune;
+pub mod view_snap;
 
 /// Small vector helpers for the room's metres.
 pub(crate) mod vector {

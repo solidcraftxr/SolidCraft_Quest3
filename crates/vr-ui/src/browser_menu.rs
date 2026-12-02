@@ -53,8 +53,14 @@ const ACTIONS: usize = MORE + 2;
 const ACTION_NAME: usize = ACTIONS + layout::MAX_ACTIONS;
 const QUESTION: usize = ACTION_NAME + 1;
 
+/// Where the rollback bar's circle is among the menu's signs (the bar itself is a row's).
+const DOT: usize = QUESTION + 1;
+
 /// How many signs the menu has.
-pub(crate) const SLOTS: usize = QUESTION + 1;
+pub(crate) const SLOTS: usize = DOT + 1;
+
+/// How big the rollback bar's circle is, as a share of a row's height.
+const DOT_SHARE: f64 = 0.55;
 
 /// How tall a line of the Delete's question is, under the button (metres; its letters are half
 /// of it).
@@ -129,9 +135,41 @@ struct Open {
     /// This frame's cards, and how each item shown stands now (its eye, selected).
     cards: Vec<Card>,
     states: Vec<(usize, State)>,
+    /// While the rollback bar is dragged, the row it stood at when it was picked up (where a
+    /// cancel puts it back).
+    drag: Option<usize>,
 }
 
 impl Open {
+    /// Where the rollback bar is in the list (its row), where the list is the Features'.
+    fn bar(&self) -> Option<usize> {
+        self.items.iter().position(Entry::is_bar)
+    }
+
+    /// Whether the hand is on the rollback bar.
+    fn on_bar(&self) -> bool {
+        self.menu.column() == Column::Items && self.items.get(self.menu.item()).is_some_and(Entry::is_bar)
+    }
+
+    /// The rollback bar moved to row `to` of the list (the rows between moving up or down one).
+    fn move_bar(&mut self, to: usize) {
+        if let Some(from) = self.bar()
+            && from != to
+            && to < self.items.len()
+        {
+            let bar = self.items.remove(from);
+            self.items.insert(to, bar);
+        }
+    }
+
+    /// The bar's drag ends with nothing changed: the bar back where it was.
+    fn cancel_drag(&mut self) {
+        if let Some(from) = self.drag.take() {
+            self.move_bar(from);
+        }
+        self.menu.hold_row(false);
+    }
+
     /// The menu opened at `hand`, on the ray of a controller `pointing` there, facing `head`, on
     /// the features ([`opens_on`]).
     fn new(app: &mut SolveApp, hand: [f64; 3], pointing: Option<[f64; 3]>, head: [f64; 3], back: Option<[f64; 3]>) -> Option<Open> {
@@ -149,6 +187,7 @@ impl Open {
             actions_of: None,
             cards: Vec::new(),
             states: Vec::new(),
+            drag: None,
         })
     }
 
@@ -242,6 +281,11 @@ impl Lists for Source<'_> {
         let Some(group) = self.groups.get(category) else { return 0 };
         if *self.items_of != Some(group.kind) {
             *self.items = bridge::entries(self.app, group.kind);
+            // The features with the rollback bar where the history marker stands.
+            if group.kind == Kind::Features && !self.items.is_empty() {
+                let gap = bridge::rollback_gap(self.app, self.items).min(self.items.len());
+                self.items.insert(gap, Entry::rollback_bar(solidcraft_ui_text::tr("cmd.timeline_roll_to").to_string()));
+            }
             // The table's columns with them: every button any of the items has, so they stand
             // still while this list is open and the design is as it is.
             *self.columns = bridge::columns(self.app, self.items);
@@ -257,6 +301,10 @@ impl Lists for Source<'_> {
     /// column, so on another row the hand is in the same column.
     fn actions(&mut self, _: usize, item: usize) -> usize {
         let Some(entry) = self.items.get(item) else { return 0 };
+        // The rollback bar has no buttons: the hand goes nowhere right of it.
+        if entry.is_bar() {
+            return 0;
+        }
         if self.actions_of.as_deref() != Some(entry.key.as_str()) {
             *self.actions = bridge::actions(self.app, entry);
             *self.actions_of = Some(entry.key.clone());
@@ -312,14 +360,29 @@ pub(crate) struct BrowserMenu {
     question: Option<String>,
     /// What the menu lit in the design.
     lit: Lit,
-    /// The left stick as [`BrowserMenu::take`] read it while the menu is open: pushed up (−1 to
-    /// 1), and its click just went down; and the click as the last frame read it.
-    stick: f32,
+    /// The left stick as [`BrowserMenu::take`] read it while the menu is open: pushed right and up
+    /// (−1 to 1), and its click just went down; and the click as the last frame read it.
+    stick: [f32; 2],
     stick_clicked: bool,
     click_was: bool,
+    /// The left trigger counts as held ([`tool_arc::TRIGGER_ON`] and `TRIGGER_OFF` apart), and
+    /// the left trigger or the right A is held while the menu is open (`grab`; it went down this
+    /// frame: `grab_pressed`): what picks up and holds the rollback bar.
+    trigger_on: bool,
+    grab: bool,
+    grab_was: bool,
+    grab_pressed: bool,
+    /// The left stick's click shows the menu too ([`BrowserMenu::click_opens`]).
+    click_opens: bool,
 }
 
 impl BrowserMenu {
+    /// Whether the left stick's click shows the shut menu as the left X does: told each frame
+    /// before [`BrowserMenu::take`], `true` while no setting gives that click an action.
+    pub(crate) fn click_opens(&mut self, on: bool) {
+        self.click_opens = on;
+    }
+
     /// Whether hand `i` is at the open menu: its ray neither points nor is drawn, and its
     /// controller's shell goes see-through ([`SHELL`]).
     pub(crate) fn holds(&self, i: usize) -> bool {
@@ -386,11 +449,25 @@ impl BrowserMenu {
     /// the left trigger and stick: nothing else arms, cycles, clicks, snaps or scrolls with them.
     /// A and B stay so until let go after the menu closed. The left grip and Y are left as they
     /// are.
+    ///
+    /// The left stick's click shows the shut menu as X does (not where X is something else's),
+    /// where [`BrowserMenu::click_opens`]: no setting gives the left stick's click an action.
+    /// Open, it does not hide it (held up or down it jumps to an end of the list).
     pub(crate) fn take(&mut self, mut hands: [HandInput; 2], x_else: bool) -> [HandInput; 2] {
+        let click_opens = self.click_opens;
         let [x, a, b] = [hands[HAND].primary, hands[OTHER].primary, hands[OTHER].secondary];
         let [x_was, a_was, b_was] = std::mem::replace(&mut self.was, [x, a, b]);
         let open = self.open.is_some();
-        self.toggle = x && !x_was && !x_else;
+        let click = hands[HAND].stick_click;
+        let clicked = click && !std::mem::replace(&mut self.click_was, click);
+        self.toggle = (x && !x_was && !x_else) || (!open && clicked && click_opens && !x_else);
+        // The left trigger or the right A held: the rollback bar's drag holds while either is.
+        let trigger = hands[HAND].trigger;
+        self.trigger_on = if self.trigger_on { trigger > tool_arc::TRIGGER_OFF } else { trigger > tool_arc::TRIGGER_ON };
+        let grab = open && (self.trigger_on || a);
+        self.grab_pressed = grab && !self.grab_was;
+        self.grab_was = grab;
+        self.grab = grab;
         self.accept = open && a && !a_was;
         self.back = open && b && !b_was;
         self.masked = [self.toggle || (self.masked[0] && x), open || (self.masked[1] && a), open || (self.masked[2] && b)];
@@ -403,11 +480,12 @@ impl BrowserMenu {
         if self.masked[2] {
             hands[OTHER].secondary = false;
         }
-        // The left stick moves the open menu's list (its click jumps to an end): nothing else
-        // reads it, nor the thumb resting on it.
-        let click = hands[HAND].stick_click;
-        let clicked = click && !std::mem::replace(&mut self.click_was, click);
-        (self.stick, self.stick_clicked) = if open { (hands[HAND].stick[1], clicked) } else { (0.0, false) };
+        // The left stick steers the open menu (its click jumps to an end): nothing else reads it,
+        // nor the thumb resting on it. The click that showed the menu is not read by the rest.
+        (self.stick, self.stick_clicked) = if open { (hands[HAND].stick, clicked) } else { ([0.0; 2], false) };
+        if self.toggle && clicked {
+            hands[HAND].stick_click = false;
+        }
         if open {
             hands[HAND].trigger = 0.0;
             hands[HAND].stick = [0.0; 2];
@@ -443,7 +521,11 @@ impl BrowserMenu {
         }
         if std::mem::take(&mut self.back) && self.open.is_some() {
             felt.pulses[OTHER] = Some(Pulse::TICK);
-            if self.question.is_some() {
+            // B while the rollback bar is dragged: the drag is cancelled, the bar back where it
+            // was, the menu open.
+            if let Some(open) = self.open.as_mut().filter(|o| o.drag.is_some()) {
+                open.cancel_drag();
+            } else if self.question.is_some() {
                 self.answer(app, false);
                 felt.said = Some(tr("vr.browser_menu_kept").to_string());
             } else {
@@ -474,8 +556,10 @@ impl BrowserMenu {
             return felt;
         };
         open.follow(app);
-        // The left stick moves the list under the hand, its click jumps to the list's end.
-        open.menu.stick(f64::from(self.stick), std::mem::take(&mut self.stick_clicked));
+        // The left stick steers the menu (up and down the list, left and right through the
+        // columns), its click jumps to the list's end.
+        open.menu.stick(self.stick.map(f64::from), std::mem::take(&mut self.stick_clicked));
+        let was_on_bar = open.on_bar();
         let moved = open.update(app, hand, pointing, step.holding, step.dt);
         if moved.closed {
             // Left past the groups, and a little more: closed, as B closes it.
@@ -488,6 +572,51 @@ impl BrowserMenu {
         } else if moved.place {
             felt.pulses[HAND] = Some(Pulse::TICK);
         }
+        // The rollback bar. Dragged: it follows the hand between the rows (each gap a tick, the
+        // rows past it greyed as a preview); let go, the model is rolled there (one command);
+        // the hand back on the groups (or B) cancels it, nothing changed.
+        let mut accept = accept;
+        if open.drag.is_some() {
+            accept = false;
+            if open.menu.column() != Column::Items {
+                open.cancel_drag();
+                felt.pulses[HAND] = Some(Pulse::TICK);
+                felt.said = Some(tr("vr.browser_menu_kept").to_string());
+            } else if !self.grab {
+                open.drag = None;
+                open.menu.hold_row(false);
+                if let Some(bar) = open.bar() {
+                    match bridge::roll_back_at(app, &open.items, bar) {
+                        Done::Did(said) => {
+                            felt.said = Some(said);
+                            felt.pulses[HAND] = Some(tool_arc::ITEM_PULSE);
+                        }
+                        Done::Refused(why) => {
+                            felt.said = Some(why);
+                            felt.pulses[HAND] = Some(confirm::REFUSED);
+                        }
+                        Done::Asked => {}
+                    }
+                    // The list is read again with the design (the bar where the marker now is).
+                    open.items_of = None;
+                }
+            } else {
+                let to = open.menu.item();
+                open.move_bar(to);
+            }
+        } else if open.on_bar() {
+            if std::mem::take(&mut self.grab_pressed) {
+                // Picked up: A here starts the drag and accepts nothing.
+                accept = false;
+                open.drag = open.bar();
+                open.menu.hold_row(true);
+                felt.pulses[HAND] = Some(tool_arc::COLUMN_PULSE);
+            } else if !was_on_bar {
+                // Its name at the controller as the hand comes onto it.
+                felt.said = Some(tr("cmd.timeline_roll_to").to_string());
+            }
+        }
+        self.grab_pressed = false;
         // The hand left the Delete it asked for: nothing is deleted.
         if self.deleting && (moved.column || moved.place) {
             if self.question.is_some() {
@@ -623,7 +752,7 @@ impl BrowserMenu {
                         0.0,
                     ));
                     if let Some((icon, world)) = model {
-                        draws.push(arc_icons::Draw { icon, world, opacity: 1.0, glow: if card.lit { 1.0 } else { 0.0 } });
+                        draws.push(arc_icons::Draw { icon, world, opacity: 1.0, glow: if card.lit { 1.0 } else { 0.0 }, alpha: 1.0 });
                         continue;
                     }
                     let ring = if card.lit { sign::Ring::Glow(sign::GLOW_STEPS) } else { sign::Ring::None };
@@ -636,16 +765,41 @@ impl BrowserMenu {
                 }
                 Part::Item(i) => {
                     let Some(entry) = open.items.get(i) else { continue };
-                    let state = open.states.iter().find(|(item, _)| *item == i).map_or(State { visible: None, selected: false }, |(_, state)| *state);
-                    let hidden = state.visible == Some(false);
-                    let look = sign::Look::BrowserRow {
-                        icon: Some(entry.icon),
-                        eye: state.visible,
-                        lit: card.lit,
-                        picked: state.selected,
-                        fade: fade(entry.dim || (hidden && !card.lit), card.faded),
-                    };
-                    (ROWS + i % ROW_SLOTS, on_face(entry.label.clone(), card, card.height, look))
+                    if entry.is_bar() {
+                        // The rollback bar: a thin line across the row's place, and its circle at
+                        // its right end, or under the pointer while the hand is on it, following
+                        // the pointer's sway along it.
+                        let lit = card.lit || open.drag.is_some();
+                        let half = card.height * layout::ROW_ASPECT * 0.5;
+                        let dot = card.height * DOT_SHARE;
+                        let along = match open.menu.pointer().filter(|_| lit) {
+                            Some(p) => [0, 1, 2].map(|k| (p[k] - card.at[k]) * right[k]).iter().sum::<f64>(),
+                            None => half,
+                        }
+                        .clamp(-half + dot * 0.5, half - dot * 0.5);
+                        let toward = frame.axes[2];
+                        let at = [0, 1, 2].map(|k| card.at[k] + right[k] * along + toward[k] * 0.002);
+                        if let Some(place) = out.get_mut(first + DOT) {
+                            *place = Some(Board { at, ..on_face(String::new(), card, dot, sign::Look::RollbackDot { lit }) });
+                        }
+                        (ROWS + i % ROW_SLOTS, on_face(String::new(), card, card.height, sign::Look::RollbackBar { lit }))
+                    } else {
+                        let state =
+                            open.states.iter().find(|(item, _)| *item == i).map_or(State { visible: None, selected: false }, |(_, state)| *state);
+                        let hidden = state.visible == Some(false);
+                        // Past the rollback bar (where the list has one): rolled back, or so while
+                        // the bar is dragged.
+                        let rolled = open.bar().is_some_and(|bar| i > bar);
+                        let dim = (entry.dim && !entry.rolled) || rolled;
+                        let look = sign::Look::BrowserRow {
+                            icon: Some(entry.icon),
+                            eye: state.visible,
+                            lit: card.lit,
+                            picked: state.selected,
+                            fade: fade(dim || (hidden && !card.lit), card.faded),
+                        };
+                        (ROWS + i % ROW_SLOTS, on_face(entry.label.clone(), card, card.height, look))
+                    }
                 }
                 Part::More { up } => (MORE + usize::from(!up), on_face(String::new(), card, card.height, sign::Look::BrowserMore { up })),
                 Part::Action(k) => {
@@ -714,10 +868,19 @@ impl BrowserMenu {
             "rows": rows,
             "more": menu.more(open.items.len()),
             "question": self.question,
+            // The Features list's rollback bar: its row (the features above it are in), whether
+            // the hand is on it, and while it is dragged the row it was picked up at.
+            "rollback": open.bar().map(|bar| json!({
+                "place": bar,
+                "on": open.on_bar(),
+                "dragging": open.drag.is_some(),
+                "from": open.drag,
+                "preview": open.drag.map(|_| bar),
+            })),
             "closing": menu.closing(),
             // Which buttons are the menu's: the left X shows and hides it, the right A accepts
             // what the left hand is on, the right B closes it.
-            "buttons": {"toggle": "left_x", "accept": "right_a", "close": "right_b"},
+            "buttons": {"toggle": "left_x", "open": "left_stick_click", "accept": "right_a", "close": "right_b", "drag": ["left_trigger", "right_a"]},
             "pointer": menu.pointer(),
             "anchor": menu.frame().origin,
             "right": menu.frame().axes[0],

@@ -38,6 +38,11 @@ pub fn dialog_open(app: &SolveApp) -> bool {
     crate::dialogs::detached(app).is_some()
 }
 
+/// Whether a feature's dialog is open ([`dialog_open`]), not the sketch's own.
+pub fn feature_dialog_open(app: &SolveApp) -> bool {
+    dialog_open(app) && !app.dialog.as_ref().is_some_and(|d| matches!(d.kind, crate::dialogs::Kind::Sketch))
+}
+
 /// Whether the offer to recover the designs SolidCraft closed before saving waits for an answer
 /// ([`crate::recovery_ui::prompt`]): the window turns to its tools, where the offer's card is,
 /// when it comes.
@@ -180,6 +185,21 @@ fn running(app: &mut SolveApp, ui: &mut egui::Ui) {
         stop_tool(app);
     }
     ui.add_space(t.space_8);
+}
+
+/// The command whose tool or dialog is open now, what Back stops or cancels: the running tool's,
+/// else the open dialog's (as the ribbon shows it pressed; not a sketch being edited). `None`
+/// with neither.
+pub fn active_tool(app: &SolveApp) -> Option<&'static str> {
+    if let Some(tool) = &app.tool {
+        return Some(tool.cmd);
+    }
+    let dialog = app.dialog.as_ref()?;
+    if matches!(dialog.kind, crate::dialogs::Kind::Sketch) {
+        return None;
+    }
+    let (id, _) = app.last_command.as_ref()?;
+    solidcraft_engine::find_command(id).map(|c| c.id)
 }
 
 /// Whether a tool runs (a sketch's drawing tool, a pick): the tools window shows it with Done.

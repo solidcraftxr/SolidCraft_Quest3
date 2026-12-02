@@ -492,6 +492,120 @@ pub fn slide_left(since: f64) -> f64 {
     (1.0 - since.max(0.0) / crate::tune!(CAROUSEL_SLIDE_SECONDS)).powi(3)
 }
 
+/// The sketch's tool ring about the laser pointer's centre point on the right controller (the
+/// carousel's tools around the controller's front end, lying face up): the front icon's size
+/// (metres), and how many places it shows either side of the front one (its spread, a setting,
+/// is the angle between the outermost places' middles, these spaced evenly in it).
+pub const RING_SIZE: f64 = 0.022;
+pub const RING_PLACES: f64 = 2.0;
+
+/// How big the tools beside the front one are (a share of its size: one place out, and the
+/// outermost), and how long the ring takes to come into focus or out of it (seconds).
+pub const RING_NEAR_SHARE: f64 = 0.52;
+
+/// How long the step from a place beside the front one to the next one out is, as a share of the
+/// step from the front one to its neighbours: under 1, the outer tools stand closer in.
+pub const RING_FAR_STEP: f64 = 0.8;
+pub const RING_FAR_SHARE: f64 = 0.27;
+pub const RING_FOCUS_SECONDS: f64 = 0.15;
+
+/// The front tool's other ways of drawing: the dots' size (metres), and how much of their colour
+/// they keep while the stick's forward and back pick nothing (they size the grab sphere then).
+pub const RING_DOT_SIZE: f64 = 0.004;
+pub const RING_DOT_ASLEEP: f64 = 0.35;
+
+/// The ring's shape, as the settings have it: its radius from the centre point (metres), the
+/// angle between its outermost places' middles (degrees), and how far from the front place each
+/// of the two variant dots stands (metres, one beyond it, one before it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RingShape {
+    pub radius: f64,
+    pub spread_degrees: f64,
+    pub dot_gap: f64,
+    /// A factor on the icons' and the dots' sizes, and how opaque the tools beside the front one
+    /// and the dots are while the ring is out of focus (0 to 1).
+    pub scale: f64,
+    pub unfocused: f64,
+}
+
+/// How long the ring takes to come into focus or go out of it (seconds).
+pub fn ring_focus_seconds() -> f64 {
+    crate::tune!(RING_FOCUS_SECONDS).clamp(0.01, 2.0)
+}
+
+/// How long a new way of drawing grows out of its dot into the front place, and the old one
+/// shrinks into the other dot (seconds).
+pub const VARIANT_SECONDS: f64 = 0.15;
+
+/// The ring's frame: the centre point, and the laser pointer's right, up and forward.
+pub type RingFrame = ([f64; 3], [[f64; 3]; 3]);
+
+/// The place on the tool ring `across` places right of the front one (left, below nothing; places
+/// in between as it turns) and `down` way from it toward a dot (−1: grown out of or shrunk into the
+/// dot beyond it, 1: the one before it): its middle, its right, up and out (face up: out the
+/// ray's up, its top outward from the centre), its side (metres) and how much of its colour it
+/// keeps. Round the centre at the shape's radius, its [`RING_PLACES`] places either side spaced
+/// evenly in its spread (the outermost places' middles at its ends), shrinking and fading as the
+/// carousel's row does, out to half a place past the outermost (as the ring turns), past which
+/// nothing is drawn. `None` there, or for numbers that are not ones.
+pub fn ring_spot(frame: RingFrame, shape: RingShape, across: f64, down: f64) -> Option<(Spot, [[f64; 3]; 3])> {
+    let (centre, [right, up, forward]) = frame;
+    let places = crate::tune!(RING_PLACES).round().clamp(1.0, 3.0);
+    // The first step out from the front, then shorter ones ([`RING_FAR_STEP`]), the outermost
+    // places' middles at the spread's ends.
+    let far = crate::tune!(RING_FAR_STEP).clamp(0.2, 2.0);
+    let step = (shape.spread_degrees * 0.5 / (1.0 + (places - 1.0) * far)).clamp(1.0, 120.0);
+    let reach = places + 0.5;
+    if !(across.is_finite() && down.is_finite()) || across.abs() > reach {
+        return None;
+    }
+    let out = across.abs();
+    let angle = across.signum() * step * if out <= 1.0 { out } else { 1.0 + (out - 1.0) * far };
+    let d = down.clamp(-1.0, 1.0);
+    let radius = shape.radius - d * shape.dot_gap;
+    let (s, c) = angle.to_radians().sin_cos();
+    let way = [0, 1, 2].map(|k| right[k] * s + forward[k] * c);
+    let at = [0, 1, 2].map(|k| centre[k] + way[k] * radius);
+    // The front one whole, one place out [`RING_NEAR_SHARE`] of it, the outermost
+    // [`RING_FAR_SHARE`]; past the outermost each fades out (its `fade`) by half a place.
+    let x = across.abs();
+    let (near, far) = (crate::tune!(RING_NEAR_SHARE).clamp(0.05, 1.0), crate::tune!(RING_FAR_SHARE).clamp(0.05, 1.0));
+    let share = if x <= 1.0 {
+        1.0 + (near - 1.0) * x
+    } else if places > 1.0 {
+        near + (far - near) * ((x - 1.0) / (places - 1.0)).min(1.0)
+    } else {
+        near
+    };
+    let fade = if x <= places { 1.0 } else { (1.0 - (x - places) / 0.5).max(0.0) };
+    let size = crate::tune!(RING_SIZE) * shape.scale * share * fade * (1.0 - d.abs());
+    let axes = [crate::vector::cross(way, up), way, up];
+    (crate::vector::finite(at) && size > 1e-6).then_some((Spot { at, size, fade }, axes))
+}
+
+/// The two dots of the front tool's other ways of drawing: the shape's dot gap beyond the front
+/// place and before it, each its middle and its side (metres).
+pub fn ring_dots(frame: RingFrame, shape: RingShape) -> [([f64; 3], f64); 2] {
+    let (centre, [_, _, forward]) = frame;
+    let size = crate::tune!(RING_DOT_SIZE) * shape.scale;
+    let at = |r: f64| [0, 1, 2].map(|k| centre[k] + forward[k] * r);
+    [(at(shape.radius + shape.dot_gap), size), (at(shape.radius - shape.dot_gap), size)]
+}
+
+/// How much of its way a new way of drawing still has to grow, `since` seconds after it was
+/// picked: one at first, easing out to nothing over [`VARIANT_SECONDS`].
+pub fn variant_left(since: f64) -> f64 {
+    if !since.is_finite() || since >= crate::tune!(VARIANT_SECONDS) {
+        return 0.0;
+    }
+    (1.0 - since.max(0.0) / crate::tune!(VARIANT_SECONDS).max(1e-3)).powi(2)
+}
+
+/// How much of its colour a variant dot keeps while the stick's forward and back pick nothing.
+pub fn ring_dot_asleep() -> f64 {
+    crate::tune!(RING_DOT_ASLEEP).clamp(0.0, 1.0)
+}
+
 /// Where the tool carousel stands over a stick at `stick` (the room, metres), whose controller's
 /// right, up and forward are `axes`: `lift` along its up and `ahead` along its forward. Its own
 /// axes face the eye at `head`: its out toward it, its right the controller's right across the

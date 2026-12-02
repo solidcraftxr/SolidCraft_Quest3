@@ -345,6 +345,82 @@ pub fn add_plus(library: &mut Library) {
     library.ids.insert(PLUS.to_string(), library.icons.len() - 1);
 }
 
+/// The id of the small cube in the accent ([`add_dot`]): the sketch's tool ring's marks of the
+/// front tool's other ways of drawing. No command's icon is named so.
+pub const DOT: &str = "\u{1}vr_dot";
+
+/// A small low-poly icosphere made in code (an icosahedron: twenty flat faces, so it reads as
+/// faceted; unit size, its middle at the origin, in the accent role), added to `library` under
+/// [`DOT`].
+pub fn add_dot(library: &mut Library) {
+    let mut vertices: Vec<Vertex> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+    let role = Role::Accent.index() as f32;
+    let phi = (1.0 + 5.0_f32.sqrt()) * 0.5;
+    // Scaled so its longest side is 1 (each corner's largest coordinate is phi).
+    let s = 0.5 / phi;
+    let corners: [[f32; 3]; 12] = [
+        [-1.0, phi, 0.0],
+        [1.0, phi, 0.0],
+        [-1.0, -phi, 0.0],
+        [1.0, -phi, 0.0],
+        [0.0, -1.0, phi],
+        [0.0, 1.0, phi],
+        [0.0, -1.0, -phi],
+        [0.0, 1.0, -phi],
+        [phi, 0.0, -1.0],
+        [phi, 0.0, 1.0],
+        [-phi, 0.0, -1.0],
+        [-phi, 0.0, 1.0],
+    ]
+    .map(|c| c.map(|v| v * s));
+    const FACES: [[usize; 3]; 20] = [
+        [0, 11, 5],
+        [0, 5, 1],
+        [0, 1, 7],
+        [0, 7, 10],
+        [0, 10, 11],
+        [1, 5, 9],
+        [5, 11, 4],
+        [11, 10, 2],
+        [10, 7, 6],
+        [7, 1, 8],
+        [3, 9, 4],
+        [3, 4, 2],
+        [3, 2, 6],
+        [3, 6, 8],
+        [3, 8, 9],
+        [4, 9, 5],
+        [2, 4, 11],
+        [6, 2, 10],
+        [8, 6, 7],
+        [9, 8, 1],
+    ];
+    for [i, j, k] in FACES {
+        let (Some(&a), Some(&b), Some(&c)) = (corners.get(i), corners.get(j), corners.get(k)) else { continue };
+        let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let mut n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        // Wound outward, as the icons are: the face's normal away from the middle.
+        let outward = n[0] * a[0] + n[1] * a[1] + n[2] * a[2] >= 0.0;
+        let (b, c) = if outward { (b, c) } else { (c, b) };
+        if !outward {
+            n = n.map(|x| -x);
+        }
+        let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-9);
+        let n = n.map(|x| x / length);
+        let base = vertices.len() as u32;
+        for p in [a, b, c] {
+            vertices.push([p[0], p[1], p[2], n[0], n[1], n[2], role]);
+        }
+        indices.extend([base, base + 1, base + 2]);
+    }
+    let span = Span { base_vertex: library.vertices.len() as u32, first_index: library.indices.len() as u32, solid: indices.len() as u32, glass: 0 };
+    library.vertices.extend(vertices);
+    library.indices.extend(indices);
+    library.icons.push(span);
+    library.ids.insert(DOT.to_string(), library.icons.len() - 1);
+}
+
 /// How far the icon's top is tipped back, away from the viewer (radians: 14°): the icons are
 /// modelled facing straight out, and a little of their top gives them depth.
 pub const PRESENTATION_TILT: f64 = 14.0 * std::f64::consts::PI / 180.0;

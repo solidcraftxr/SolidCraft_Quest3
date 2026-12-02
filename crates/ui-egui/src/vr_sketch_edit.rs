@@ -1765,6 +1765,10 @@ pub struct Draft {
     pub param: Option<String>,
     /// The value that was written last and taken (`None`: what it measured when placed).
     good: Option<String>,
+    /// Where the hand picked to place it ([`place_draft`]), relative to what it measures (as the
+    /// constraint keeps a text, `encode_text`), and its least distance off it: placed by it again
+    /// when its value is placed again.
+    text: Option<(Vec2, f64)>,
 }
 
 impl Draft {
@@ -1864,7 +1868,7 @@ pub fn begin_draft(app: &mut SolveApp, entities: Vec<serde_json::Value>) -> Resu
         match apply(app, sketch, &entities, driven, None) {
             Ok((constraint, param)) => {
                 let doc = app.session.doc.clone();
-                return Ok(Draft { entities, sketch, checkpoint: mark, doc, constraint, param, good: None });
+                return Ok(Draft { entities, sketch, checkpoint: mark, doc, constraint, param, good: None, text: None });
             }
             Err(error) => {
                 first.get_or_insert(error);
@@ -1900,10 +1904,90 @@ pub fn set_draft_value(app: &mut SolveApp, draft: &mut Draft, value: &str) -> Re
             Err(error)
         }
     };
+    let placed = result.map(|placed| (draft.constraint, draft.param) = (placed.0, placed.1));
+    // Placed again, it stands as far out as the hand put it, its number at the middle again.
+    if let Some((picked, least)) = draft.text {
+        put_text(app, draft, picked, least);
+    }
     draft.doc = app.session.doc.clone();
-    let placed = result?;
-    (draft.constraint, draft.param) = (placed.0, placed.1);
-    Ok(())
+    placed
+}
+
+/// The draft's dimension placed by where the hand picked (`at`, the design's units; its foot on
+/// the sketch's plane): that decides how far out its line or arc stands, its number staying at
+/// its middle as an unplaced one's does ([`put_text`]), in the draft's own undo step. Kept at
+/// least `least` (the design's units) off what it measures so its line never lies on the
+/// geometry. Placement only: what it measures and its value stay. Whether it moved.
+pub fn place_draft(app: &mut SolveApp, draft: &mut Draft, at: [f64; 3], least: f64) -> bool {
+    use solidcraft_engine::sketch::{dim_frame, encode_text};
+    if !draft.current(app) {
+        return false;
+    }
+    let picked = {
+        let state = crate::open_meshing::session_world(&app.session);
+        let Some(ss) = state.sketch(draft.sketch) else { return false };
+        let Some(frame) = ss.sketch.constraints.iter().find(|c| c.id == draft.constraint).and_then(|c| dim_frame(&ss.sketch, &c.kind)) else {
+            return false;
+        };
+        let foot = ss.plane.to_local(vec3(at));
+        if !foot.is_finite() {
+            return false;
+        }
+        encode_text(&frame, foot)
+    };
+    if !picked.is_finite() {
+        return false;
+    }
+    let least = if least.is_finite() { least.max(0.0) } else { 0.0 };
+    draft.text = Some((picked, least));
+    let moved = put_text(app, draft, picked, least);
+    draft.doc = app.session.doc.clone();
+    moved
+}
+
+/// The draft's text put by the pick `picked` (relative to what it measures, as the constraint
+/// keeps a text) with what it measures as it is now, folded into the draft's undo step: from the
+/// pick only how far out it stands, its number at the middle (a length's again for a new value):
+/// - a linear one: its dimension line through the pick (as far across, on its side), the number
+///   midway between its extension lines;
+/// - a radius or a diameter: its leader the way the pick lies from the centre, the number as far
+///   out as the pick;
+/// - an arc length: its arc as far out as the pick, the number at the arc's middle;
+/// - an angle: its arc as far from the vertex as the pick, in the sector the pick is in (the one
+///   across the vertex for an angle between two lines), the number halfway round it.
+///
+/// At least `least` off what it measures: a line across from it, an arc or a number off the
+/// circle, an arc from the vertex. Whether it moved.
+fn put_text(app: &mut SolveApp, draft: &Draft, picked: Vec2, least: f64) -> bool {
+    use solidcraft_engine::sketch::{dim_frame, dim_frame_at};
+    let diagonal = Vec2::new(std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2);
+    let off = |r: f64, radius: f64| if (r - radius).abs() < least { radius + least } else { r };
+    let at = {
+        let state = crate::open_meshing::session_world(&app.session);
+        let Some(ss) = state.sketch(draft.sketch) else { return false };
+        let Some(c) = ss.sketch.constraints.iter().find(|c| c.id == draft.constraint) else { return false };
+        let Some(frame) = dim_frame(&ss.sketch, &c.kind) else { return false };
+        match frame {
+            DimFrame::Linear { p0, p1, dir } => {
+                let across = if picked.y.abs() < least { if picked.y < 0.0 { -least } else { least } } else { picked.y };
+                (p0 + p1) * 0.5 + dir.perp() * across
+            }
+            DimFrame::Radial { center, radius, .. } => center + picked.normalized().unwrap_or(diagonal) * off(picked.len(), radius),
+            DimFrame::ArcLength { center, radius, start, sweep } => center + Vec2::from_angle(start + sweep * 0.5) * off(picked.len(), radius),
+            DimFrame::Angular { .. } => match dim_frame_at(&ss.sketch, &c.kind, Some(picked)) {
+                Some(DimFrame::Angular { vertex, d0, sweep }) => vertex + Vec2::from_angle(d0.angle() + sweep * 0.5) * picked.len().max(least),
+                _ => return false,
+            },
+            DimFrame::HalfAxis { center, .. } => center + picked,
+        }
+    };
+    if !at.is_finite() {
+        return false;
+    }
+    let depth = app.session.undo.len();
+    let moved = app.session.execute("sketch.dimension_text", &json!({"dimension": draft.constraint, "at": [at.x, at.y]})).is_ok();
+    app.session.undo.truncate(depth);
+    moved
 }
 
 /// The draft's value, as its parameter holds it ("25 mm"), for the hand to change; refused for a

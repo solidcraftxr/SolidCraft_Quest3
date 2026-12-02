@@ -1,0 +1,21 @@
+{
+  "en": {
+    "prefs.vr.pointer": "Laser pointer",
+    "prefs.vr.pointer_hint": "The centre point on the controller, the way the ray leaves it and how far out it starts, for the right controller; the left one is mirrored. The sketch's tool ring turns about the centre point.",
+    "prefs.vr.pointer_show_centre": "Show the centre point",
+    "prefs.vr.pointer_right": "Centre right",
+    "prefs.vr.pointer_up": "Centre up",
+    "prefs.vr.pointer_forward": "Centre forward",
+    "prefs.vr.pointer_longitude": "Longitude",
+    "prefs.vr.pointer_latitude": "Latitude",
+    "prefs.vr.pointer_start": "Start distance",
+    "prefs.vr.ring": "Sketch tool ring",
+    "prefs.vr.ring_spread": "Angle the tools take up",
+    "prefs.vr.ring_radius": "Radius",
+    "prefs.vr.ring_longitude": "Longitude from the laser",
+    "prefs.vr.ring_latitude": "Latitude from the laser",
+    "prefs.vr.ring_dot_gap": "Variant dots' distance",
+    "prefs.vr.ring_unfocused": "Side tools out of focus (opacity)",
+    "prefs.vr.ring_scale": "Tool size"
+  }
+}

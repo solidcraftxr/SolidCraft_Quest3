@@ -34,8 +34,8 @@
 //!   right grip press on a point or a curve picks it, and as soon as the picks make a dimension it
 //!   stands on the sketch with its value. The trigger let go, the grip goes back to its own work at
 //!   once (picks that made no dimension go); the dimension standing stays: right A keeps it, right
-//!   B takes it back. Its value changed by the grip while the trigger still holds the tool is
-//!   unsnapped. Pressed with the right hand busy (drawing, holding something of the sketch, a
+//!   B takes it back. Its value taken by the grip while the trigger still holds the tool turns the
+//!   trigger into that change's snap (the dimension stays placed, the hold picks no more). Pressed with the right hand busy (drawing, holding something of the sketch, a
 //!   number or a handle changing), the trigger is that work's snap until let go instead.
 //! - **While a drag or a value's change is live**, the left trigger held is the snap (a tick in the
 //!   right hand at each step it takes: a dragged point on the grid, a curve or a selection dragged
@@ -163,6 +163,10 @@ const TEXT_HEIGHT: f64 = 0.012;
 
 /// How far past its radius the grab sphere reaches a dimension's value (room metres).
 const TEXT_REACH: f64 = 0.008;
+
+/// A new dimension's text stands where the grab sphere's middle was at the pick that made it, but
+/// at least this far (room metres) off what it measures, so its line never lies on the geometry.
+const DIM_PLACE_LEAST: f64 = 0.012;
 
 /// How far the hand moves (room metres), the grip held on a point or a curve, before that is a
 /// drag of it: more than a hand's jolt as it squeezes, little enough that taking hold and moving
@@ -588,10 +592,21 @@ impl SketchEdit {
     }
 
     /// Whether the left trigger snaps what the right grip moves now: held, and not for the
-    /// Dimension tool (a value of the dimension being placed changed while the trigger holds the
-    /// tool moves unsnapped: the trigger cannot be both).
+    /// Dimension tool (but a drag or a value's change takes the held trigger over as its snap).
     fn snapping(&self) -> bool {
-        self.snap.down && !self.held
+        self.snap.down && (!self.held || self.takes_held_trigger())
+    }
+
+    /// Whether the right hand's own drag or value's change takes the left trigger held for the
+    /// Dimension tool as its snap, from its first frame: a drag with no dimension being placed, or
+    /// a value's change (the dimension being placed's own too: it stays placed, and the hold picks
+    /// nothing more).
+    fn takes_held_trigger(&self) -> bool {
+        match &self.press {
+            Some(Press::Dragging { .. }) => self.draft.is_none(),
+            Some(Press::Scrubbing(scrub)) => self.draft.is_none() || matches!(scrub.target, Target::Draft),
+            _ => false,
+        }
     }
 
     /// Whether a drag or a value's change follows the hand now: the left trigger is then the snap
@@ -677,7 +692,8 @@ impl SketchEdit {
             && let Some((on, all)) = self.pressed()
         {
             if self.picking() && matches!(on, On::Point { .. } | On::Curve { .. } | On::Model { .. }) {
-                self.pick(app, on);
+                let at = ball.zip(self.transform).map(|(b, t)| t.to_model(b));
+                self.pick(app, on, at);
                 self.press = Some(Press::Held { on: None });
             } else {
                 self.press = Some(Press::Waiting { on, from: ball, add, all });
@@ -807,8 +823,11 @@ impl SketchEdit {
     /// for a second pick; a curve, or a second pick, places the dimension they make (the one shown
     /// before is taken back first); a pick that makes none says why and leaves the one shown. A
     /// third pick starts again from it. The first pick of a new hold of the left trigger, with a
-    /// dimension still standing from the last one, keeps that one as it stands first.
-    fn pick(&mut self, app: &mut SolveApp, on: On) {
+    /// dimension still standing from the last one, keeps that one as it stands first. The
+    /// dimension placed stands where the sphere's middle was at the pick that made it (`at`, the
+    /// design's units; `vr_sketch_edit::place_draft`), [`DIM_PLACE_LEAST`] off what it measures at
+    /// least.
+    fn pick(&mut self, app: &mut SolveApp, on: On, at: Option<[f64; 3]>) {
         if self.picks.iter().any(|p| p.same(&on)) {
             self.pulse = Some(crate::confirm::NOTHING);
             return;
@@ -839,7 +858,10 @@ impl SketchEdit {
         }
         let entities = picks.iter().filter_map(|p| edit::entity(app, p)).collect();
         match edit::begin_draft(app, entities) {
-            Ok(draft) => {
+            Ok(mut draft) => {
+                if let (Some(at), Some(t)) = (at.or_else(|| picks.last().map(On::at)), self.transform) {
+                    edit::place_draft(app, &mut draft, at, solidcraft_vr::tune!(DIM_PLACE_LEAST) / t.scale);
+                }
                 self.draft = Some(draft);
                 self.picks = picks;
                 self.pulse = Some(Pulse::TICK);
@@ -1025,6 +1047,18 @@ impl SketchEdit {
                 self.picks.clear();
                 self.last = Some("let_go");
             }
+        }
+        // Held for the Dimension tool when the right hand takes up other work (a drag or a value's
+        // change of the sketch, a window's number, a handle on the model, a shape drawn): from then
+        // on the trigger is that work's snap until let go, as if pressed while it was busy. The
+        // hold places nothing more, its picks go, and letting go after the work ended arms
+        // nothing. The dimension it placed, its value taken by the grip, stays placed (kept by A,
+        // taken back by B, kept by the next pick).
+        if self.held && (self.takes_held_trigger() || (self.draft.is_none() && s.busy)) {
+            self.held = false;
+            self.picks.clear();
+            self.trigger_elsewhere = true;
+            self.last = Some("snap");
         }
         // Something else changed the design under the dimension being placed: it is kept as the
         // design holds it, and the picks start again.

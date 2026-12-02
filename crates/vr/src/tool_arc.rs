@@ -1297,6 +1297,18 @@ impl ToolArc {
         self.add(tool, to)
     }
 
+    /// The tool `id` picked up from the picker dropped on the "+" that adds `to` a place (the one
+    /// the picker was opened from, or another with room for it), and the picker's asking ended.
+    /// Whether it was added (not where that "+" does not offer it).
+    pub fn add_dropped(&mut self, id: &str, to: AddTo) -> bool {
+        if !self.offered(to).contains(&id) {
+            return false;
+        }
+        self.end_picking();
+        let Some(tool) = self.palette().iter().position(|t| t == id) else { return false };
+        self.add(tool, to)
+    }
+
     /// The tools the "+" that adds `to` a place offers, in the palette's order: those not in the
     /// row (for its ends, while it has room), or not in the column nor its row tool (while it has
     /// room). Empty while not arranged.

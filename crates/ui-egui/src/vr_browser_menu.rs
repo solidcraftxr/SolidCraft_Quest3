@@ -113,7 +113,64 @@ pub struct Entry {
     /// Drawn faint whatever its eye says: a feature suppressed or past the history marker, a joint
     /// suppressed.
     pub dim: bool,
+    /// A feature past the history marker (rolled back).
+    pub rolled: bool,
     what: What,
+}
+
+/// The key of the rollback bar's row ([`Entry::rollback_bar`]): no Browser row has it.
+pub const ROLLBACK_KEY: &str = "\u{1}rollback";
+
+impl Entry {
+    /// The rollback bar as a row of the Features list: the history marker, which the hand can be
+    /// on and drag between the rows. It has no eye, no buttons, and selects nothing.
+    pub fn rollback_bar(label: String) -> Entry {
+        Entry { key: ROLLBACK_KEY.to_string(), label, icon: "rollback", dim: false, rolled: false, what: What::Bar }
+    }
+
+    /// Whether it is the rollback bar.
+    pub fn is_bar(&self) -> bool {
+        matches!(self.what, What::Bar)
+    }
+}
+
+/// Where the history marker stands among `entries` (the Features list, the rollback bar left
+/// out): how many of its features are before it, all of them while nothing is rolled back.
+pub fn rollback_gap(app: &SolveApp, entries: &[Entry]) -> usize {
+    let doc = &app.session.doc;
+    let Some(marker) = doc.marker else { return entries.iter().filter(|e| !e.is_bar()).count() };
+    entries
+        .iter()
+        .filter(|e| match e.what {
+            What::Feature { id, .. } => doc.feature_index(id).is_some_and(|i| i < marker),
+            _ => false,
+        })
+        .count()
+}
+
+/// The history marker rolled to where the rollback bar stands among `entries` (the Features
+/// list with the bar at `bar`): right after the feature above it (as Roll Back Here on it), before
+/// the first one where it is at the top, to the end where it is at the bottom. One command
+/// (`timeline.roll_to`), one undo step. What to say at the controller.
+pub fn roll_back_at(app: &mut SolveApp, entries: &[Entry], bar: usize) -> Done {
+    let id = |e: &Entry| match e.what {
+        What::Feature { id, .. } => Some(id),
+        _ => None,
+    };
+    let above = entries.iter().take(bar).filter_map(id).last();
+    let below = entries.iter().skip(bar + 1).filter_map(id).next();
+    let params = match (above, below) {
+        (_, None) => json!({ "position": "end" }),
+        (Some(id), Some(_)) => json!({ "feature": id }),
+        (None, Some(first)) => match app.session.doc.feature_index(first) {
+            Some(i) => json!({ "position": i }),
+            None => return Done::Refused(solidcraft_ui_text::tr("cmd.timeline_roll_to").to_string()),
+        },
+    };
+    match app.run("timeline.roll_to", params) {
+        Ok(_) => Done::Did(solidcraft_ui_text::tr("cmd.timeline_roll_to").to_string()),
+        Err(why) => Done::Refused(why),
+    }
 }
 
 /// What an item is, with what its eye, its click and its menu need.
@@ -138,6 +195,8 @@ enum What {
     Placement {
         path: Vec<u64>,
     },
+    /// The Features list's rollback bar ([`Entry::rollback_bar`]).
+    Bar,
 }
 
 /// The design's own features the Features folder lists, each with its place in the history: every
@@ -161,6 +220,7 @@ pub fn entries(app: &mut SolveApp, kind: Kind) -> Vec<Entry> {
                 label: row.label().to_string(),
                 icon: row.icon(),
                 dim: false,
+                rolled: false,
                 what: What::Row(Box::new(row)),
             })
             .collect()
@@ -173,6 +233,7 @@ pub fn entries(app: &mut SolveApp, kind: Kind) -> Vec<Entry> {
                 label: row.label,
                 icon: row.icon,
                 dim: false,
+                rolled: false,
                 what: What::Origin { name: row.name, sel: row.sel, target: row.target },
             })
             .collect(),
@@ -181,17 +242,18 @@ pub fn entries(app: &mut SolveApp, kind: Kind) -> Vec<Entry> {
         Kind::Construction => folder(app, "construction"),
         Kind::Features => {
             let marker = app.session.doc.marker;
-            let listed: Vec<(u64, String, &'static str, bool, bool)> = features(app)
+            let listed: Vec<(u64, String, &'static str, bool, bool, bool)> = features(app)
                 .map(|(index, f)| {
                     let sketch = matches!(f.kind, FeatureKind::Sketch { .. });
-                    (f.id, f.name.clone(), crate::timeline::icon_of(&f.kind), sketch, f.suppressed || marker.is_some_and(|m| index >= m))
+                    let rolled = marker.is_some_and(|m| index >= m);
+                    (f.id, f.name.clone(), crate::timeline::icon_of(&f.kind), sketch, f.suppressed || rolled, rolled)
                 })
                 .collect();
             listed
                 .into_iter()
-                .map(|(id, label, icon, sketch, dim)| {
+                .map(|(id, label, icon, sketch, dim, rolled)| {
                     let bodies = if sketch { Vec::new() } else { crate::browser::vr_feature_bodies(app, id) };
-                    Entry { key: format!("f:{id}"), label, icon, dim, what: What::Feature { id, sketch, bodies } }
+                    Entry { key: format!("f:{id}"), label, icon, dim, rolled, what: What::Feature { id, sketch, bodies } }
                 })
                 .collect()
         }
@@ -206,6 +268,7 @@ pub fn entries(app: &mut SolveApp, kind: Kind) -> Vec<Entry> {
                 label: j.name.clone(),
                 icon: "joint",
                 dim: j.suppressed,
+                rolled: false,
                 what: What::Joint { id: j.id },
             })
             .collect(),
@@ -213,7 +276,7 @@ pub fn entries(app: &mut SolveApp, kind: Kind) -> Vec<Entry> {
             .into_iter()
             .map(|(path, label)| {
                 let key = format!("o:{}", path.iter().map(u64::to_string).collect::<Vec<_>>().join("/"));
-                Entry { key, label, icon: "component", dim: false, what: What::Placement { path } }
+                Entry { key, label, icon: "component", dim: false, rolled: false, what: What::Placement { path } }
             })
             .collect(),
     }
@@ -249,6 +312,7 @@ pub fn state(app: &SolveApp, entry: &Entry) -> State {
             visible: Some(!s.occurrence_hidden(path)),
             selected: s.selection.iter().any(|x| matches!(x, Sel::Occurrence { path: p } if p == path)),
         },
+        What::Bar => State { visible: None, selected: false },
     }
 }
 
@@ -269,6 +333,7 @@ fn set_visible(app: &mut SolveApp, entry: &Entry, on: bool) -> Result<(), String
         What::Joint { id } => json!({ "joints": [id], "visible": on }),
         // With the selection, where the placement is in it, as the row's eye.
         What::Placement { path } => json!({ "paths": crate::browser::selected_occurrence_paths(app, path), "visible": on }),
+        What::Bar => return Ok(()),
     };
     app.run("browser.visibility", params).map(|_| ())
 }
@@ -282,6 +347,7 @@ fn target(entry: &Entry) -> Option<Target> {
         What::Feature { id, .. } => Some(Target::Feature { id: *id }),
         What::Joint { id } => Some(Target::Joint { id: *id }),
         What::Placement { path } => Some(Target::Occurrence { path: path.clone() }),
+        What::Bar => None,
     }
 }
 
@@ -516,8 +582,26 @@ pub fn select(app: &mut SolveApp, entry: &Entry) -> String {
         What::Feature { id, .. } => crate::browser::vr_click_feature(app, *id),
         What::Joint { id } => crate::dialogs_assembly::pick_joint(app, *id, false),
         What::Placement { path } => crate::browser::vr_click_placement(app, path),
+        What::Bar => {}
     }
     solidcraft_ui_text::format("vr.browser_menu_selected", &[("name", &entry.label)])
+}
+
+/// The feature that made the face `hit` is on, the one Edit Feature opens for it (as the
+/// Browser's menu on that face does): none for a face of an imported body, or for what is not a
+/// face.
+pub fn face_feature(app: &SolveApp, hit: &crate::viewport::Hit) -> Option<u64> {
+    let crate::viewport::Hit::Face { body, index, .. } = hit else { return None };
+    let state = crate::open_meshing::session_world(&app.session);
+    context_menu::face_feature(app, state.body(body)?, *index)
+}
+
+/// Feature `id` opened for editing (its dialog, not its sketch), as the Browser menu's Edit does
+/// it (`SolveApp::edit_feature`). Its name, to say at the controller; `None` for no such feature.
+pub fn edit_feature(app: &mut SolveApp, id: u64) -> Option<String> {
+    let name = app.session.doc.feature(id)?.name.clone();
+    app.edit_feature(id);
+    Some(name)
 }
 
 /// What the menu lit in the design for the item the hand is on, kept between frames.
@@ -552,7 +636,7 @@ pub fn light(app: &mut SolveApp, lit: &mut Lit, entry: Option<&Entry>) {
             Some(What::Feature { id, .. }) => now.feature = Some(*id),
             Some(What::Joint { id }) => now.joint = Some(*id),
             Some(What::Placement { path }) => bodies = app.session.occurrence_bodies(path, true).unwrap_or_default(),
-            Some(What::Origin { .. }) | None => {}
+            Some(What::Origin { .. } | What::Bar) | None => {}
         }
         // What the menu lit before goes out, where it is still the menu's.
         let view = &mut app.viewport;

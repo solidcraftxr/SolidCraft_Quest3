@@ -597,6 +597,8 @@ pub struct VrSettings {
     pub put_back: Binding,
     /// Takes the section into the hand, or puts it away.
     pub section: Binding,
+    /// Accept (saved under its old name, Undo): an open feature dialog's OK, else the dimension
+    /// being placed kept, else in a sketch the sketch finished. Undo is the left stick's.
     pub undo: Binding,
     pub redo: Binding,
     /// The button layout these settings are for ([`LAYOUT`]); missing in older saved settings.
@@ -633,6 +635,8 @@ pub struct VrSettings {
     pub grid_reach: f32,
     /// How much lighter the sky is toward the horizon (0 to 1).
     pub horizon: f32,
+    /// No longer read or offered: the left stick's left and right always undo and redo now
+    /// (but while it alters a value, or steers a menu or a window). Kept so saved settings load.
     pub stick: StickAction,
     pub two_hands: TwoHands,
     pub snap_real_size: bool,
@@ -723,7 +727,107 @@ pub struct VrSettings {
     /// Whether Fillet and Chamfer in the headset follow an edge's tangent chain by how many edges
     /// are picked ([`TangentChain`]); missing in settings saved before it: automatic.
     pub tangent_chain: TangentChain,
+    /// The active tool's icon stands small on the front of the right controller, face up (the
+    /// tool in hand); missing in settings saved before it: on.
+    pub tool_in_hand: bool,
+    /// Where it stands from the right controller's grip, in its own axes: right, up and forward
+    /// (millimetres, [`TOOL_IN_HAND_AT`]).
+    pub tool_in_hand_at: [f32; 3],
+    /// How wide it is (millimetres, [`TOOL_IN_HAND_SIZE`]).
+    pub tool_in_hand_size: f32,
+    /// The laser pointer's centre point on the controller (the sketch's tool ring turns about it
+    /// too), in the right grip's own axes: right, up and forward (millimetres, [`POINTER_CENTRE`]);
+    /// the left controller mirrored (its sideways offset the other way). Missing: the default,
+    /// [`POINTER_CENTRE_DEFAULT`], on the controller's own ray.
+    pub pointer_centre: [f32; 3],
+    /// The ray's way from the centre point: its longitude, turned about the controller's up
+    /// (degrees, to the right; mirrored on the left), and its latitude, raised above the
+    /// controller's top (degrees, up) ([`POINTER_LONGITUDE`], [`POINTER_LATITUDE`]).
+    pub pointer_longitude: f32,
+    pub pointer_latitude: f32,
+    /// How far from the centre point the ray (the line drawn and its picking) starts
+    /// (millimetres, [`POINTER_START`]).
+    pub pointer_start: f32,
+    /// The centre point shown as a bright dot over everything, with a thin line along the ray to
+    /// where it starts: a setup aid.
+    pub pointer_show_centre: bool,
+    /// The sketch's tool ring round the centre point ([`RING_SPREAD`] and the rest): the angle
+    /// its tools take up, between the outermost ones' middles (degrees); its radius (millimetres);
+    /// its front's way, the laser's turned by a longitude (to the right; mirrored on the left) and
+    /// a latitude (up), the ring's plane tilting with it (degrees); and how far each variant dot
+    /// stands from the front tool (millimetres).
+    pub ring_spread: f32,
+    pub ring_radius: f32,
+    pub ring_longitude: f32,
+    pub ring_latitude: f32,
+    pub ring_dot_gap: f32,
+    /// How opaque the ring's tools beside the front one and its dots are while it is out of focus
+    /// (percent, [`RING_UNFOCUSED`]), and a factor on its icons' and dots' sizes ([`RING_SCALE`]).
+    pub ring_unfocused: f32,
+    pub ring_scale: f32,
+    /// How far from the face the model's near side lands when the right stick turns it to a
+    /// standard view (metres, [`VIEW_SNAP_DISTANCE`]).
+    pub view_snap_distance: f32,
 }
+
+/// The range of the standard views' distance (metres), and its default.
+pub const VIEW_SNAP_DISTANCE: std::ops::RangeInclusive<f32> = 0.2..=2.0;
+pub const VIEW_SNAP_DISTANCE_DEFAULT: f32 = 0.6;
+
+/// The range of each of the centre point's offsets (millimetres).
+pub const POINTER_CENTRE: std::ops::RangeInclusive<f32> = -100.0..=100.0;
+
+/// The controller's own laser pointer, the reference the settings are measured against: with
+/// these values the ray is the runtime's own aim exactly, wherever that is. The centre point
+/// (millimetres right, up and forward of the right grip): the point of Meta's Touch aim ray
+/// nearest the middle of the controller's top face; the ray's longitude and latitude (degrees:
+/// its aim 56° below the grip's forward); where it starts from the centre (millimetres).
+pub const POINTER_CENTRE_OWN: [f32; 3] = [-6.0, 1.0, 31.0];
+pub const POINTER_LONGITUDE_OWN: f32 = 0.0;
+pub const POINTER_LATITUDE_OWN: f32 = -56.0;
+pub const POINTER_START_OWN: f32 = 78.0;
+
+/// The laser pointer out of the box: the owner's standard (measured against the controller's own,
+/// [`POINTER_CENTRE_OWN`] and the rest).
+pub const POINTER_CENTRE_DEFAULT: [f32; 3] = [-13.0, -15.0, 35.0];
+pub const POINTER_LONGITUDE_DEFAULT: f32 = -8.0;
+pub const POINTER_LATITUDE_DEFAULT: f32 = -47.0;
+pub const POINTER_START_DEFAULT: f32 = 68.0;
+
+/// The range of the ray's longitude (degrees).
+pub const POINTER_LONGITUDE: std::ops::RangeInclusive<f32> = -45.0..=45.0;
+
+/// The range of the ray's latitude (degrees).
+pub const POINTER_LATITUDE: std::ops::RangeInclusive<f32> = -90.0..=30.0;
+
+/// The range of the ray's start from the centre point (millimetres).
+pub const POINTER_START: std::ops::RangeInclusive<f32> = 0.0..=200.0;
+
+/// The sketch's tool ring round the centre point: the angle between its outermost tools' middles
+/// (degrees), its radius from the centre point (millimetres), its front's turn from the laser's
+/// way (degrees: longitude to the right, latitude up), and how far each variant dot stands from
+/// the front tool (millimetres). Ranges and defaults.
+pub const RING_SPREAD: std::ops::RangeInclusive<f32> = 30.0..=240.0;
+pub const RING_SPREAD_DEFAULT: f32 = 105.0;
+pub const RING_RADIUS: std::ops::RangeInclusive<f32> = 30.0..=200.0;
+pub const RING_RADIUS_DEFAULT: f32 = 56.0;
+pub const RING_ANGLE: std::ops::RangeInclusive<f32> = -60.0..=60.0;
+pub const RING_LATITUDE_DEFAULT: f32 = 6.0;
+pub const RING_DOT_GAP: std::ops::RangeInclusive<f32> = 5.0..=40.0;
+pub const RING_DOT_GAP_DEFAULT: f32 = 15.0;
+
+/// How opaque the ring's tools beside the front one and its dots are out of focus (percent), and
+/// a factor on the ring's icons' sizes. Ranges and defaults.
+pub const RING_UNFOCUSED: std::ops::RangeInclusive<f32> = 5.0..=100.0;
+pub const RING_UNFOCUSED_DEFAULT: f32 = 40.0;
+pub const RING_SCALE: std::ops::RangeInclusive<f32> = 0.4..=2.5;
+pub const RING_SCALE_DEFAULT: f32 = 1.0;
+
+/// The range of each of the tool in hand's offsets (millimetres).
+pub const TOOL_IN_HAND_AT: std::ops::RangeInclusive<f32> = -80.0..=80.0;
+
+/// The range of the tool in hand's width (millimetres).
+pub const TOOL_IN_HAND_SIZE: std::ops::RangeInclusive<f32> = 8.0..=60.0;
 
 /// Saved as the derived form ([`VrSettings`] is `remote = "Self"` so that its reading can be
 /// lenient).
@@ -855,6 +959,23 @@ impl Default for VrSettings {
             select_filter: SelectFilter::All,
             select_reach: 1.0,
             tangent_chain: TangentChain::Automatic,
+            tool_in_hand: true,
+            // Just ahead of the controller's front end, a little above where the ray starts.
+            tool_in_hand_at: [0.0, 22.0, 72.0],
+            tool_in_hand_size: 22.0,
+            pointer_centre: POINTER_CENTRE_DEFAULT,
+            pointer_longitude: POINTER_LONGITUDE_DEFAULT,
+            pointer_latitude: POINTER_LATITUDE_DEFAULT,
+            pointer_start: POINTER_START_DEFAULT,
+            pointer_show_centre: false,
+            ring_spread: RING_SPREAD_DEFAULT,
+            ring_radius: RING_RADIUS_DEFAULT,
+            ring_longitude: 0.0,
+            ring_latitude: RING_LATITUDE_DEFAULT,
+            ring_dot_gap: RING_DOT_GAP_DEFAULT,
+            ring_unfocused: RING_UNFOCUSED_DEFAULT,
+            ring_scale: RING_SCALE_DEFAULT,
+            view_snap_distance: VIEW_SNAP_DISTANCE_DEFAULT,
         }
     }
 }
@@ -1068,6 +1189,20 @@ impl VrSettings {
             controller_body: within(self.controller_body, CONTROLLER_OPACITY, d.controller_body),
             controller_buttons: within(self.controller_buttons, CONTROLLER_OPACITY, d.controller_buttons),
             arc_tuning: self.arc_tuning.sane(),
+            tool_in_hand_at: [0, 1, 2].map(|k| within(self.tool_in_hand_at[k], TOOL_IN_HAND_AT, d.tool_in_hand_at[k])),
+            tool_in_hand_size: within(self.tool_in_hand_size, TOOL_IN_HAND_SIZE, d.tool_in_hand_size),
+            pointer_centre: [0, 1, 2].map(|k| within(self.pointer_centre[k], POINTER_CENTRE, d.pointer_centre[k])),
+            pointer_longitude: within(self.pointer_longitude, POINTER_LONGITUDE, d.pointer_longitude),
+            pointer_latitude: within(self.pointer_latitude, POINTER_LATITUDE, d.pointer_latitude),
+            pointer_start: within(self.pointer_start, POINTER_START, d.pointer_start),
+            ring_spread: within(self.ring_spread, RING_SPREAD, d.ring_spread),
+            ring_radius: within(self.ring_radius, RING_RADIUS, d.ring_radius),
+            ring_longitude: within(self.ring_longitude, RING_ANGLE, d.ring_longitude),
+            ring_latitude: within(self.ring_latitude, RING_ANGLE, d.ring_latitude),
+            ring_dot_gap: within(self.ring_dot_gap, RING_DOT_GAP, d.ring_dot_gap),
+            ring_unfocused: within(self.ring_unfocused, RING_UNFOCUSED, d.ring_unfocused),
+            ring_scale: within(self.ring_scale, RING_SCALE, d.ring_scale),
+            view_snap_distance: within(self.view_snap_distance, VIEW_SNAP_DISTANCE, d.view_snap_distance),
             ..out
         }
     }
@@ -1089,13 +1224,6 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         ui_kit::row(ui, &tr(words), |ui| ui_kit::settings_number(ui, value, range, step));
     };
     ui_kit::settings_section(ui, "vr_hold", &tr("prefs.vr.sec_hold"), |ui| {
-        segments(
-            ui,
-            &tr("prefs.vr.stick"),
-            &[tr("prefs.vr.stick_nothing"), tr("prefs.vr.stick_undo_redo")],
-            &mut s.stick,
-            &[StickAction::Nothing, StickAction::UndoRedo],
-        );
         ui_kit::checkbox(ui, &tr("prefs.vr.stick_labels"), &mut s.stick_labels);
         choose(
             ui,
@@ -1107,6 +1235,12 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         );
         ui_kit::checkbox(ui, &tr("prefs.vr.snap_real_size"), &mut s.snap_real_size);
         number(ui, "prefs.vr.push_speed", &mut s.push_speed, PUSH_SPEED, 0.05);
+        // The right stick's standard views (nothing selected): how far from the face the model's
+        // near side lands.
+        let metres: fn(f64) -> String = |v| format!("{v:.2} m");
+        ui_kit::row(ui, &tr("prefs.vr.view_snap_distance"), |ui| {
+            ui_kit::slider(ui, &mut s.view_snap_distance, VIEW_SNAP_DISTANCE, ui_kit::Slider { step: Some(0.05), format: metres, ..Default::default() })
+        });
         // A running tool's values as handles on the model, pulled by hand (docs/vr.md).
         ui_kit::checkbox(ui, &tr("prefs.vr.handles"), &mut s.handles);
         ui_kit::text(ui, &tr("prefs.vr.handles_hint"), ui_kit::Text::Hint("vr_handles"));
@@ -1193,6 +1327,64 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         }
         ui_kit::text(ui, &tr("prefs.vr.controller_opacity_hint"), ui_kit::Text::Hint("vr_controller_opacity"));
         controller_fits(ui, &mut s.controllers);
+        // The laser pointer: where its ray starts and how it is turned, for the right controller
+        // (the left mirrored), applied at once in the headset.
+        ui_kit::text(ui, &tr("prefs.vr.pointer"), ui_kit::Text::Heading("vr_pointer"));
+        ui_kit::text(ui, &tr("prefs.vr.pointer_hint"), ui_kit::Text::Hint("vr_pointer_hint"));
+        ui_kit::checkbox(ui, &tr("prefs.vr.pointer_show_centre"), &mut s.pointer_show_centre);
+        let mm: fn(f64) -> String = |v| format!("{v:+.0} mm");
+        let words = ["prefs.vr.pointer_right", "prefs.vr.pointer_up", "prefs.vr.pointer_forward"];
+        for (words, value) in words.into_iter().zip(s.pointer_centre.iter_mut()) {
+            ui_kit::row(ui, &tr(words), |ui| ui_kit::slider(ui, value, POINTER_CENTRE, ui_kit::Slider { step: Some(1.0), format: mm, ..Default::default() }));
+        }
+        let degrees: fn(f64) -> String = |v| format!("{v:+.1}°");
+        for (words, value, range) in [
+            ("prefs.vr.pointer_longitude", &mut s.pointer_longitude, POINTER_LONGITUDE),
+            ("prefs.vr.pointer_latitude", &mut s.pointer_latitude, POINTER_LATITUDE),
+        ] {
+            ui_kit::row(ui, &tr(words), |ui| ui_kit::slider(ui, value, range, ui_kit::Slider { step: Some(0.5), format: degrees, ..Default::default() }));
+        }
+        let distance: fn(f64) -> String = |v| format!("{v:.0} mm");
+        ui_kit::row(ui, &tr("prefs.vr.pointer_start"), |ui| {
+            ui_kit::slider(ui, &mut s.pointer_start, POINTER_START, ui_kit::Slider { step: Some(1.0), format: distance, ..Default::default() })
+        });
+        // The sketch's tool ring round the centre point (applied at once in the headset).
+        ui_kit::text(ui, &tr("prefs.vr.ring"), ui_kit::Text::Heading("vr_ring"));
+        let whole: fn(f64) -> String = |v| format!("{v:.0}°");
+        ui_kit::row(ui, &tr("prefs.vr.ring_spread"), |ui| {
+            ui_kit::slider(ui, &mut s.ring_spread, RING_SPREAD, ui_kit::Slider { step: Some(1.0), format: whole, ..Default::default() })
+        });
+        ui_kit::row(ui, &tr("prefs.vr.ring_radius"), |ui| {
+            ui_kit::slider(ui, &mut s.ring_radius, RING_RADIUS, ui_kit::Slider { step: Some(1.0), format: distance, ..Default::default() })
+        });
+        for (words, value) in [("prefs.vr.ring_longitude", &mut s.ring_longitude), ("prefs.vr.ring_latitude", &mut s.ring_latitude)] {
+            ui_kit::row(ui, &tr(words), |ui| ui_kit::slider(ui, value, RING_ANGLE, ui_kit::Slider { step: Some(0.5), format: degrees, ..Default::default() }));
+        }
+        ui_kit::row(ui, &tr("prefs.vr.ring_dot_gap"), |ui| {
+            ui_kit::slider(ui, &mut s.ring_dot_gap, RING_DOT_GAP, ui_kit::Slider { step: Some(1.0), format: distance, ..Default::default() })
+        });
+        let percent: fn(f64) -> String = |v| format!("{v:.0}%");
+        ui_kit::row(ui, &tr("prefs.vr.ring_unfocused"), |ui| {
+            ui_kit::slider(ui, &mut s.ring_unfocused, RING_UNFOCUSED, ui_kit::Slider { step: Some(1.0), format: percent, ..Default::default() })
+        });
+        let times: fn(f64) -> String = |v| format!("{v:.2}×");
+        ui_kit::row(ui, &tr("prefs.vr.ring_scale"), |ui| {
+            ui_kit::slider(ui, &mut s.ring_scale, RING_SCALE, ui_kit::Slider { step: Some(0.05), format: times, ..Default::default() })
+        });
+    });
+    // The active tool's icon on the front of the right controller (applied at once in the
+    // headset, as the sliders move).
+    ui_kit::settings_section(ui, "vr_tool_in_hand", &tr("prefs.vr.sec_tool_in_hand"), |ui| {
+        ui_kit::checkbox(ui, &tr("prefs.vr.tool_in_hand"), &mut s.tool_in_hand);
+        let mm: fn(f64) -> String = |v| format!("{v:+.0} mm");
+        let words = ["prefs.vr.tool_in_hand_right", "prefs.vr.tool_in_hand_up", "prefs.vr.tool_in_hand_forward"];
+        for (words, value) in words.into_iter().zip(s.tool_in_hand_at.iter_mut()) {
+            ui_kit::row(ui, &tr(words), |ui| ui_kit::slider(ui, value, TOOL_IN_HAND_AT, ui_kit::Slider { step: Some(1.0), format: mm, ..Default::default() }));
+        }
+        let size: fn(f64) -> String = |v| format!("{v:.0} mm");
+        ui_kit::row(ui, &tr("prefs.vr.tool_in_hand_size"), |ui| {
+            ui_kit::slider(ui, &mut s.tool_in_hand_size, TOOL_IN_HAND_SIZE, ui_kit::Slider { step: Some(1.0), format: size, ..Default::default() })
+        });
     });
     ui_kit::settings_section(ui, "vr_place", &tr("prefs.vr.sec_place"), |ui| {
         number(ui, "prefs.vr.first_distance", &mut s.first_distance, FIRST_DISTANCE, 0.05);
@@ -1394,7 +1586,8 @@ fn buttons(app: &mut SolveApp, ui: &mut egui::Ui) {
         ("tool_arc", "prefs.vr.tool_arc", |s| &mut s.tool_arc),
         ("confirm", "prefs.vr.confirm", |s| &mut s.confirm),
         ("back", "prefs.vr.back", |s| &mut s.back),
-        ("undo", "prefs.vr.undo", |s| &mut s.undo),
+        // Saved as Undo's: the button is Accept now (Undo is the left stick's).
+        ("undo", "prefs.vr.accept", |s| &mut s.undo),
         ("redo", "prefs.vr.redo", |s| &mut s.redo),
         ("put_back", "prefs.vr.put_back", |s| &mut s.put_back),
         ("section", "prefs.vr.section_action", |s| &mut s.section),

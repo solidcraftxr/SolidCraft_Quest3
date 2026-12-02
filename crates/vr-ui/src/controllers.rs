@@ -142,6 +142,22 @@ impl Look {
         look
     }
 
+    /// This look tinted: every part's paint multiplied `strength` of the way (0 to 1) by
+    /// `colour` (linear), its opacity as it was.
+    pub fn tinted(mut self, colour: [f32; 3], strength: f32) -> Look {
+        let s = if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 0.0 };
+        if s <= 0.0 {
+            return self;
+        }
+        for paint in &mut self.paint {
+            for (c, t) in paint.iter_mut().zip(colour) {
+                let t = if t.is_finite() { t.clamp(0.0, 4.0) } else { 1.0 };
+                *c *= 1.0 - s + s * t;
+            }
+        }
+        self
+    }
+
     /// This look with every part but the body (the buttons, trigger, grip and stick) at the
     /// opacity `parts` (1: solid; one that is not a number: solid). They are then drawn as the
     /// see-through shell is, after the solid parts.

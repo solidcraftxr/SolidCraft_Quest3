@@ -121,7 +121,7 @@ pub const ACTIONS_AT: f64 = 0.0733;
 /// Where along the lit row the pointer rests while the hand is in the list (a share of the row's
 /// width from its left end: 0.5 its middle, 0 its start): the menu slides sideways so that this
 /// point of the row stands in front of the controller.
-pub const ROW_REST: f64 = 0.5;
+pub const ROW_REST: f64 = 0.25;
 
 /// How many rows a second the left stick moves the list under the hand, pushed all the way up
 /// (toward the list's top) or down (its bottom); less in proportion past [`STICK_DEAD`]. The
@@ -136,6 +136,25 @@ pub const STICK_DEAD: f64 = 0.15;
 /// first or last row (a share of its travel): a click with the stick nearer its middle does
 /// nothing.
 pub const STICK_JUMP: f64 = 0.5;
+
+/// How far off its middle the left stick is pushed left or right before it steps sideways
+/// through the menu (a share of its travel): from the groups into the list, onto the row's
+/// buttons, through them, and back. It is let go under four fifths of this.
+pub const STICK_STEP_AT: f64 = 0.5;
+
+/// How long the left stick held left or right waits before it steps again (seconds)...
+pub const STICK_STEP_DELAY: f64 = 0.3;
+
+/// ...and how many steps a second it then makes.
+pub const STICK_STEPS_PER_SECOND: f64 = 6.0;
+
+/// How much more one way than the other the left stick is pushed before that way leads (a share of
+/// its travel): up and down scroll the list, left and right step sideways, never both.
+pub const STICK_AXIS_BAND: f64 = 0.15;
+
+/// How far past a threshold a stick step puts where the hand points (metres): into the list, or
+/// back out of it to the groups.
+pub const STICK_STEP_INTO: f64 = 0.004;
 
 /// How far back left of the list's threshold the hand comes before the list closes again
 /// (metres): a hand resting on the threshold opens and closes nothing.
@@ -495,10 +514,18 @@ pub struct Menu {
     end: Option<[f64; 3]>,
     end_on: Option<Part>,
     blend: Option<([f64; 3], f64)>,
-    /// The left stick for the next update ([`Menu::stick`]): how far it is pushed up (down below
-    /// 0, −1 to 1), and its click's jump to the first (`Some(true)`) or the last place.
-    stick: f64,
+    /// The left stick for the next update ([`Menu::stick`]): how far it is pushed right and up
+    /// (left and down below 0, −1 to 1), and its click's jump to the first (`Some(true)`) or the
+    /// last place.
+    stick: [f64; 2],
     jump: Option<bool>,
+    /// Left and right lead on the stick (not up and down), and while it is held one way, which
+    /// (−1, 1) and how long until its next step (seconds).
+    lateral: bool,
+    repeat: Option<(i8, f64)>,
+    /// The hand holds the row it is on (a bar dragged along the list): the stick steps no
+    /// further right.
+    held_row: bool,
 }
 
 impl Menu {
@@ -567,8 +594,11 @@ impl Menu {
             end: None,
             end_on: None,
             blend: None,
-            stick: 0.0,
+            stick: [0.0; 2],
             jump: None,
+            lateral: false,
+            repeat: None,
+            held_row: false,
         })
     }
 
@@ -657,21 +687,109 @@ impl Menu {
     /// the hand's own moves (the groups the same while the hand is on them). `clicked` (its
     /// click just went down) with the stick held past [`STICK_JUMP`] jumps to the list's last row
     /// (held down) or its first (held up). Counts for the next update only.
-    pub fn stick(&mut self, push: f64, clicked: bool) {
-        self.stick = if push.is_finite() { push.clamp(-1.0, 1.0) } else { 0.0 };
-        if clicked && self.stick.abs() >= crate::tune!(STICK_JUMP) {
-            self.jump = Some(self.stick > 0.0);
+    ///
+    /// `push` is the stick's right and up. Pushed right or left (more than up or down, by
+    /// [`STICK_AXIS_BAND`]) past [`STICK_STEP_AT`] it steps sideways as the hand moving does
+    /// ([`Menu::stick_step`]): once, then after [`STICK_STEP_DELAY`] [`STICK_STEPS_PER_SECOND`]
+    /// times a second while held; up and down do nothing meanwhile.
+    pub fn stick(&mut self, push: [f64; 2], clicked: bool) {
+        self.stick = push.map(|v| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 });
+        if clicked && !self.lateral && self.stick[1].abs() >= crate::tune!(STICK_JUMP) {
+            self.jump = Some(self.stick[1] > 0.0);
         }
     }
 
     /// The places the stick moves the column under the hand by in `dt` seconds (down the column
-    /// for more), and its jump; both then spent.
-    fn stick_places(&mut self, dt: f64) -> (f64, Option<bool>) {
-        let push = std::mem::take(&mut self.stick);
+    /// for more), its jump, and its sideways step this frame (−1 left, 1 right, 0 none); all then
+    /// spent.
+    fn stick_places(&mut self, dt: f64) -> (f64, Option<bool>, i8) {
+        let [x, y] = std::mem::take(&mut self.stick);
+        let band = crate::tune!(STICK_AXIS_BAND).max(0.0);
+        if self.lateral {
+            self.lateral = y.abs() <= x.abs() + band;
+        } else {
+            self.lateral = x.abs() > y.abs() + band;
+        }
+        let jump = self.jump.take();
+        if self.lateral {
+            return (0.0, None, self.stick_repeat(x, dt));
+        }
+        self.repeat = None;
         let dead = crate::tune!(STICK_DEAD).clamp(0.0, 0.95);
-        let past = ((push.abs() - dead) / (1.0 - dead)).max(0.0);
-        let places = -push.signum() * past * crate::tune!(STICK_ROWS_PER_SECOND).max(0.0) * dt;
-        (if places.is_finite() { places } else { 0.0 }, self.jump.take())
+        let past = ((y.abs() - dead) / (1.0 - dead)).max(0.0);
+        let places = -y.signum() * past * crate::tune!(STICK_ROWS_PER_SECOND).max(0.0) * dt;
+        (if places.is_finite() { places } else { 0.0 }, jump, 0)
+    }
+
+    /// The stick held `x` sideways for `dt` more seconds: a step as it is pushed past
+    /// [`STICK_STEP_AT`], and while it is held, after [`STICK_STEP_DELAY`] one every
+    /// 1 / [`STICK_STEPS_PER_SECOND`] seconds.
+    fn stick_repeat(&mut self, x: f64, dt: f64) -> i8 {
+        let at = crate::tune!(STICK_STEP_AT).clamp(0.05, 1.0);
+        let held = match self.repeat {
+            Some(_) => x.abs() >= at * 0.8,
+            None => x.abs() >= at,
+        };
+        if !held {
+            self.repeat = None;
+            return 0;
+        }
+        let way: i8 = if x > 0.0 { 1 } else { -1 };
+        let every = 1.0 / crate::tune!(STICK_STEPS_PER_SECOND).max(0.5);
+        match self.repeat {
+            Some((was, wait)) if was == way => {
+                let wait = wait - dt;
+                if wait <= 0.0 {
+                    self.repeat = Some((way, (wait + every).max(0.0)));
+                    way
+                } else {
+                    self.repeat = Some((way, wait));
+                    0
+                }
+            }
+            _ => {
+                self.repeat = Some((way, crate::tune!(STICK_STEP_DELAY).max(0.0)));
+                way
+            }
+        }
+    }
+
+    /// The hand's row held (a bar dragged along the list): the stick steps no further right
+    /// while it is.
+    pub fn hold_row(&mut self, held: bool) {
+        self.held_row = held;
+    }
+
+    /// Where the hand points moved to `to` right of where the menu opened, as if the hand had
+    /// moved there: its own moves go on from there.
+    fn point_at(&mut self, to: f64) {
+        if to.is_finite() {
+            self.rest[0] -= to - self.hand[0];
+            self.hand[0] = to;
+        }
+    }
+
+    /// The stick's step sideways (`way` 1 right, −1 left), as the hand moving would: right from
+    /// the groups into the list, then onto the row's buttons, then from one button to the next;
+    /// left back through them to the plain row, then to the groups (never further: it does not
+    /// close the menu). Where the hand points moves with it, so the hand goes on from there.
+    fn stick_step(&mut self, way: i8, lists: &mut dyn Lists) {
+        let into = crate::tune!(STICK_STEP_INTO).max(0.0);
+        match (self.column, way > 0) {
+            (Column::Categories, true) => self.point_at(crate::tune!(ITEMS_AT) + into),
+            (Column::Categories, false) => {}
+            (Column::Items, true) if !self.held_row => self.point_at(self.actions_from + into.min(0.002)),
+            (Column::Items, true) => {}
+            (Column::Items, false) => self.point_at(crate::tune!(ITEMS_AT) - crate::tune!(COLUMN_BACK) - into),
+            (Column::Actions, true) => {
+                let last = lists.actions(self.category, self.item).min(MAX_ACTIONS).saturating_sub(1);
+                if self.action < last {
+                    self.action_at = (self.action + 1) as f64;
+                }
+            }
+            // From the first button: back on the plain row (the list's own step does it).
+            (Column::Actions, false) => self.action_at = self.action as f64 - 1.0,
+        }
     }
 
     /// The menu moved with the hand, now at `hand` in the room, by as far as the hand moved since
@@ -704,7 +822,11 @@ impl Menu {
         let dt = if dt.is_finite() { dt.clamp(0.0, LONGEST_STEP) } else { 0.0 };
         let before = (self.column, self.category, self.item, self.action);
         let [right, rise] = self.track(hand, dt);
-        let stick = self.stick_places(dt);
+        let (places, jump, step) = self.stick_places(dt);
+        let stick = (places, jump);
+        if step != 0 {
+            self.stick_step(step, lists);
+        }
         let [across, up] = self.hand;
         let categories = lists.categories().min(MAX_CATEGORIES);
         self.category = self.category.min(categories.saturating_sub(1));
