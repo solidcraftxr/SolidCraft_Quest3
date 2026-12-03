@@ -973,8 +973,8 @@ impl ToolArc {
     }
 
     /// The button pressed: opens on the focus item, straight in front of the hand (`grip`'s
-    /// position: the app gives the aim's, where the controller is reached from, as the
-    /// prototype's controller node is: `controller_fit`), the row running across where the
+    /// position: the app gives the aim's, where the controller is reached from:
+    /// `controller_fit`), the row running across where the
     /// controller points (the aim's −Z) turned by
     /// [`Settings::angle_degrees`]. `head_forward` says which way is forward when the controller
     /// points straight up or down; without it, the room's −Z. Returns the opening pulse, or
@@ -2370,21 +2370,30 @@ impl ToolArc {
 
 /// Where the hovered entry's name stands while the arc is open, in the grip's space of a right
 /// controller (metres along its right, up and back), before the user's own fit of the controller:
-/// inside the controller, low and a little ahead (2.80 cm toward the other hand, 2.81 cm down,
-/// 4.03 cm ahead). The prototype's home (−0.6, 3, 0.5) cm and its user's offsets (−2, −4.2, 0) cm,
-/// through the fit of its controller model onto the one drawn at the grip
-/// (`controller_fit::fitted`). An arc in the left hand mirrors it.
-pub const LABEL_HOME: [f64; 3] = [-0.028_025_203, -0.028_137_736, -0.040_337_949];
+/// inside the controller, low and a little ahead (2.8 cm toward the other hand, 2.8 cm down, 4 cm
+/// ahead). Starting values set by hand in this app's headset, to be tuned live there
+/// ([`label_home`]). An arc in the left hand mirrors it.
+const LABEL_RIGHT: f64 = -0.028;
+const LABEL_UP: f64 = -0.028;
+const LABEL_BACK: f64 = -0.040;
+
+/// Where the hovered entry's name stands in a right grip's space ([`LABEL_RIGHT`], [`LABEL_UP`],
+/// [`LABEL_BACK`], as live tuning has them).
+pub fn label_home() -> [f64; 3] {
+    [crate::tune!(LABEL_RIGHT), crate::tune!(LABEL_UP), crate::tune!(LABEL_BACK)]
+}
 
 /// How tall the name's letters are (metres, the font's em).
 pub const LABEL_EM: f64 = 0.014;
 
 /// The name, facing the eyes, is turned inward about its own up by this much (degrees): its far
-/// end, away from the controller, comes toward the eyes...
-const LABEL_TURN_DEGREES: f64 = 13.0;
+/// end, away from the controller, comes toward the eyes... (a starting value set by hand, tunable
+/// live)
+const LABEL_TURN_DEGREES: f64 = 12.5;
 
-/// ...and rolled about the line to the eyes by this much (degrees), its end at the controller up.
-const LABEL_ROLL_DEGREES: f64 = 10.0;
+/// ...and rolled about the line to the eyes by this much (degrees), its end at the controller up
+/// (likewise).
+const LABEL_ROLL_DEGREES: f64 = 9.5;
 
 /// Where the hovered entry's name stands, and which way it faces.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2397,21 +2406,21 @@ pub struct LabelPlace {
 }
 
 /// The name of what the hand is on beside `controller` (its model where it is drawn, with the
-/// user's fit of it; `left_hand`: the left one, all mirrored): at [`LABEL_HOME`] around it (moved,
+/// user's fit of it; `left_hand`: the left one, all mirrored): at [`label_home`] around it (moved,
 /// turned and scaled with the model), facing the point between the eyes (`eyes`) along the line
-/// from where the controller is reached from (where its aim starts: the prototype's controller
-/// node, which its user turned the name against), the room's up kept upright (`head_up` instead
-/// when the line is nearly upright), then turned inward and rolled. `None` with the eyes there.
+/// from where the controller is reached from (where its aim starts), the room's up kept upright
+/// (`head_up` instead when the line is nearly upright), then turned inward and rolled. `None`
+/// with the eyes there.
 pub fn label_place(controller: &Controller, eyes: [f64; 3], head_up: [f64; 3], left_hand: bool) -> Option<LabelPlace> {
     let side = if left_hand { -1.0 } else { 1.0 };
-    let anchor = controller.around(LABEL_HOME, left_hand);
+    let anchor = controller.around(label_home(), left_hand);
     let back = unit(sub(eyes, controller.reach_from())).filter(|b| finite(*b))?;
     let upright = if dot(back, UP).abs() > 0.98 { head_up } else { UP };
     let across = unit(cross(upright, back))?;
     let up = cross(back, across);
     // In that frame: turned about its up, then rolled about its out (the line to the eyes).
-    let (st, ct) = (side * LABEL_TURN_DEGREES).to_radians().sin_cos();
-    let (sr, cr) = (side * LABEL_ROLL_DEGREES).to_radians().sin_cos();
+    let (st, ct) = (side * crate::tune!(LABEL_TURN_DEGREES)).to_radians().sin_cos();
+    let (sr, cr) = (side * crate::tune!(LABEL_ROLL_DEGREES)).to_radians().sin_cos();
     let frame = |v: [f64; 3]| add(add(scale(across, v[0]), scale(up, v[1])), scale(back, v[2]));
     let axes = [frame([ct * cr, ct * sr, -st]), frame([-sr, cr, 0.0]), frame([st * cr, st * sr, ct])];
     (finite(anchor) && axes.iter().all(|a| finite(*a))).then_some(LabelPlace { anchor, axes })
@@ -2637,7 +2646,7 @@ mod tests {
     }
 
     /// The settings with no menu angle, so the row runs along the room's X in front of a hand
-    /// pointing down −Z, and the first prototype's pointer: gains of 1.5 and a 4° wobble. Most of
+    /// pointing down −Z, and an earlier tuning of the pointer: gains of 1.5 and a 4° wobble. Most of
     /// the tests below were measured with it; the true pointer of the stock settings has its own.
     fn across() -> Settings {
         Settings { angle_degrees: 0.0, tilt_gain: 1.5, yaw_gain: 1.5, wobble_degrees: 4.0, raise_to_open: 0.014, ..Settings::default() }
@@ -3685,7 +3694,7 @@ mod tests {
         assert_eq!(sweep(&mut arc, (through, 10.0), (through, 20.0)), vec![Column { item: 2, up: true, index: 0 }]);
     }
 
-    /// The turn (degrees, to the left positive as [`aim`] has it) that points the prototype's
+    /// The turn (degrees, to the left positive as [`aim`] has it) that points the earlier
     /// pointer of [`across`] (gain 1.5) from [`HAND`] at `c` metres along the row (to the right)
     /// of an arc opened there pointing level with its `curve`, the row 11 cm ahead: a straight
     /// row's tangent, or the arc's chord to the point `c` along it, through the 4° wobble.
@@ -3784,7 +3793,7 @@ mod tests {
         assert!((CARD_SIZE * entry.scale - 1.4 * COLUMN_CARD_SIZE).abs() < 1e-4, "{entry:?}");
     }
 
-    /// The stock rise to open a column is 2.8 cm (twice the prototype's 1.4 cm), and from there
+    /// The stock rise to open a column is 2.8 cm (twice the first default's 1.4 cm), and from there
     /// the column steps exactly as before: an entry every 2 cm of rise (the column sliding twice
     /// the rise the other way), the second entry at 5.47 cm and the third at 7.47 cm (4.53 and 6.53
     /// with 1.4 cm: each 0.93 cm later, two thirds of the 1.4 cm, as the column also slides less
@@ -4645,16 +4654,16 @@ mod tests {
     }
 
     /// The hovered entry's name stands inside the right controller, low and a little ahead
-    /// ([`LABEL_HOME`] along the grip's own axes: the prototype's place through the fit of its
-    /// model), facing the eyes from where the aim starts, turned 13° inward (its far end, away
-    /// from the controller, toward the eyes) and rolled 10° (its controller end up). The left
+    /// ([`label_home`] along the grip's own axes: 2.8 cm toward the other hand, 2.8 cm down, 4 cm
+    /// ahead), facing the eyes from where the aim starts, turned 12.5° inward (its far end, away
+    /// from the controller, toward the eyes) and rolled 9.5° (its controller end up). The left
     /// hand's is its mirror image; the user's fit of the controller moves and scales it with the
     /// model. The eyes where the aim starts give none; eyes straight above take the head's up.
     #[test]
     fn the_hovered_name_stands_inside_the_controller_facing_the_eyes() {
-        use crate::controller_fit::{Fit, fitted};
-        let home = fitted([-0.006 - 0.02, 0.03 - 0.042, 0.005]);
-        assert!((0..3).all(|k| (home[k] - LABEL_HOME[k]).abs() < 1e-9), "{home:?}");
+        use crate::controller_fit::Fit;
+        let home = label_home();
+        assert_eq!(home, [-0.028, -0.028, -0.040]);
         let g = Pose { position: [0.2, 1.0, -0.3], ..Pose::IDENTITY };
         let aim = Pose { position: [0.19, 0.95, -0.37], ..g };
         let held = Controller::at(&g, Some(&aim), &Fit::NONE).expect("a controller");
@@ -4664,7 +4673,7 @@ mod tests {
         for left in [false, true] {
             let place = label_place(&held, eyes, UP, left).expect("a place");
             let side = if left { -1.0 } else { 1.0 };
-            let [x, y, z] = LABEL_HOME;
+            let [x, y, z] = home;
             assert!(near(place.anchor[0], 0.2 + side * x) && near(place.anchor[1], 1.0 + y) && near(place.anchor[2], -0.3 + z), "{place:?}");
             let [right, up, out] = place.axes;
             for (a, b) in [(right, up), (up, out), (out, right)] {
@@ -4673,7 +4682,7 @@ mod tests {
             assert!(place.axes.iter().all(|a| near(length(*a), 1.0)));
             assert!(near(dot(cross(right, up), out), 1.0), "its front toward the eyes, read the right way round");
             let turn = LABEL_TURN_DEGREES.to_radians();
-            assert!(near(dot(out, to_eyes), turn.cos()), "turned 13° off the line to the eyes");
+            assert!(near(dot(out, to_eyes), turn.cos()), "turned 12.5° off the line to the eyes");
             // The words run inward from the controller; their far end comes toward the eyes.
             let inward = scale(right, -side);
             assert!(near(dot(inward, to_eyes), turn.sin()), "the far end toward the eyes");
@@ -4690,7 +4699,7 @@ mod tests {
         // The controller lifted 2 cm and made 1.1 times as big: the name with it, facing the same.
         let fit = Fit { offset: [0.0, 0.02, 0.0], scale: 1.1, ..Fit::NONE };
         let fitted_place = label_place(&Controller::at(&g, Some(&aim), &fit).expect("fitted"), eyes, UP, false).expect("a place");
-        let want = add(add(g.position, scale(LABEL_HOME, 1.1)), [0.0, 0.02, 0.0]);
+        let want = add(add(g.position, scale(home, 1.1)), [0.0, 0.02, 0.0]);
         assert!((0..3).all(|k| near(fitted_place.anchor[k], want[k])), "{fitted_place:?}");
         assert_eq!(fitted_place.axes, label_place(&held, eyes, UP, false).expect("a place").axes);
     }

@@ -9,69 +9,21 @@
 //! the same fit moves it with the model ([`Controller::around`]). The rays and the tool arc's
 //! reach stay on the aim pose.
 //!
-//! # Where those places come from
-//!
-//! They were set by the user, in the headset, in a prototype of their own, around that
-//! prototype's own model of the controller. The prototype draws its right model at
-//! `G · A · X · F` and puts a point `p` around it at `G · A · X · F · X · p`, where:
-//!
-//! - `G` is its controller node (Godot's `XRController3D` on its default pose);
-//! - `A` is the user's own adjustment of that hand, set with the real room in view so that the
-//!   model sits on the real controller;
-//! - `X` mirrors x (its right model is its left one mirrored);
-//! - `F` ([`PROTOTYPE_FIT`]) is the measured fit of its left model onto Meta's own left model,
-//!   both drawn under the same node (3 mm rms): a point of the prototype's model at `q` is at
-//!   `F · q` in Meta's model's coordinates.
-//!
-//! So a point `p` stands at `X · F · X · p` in Meta's right model's own coordinates, whatever `G`
-//! and `A` are (`A` moves the prototype's model and its points together). Meta's model is drawn
-//! here at the grip `R`, where it sits on the real controller, so in the right grip's space the
-//! point is at `X · F · X · p` ([`FIT_RIGHT`], [`fitted`]), and on the left hand at that mirrored
-//! in x ([`on_hand`]). The grab sphere's middle: the prototype's (−3, 0, 4.75) cm is (−3.16,
-//! −0.23, −0.45) cm from the right grip (`grab_sphere::OFFSET`; it was the prototype's numbers
-//! taken straight onto the grip). The hovered name's anchor: the prototype's (−0.6, 3, 0.5) cm and
-//! the user's offsets (−2, −4.2, 0) cm are (−2.80, −2.81, −4.03) cm (`tool_arc::LABEL_HOME`).
-//!
-//! The same data place the prototype's controller node itself: the model the user lined up there
-//! at `G · A` is the one drawn here at the grip, so `G = R · A⁻¹`. With the user's `A` (tilt 56°,
-//! 2.7 cm down, 9.9 cm back, × 1.04) that is (−0.6, −6.4, −7.5) cm from the right grip, its −Z
-//! 56° below the grip's −Z: ahead of the controller, pointing the way it points, where the aim
-//! pose is, not the grip. The prototype's tool arc reaches from that node's origin, so this one
-//! reaches from where the aim starts (the app gives the tool arc the aim pose for its hand).
+//! Those places are given in a right grip's own space (metres along its right, up and back),
+//! the left hand's mirrored in x ([`on_hand`]): the grab sphere's middle
+//! (`grab_sphere::offset`) and the hovered name's anchor (`tool_arc::label_home`). They are
+//! starting values set by hand in this app's headset, each tunable live there. The tool arc
+//! reaches from where the aim starts, ahead of the grip (the app gives it the aim pose for its
+//! hand: [`Controller::reach_from`]).
 
 use solidcraft_xr::view::Pose;
 
 use crate::model::{self, Mat4};
 use crate::vector::{finite, unit};
 
-/// The prototype's fit of its left controller model onto Meta's own (`CONTROLLER_FIX` in its
-/// `vr_rig.gd`, measured in the headset), as it measured it: columns, the move last.
-pub const PROTOTYPE_FIT: Mat4 = [
-    [0.993453, 0.098542, -0.057794, 0.0],
-    [-0.112160, 0.937444, -0.329575, 0.0],
-    [0.021701, 0.333900, 0.942359, 0.0],
-    [0.000741, -0.021120, -0.047502, 1.0],
-];
-
-/// [`PROTOTYPE_FIT`] on the right hand, `X · F · X` (`X` mirroring x): where a point the
-/// prototype places around its right controller stands in the right grip's space. Columns, the
-/// move last.
-pub const FIT_RIGHT: Mat4 = [
-    [0.993453, -0.098542, 0.057794, 0.0],
-    [0.112160, 0.937444, -0.329575, 0.0],
-    [-0.021701, 0.333900, 0.942359, 0.0],
-    [-0.000741, -0.021120, -0.047502, 1.0],
-];
-
 /// Where `m` puts the point `p`.
 pub fn apply(m: &Mat4, p: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|k| m[0][k] * p[0] + m[1][k] * p[1] + m[2][k] * p[2] + m[3][k])
-}
-
-/// A point the prototype places around its right controller (in its right model's space), in
-/// the right grip's space ([`FIT_RIGHT`]).
-pub fn fitted(p: [f64; 3]) -> [f64; 3] {
-    apply(&FIT_RIGHT, p)
 }
 
 /// A point given in a right grip's space, on the `left_hand`'s: mirrored in x.
@@ -100,7 +52,7 @@ impl Fit {
     pub const NONE: Fit = Fit { offset: [0.0; 3], tilt: 0.0, turn: 0.0, roll: 0.0, scale: 1.0 };
 
     /// The adjustment in the grip's space (columns, the move last): turned by the turn, then the
-    /// tilt, then the roll (as the prototype turns its own: Y · X · Z), scaled, then moved. One
+    /// tilt, then the roll (Y · X · Z), scaled, then moved. One
     /// with a number that is not one, or a scale of nothing, is no adjustment.
     pub fn matrix(&self) -> Mat4 {
         let numbers = [self.tilt, self.turn, self.roll, self.scale].into_iter().chain(self.offset);
@@ -165,7 +117,7 @@ impl Controller {
     }
 
     /// Where it is reached from: where its aim starts, else its model's origin. The tool arc's
-    /// hand and the point its name faces the eyes from (the prototype's controller node).
+    /// hand and the point its name faces the eyes from.
     pub fn reach_from(&self) -> [f64; 3] {
         self.aim.unwrap_or_else(|| self.origin())
     }
@@ -186,48 +138,11 @@ mod tests {
         (0..3).all(|k| (a[k] - b[k]).abs() < tolerance)
     }
 
-    /// The right hand's fit is the prototype's measured left one mirrored on both sides, a turn
-    /// (its columns at right angles and of length 1, to the measurement's six places).
+    /// A place given in a right grip's space stands mirrored in x on the left hand.
     #[test]
-    fn the_right_hands_fit_is_the_measured_one_mirrored() {
-        let x = [[-1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-        let mirrored = model::mul(&model::mul(&x, &PROTOTYPE_FIT), &x);
-        assert!(mirrored.iter().flatten().zip(FIT_RIGHT.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-12), "{mirrored:?}");
-        for (i, a) in FIT_RIGHT.iter().take(3).enumerate() {
-            for (j, b) in FIT_RIGHT.iter().take(3).enumerate() {
-                let d: f64 = (0..3).map(|k| a[k] * b[k]).sum();
-                assert!((d - if i == j { 1.0 } else { 0.0 }).abs() < 2e-6, "{i} {j}: {d}");
-            }
-        }
-    }
-
-    /// The prototype's places through the fit, in the right grip's space: the grab sphere's
-    /// middle 3.16 cm left, 0.23 cm down and 0.45 cm ahead of the grip (not the 4.75 cm back its
-    /// numbers say taken straight onto the grip); the hovered name's anchor 2.80 cm left, 2.81 cm
-    /// down, 4.03 cm ahead; the prototype's drawing tip 1.80 cm left, 5.33 cm down, 8.27 cm ahead.
-    /// The left hand's are mirrored.
-    #[test]
-    fn the_prototypes_places_through_the_fit() {
-        assert!(close(fitted([-0.03, 0.0, 0.0475]), [-0.031575, -0.002303, -0.004474], 1e-6), "{:?}", fitted([-0.03, 0.0, 0.0475]));
-        assert!(close(fitted([-0.006 - 0.02, 0.03 - 0.042, 0.005]), [-0.028025, -0.028138, -0.040338], 1e-6));
-        assert!(close(fitted([-0.016, -0.0205, -0.0435]), [-0.017992, -0.053286, -0.082663], 1e-6));
+    fn a_place_on_the_left_hand_is_mirrored() {
         assert_eq!(on_hand([0.1, 0.2, 0.3], true), [-0.1, 0.2, 0.3]);
         assert_eq!(on_hand([0.1, 0.2, 0.3], false), [0.1, 0.2, 0.3]);
-    }
-
-    /// The prototype's controller node, where the user lined its model up (`G = R · A⁻¹`, `A` the
-    /// user's right-hand adjustment): about 9.9 cm ahead of and below the grip, pointing 56° below
-    /// the grip's −Z, as the aim pose does; so the tool arc reaches from the aim.
-    #[test]
-    fn the_prototypes_node_stands_where_the_aim_does() {
-        let a = Fit { offset: [0.0, -0.027, 0.099], tilt: 56.0, turn: -3.5, roll: 0.2, scale: 1.04 };
-        let node = model::inverse(&a.matrix()).expect("the adjustment inverts");
-        let at = [node[3][0], node[3][1], node[3][2]];
-        assert!(close(at, [-0.006036, -0.064233, -0.074655], 1e-5), "{at:?}");
-        let mut turn = node;
-        turn[3] = [0.0, 0.0, 0.0, 1.0];
-        let ahead = unit(apply(&turn, [0.0, 0.0, -1.0])).unwrap();
-        assert!((ahead[2].clamp(-1.0, 1.0).acos().to_degrees() - (180.0 - 56.0)).abs() < 1.0, "{ahead:?}");
     }
 
     /// A fit turns (turn, then tilt, then roll), scales about the grip and moves along the grip's

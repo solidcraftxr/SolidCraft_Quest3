@@ -1,6 +1,5 @@
 //! The grab sphere: a small see-through ball fixed to the right controller, a little to the left
-//! of the grip (where the user put it on their own prototype's controller, carried onto the one
-//! drawn here: `controller_fit`). It is a pointer held in the hand: the corner, edge, face or
+//! of the grip ([`offset`]). It is a pointer held in the hand: the corner, edge, face or
 //! sketch profile of the design it is on lights up, and the right grip or trigger selects it.
 //!
 //! Plain maths here, tested without a headset: where the ball is on the controller, its sizes and
@@ -14,17 +13,20 @@ use solidcraft_xr::view::Pose;
 use crate::controller_fit::{Controller, Fit};
 use crate::vector::finite;
 
-/// Where the user put the ball's middle on their prototype's right controller, in that
-/// controller's own space (x right, y up, z back; metres): 3 cm to the left and 4.75 cm back of
-/// the prototype model's origin, which is not the grip.
-pub const PROTOTYPE_HOME: [f64; 3] = [-0.03, 0.0, 0.0475];
+/// Where the ball's middle is on the right controller, in its grip's own axes (metres; x right,
+/// y up, z back toward the user), before the user's own fit of that controller: 3.2 cm to the
+/// left, 2 mm down and 4 mm ahead. Starting values set by hand in this app's headset, to be
+/// tuned live there ([`offset`]).
+const SPHERE_RIGHT: f64 = -0.032;
+const SPHERE_UP: f64 = -0.002;
+const SPHERE_BACK: f64 = -0.004;
 
 /// Where the ball's middle is on the right controller, in its grip's own axes (x right, y up,
-/// z back toward the user; metres), before the user's own fit of that controller: 3.16 cm to the
-/// left, 0.23 cm down and 0.45 cm ahead. [`PROTOTYPE_HOME`] through the fit of the prototype's
-/// controller model onto the one drawn at the grip (`controller_fit::fitted`); taken straight onto
-/// the grip it stood 5 cm too far back.
-pub const OFFSET: [f64; 3] = [-0.031_575_388, -0.002_303_49, -0.004_473_768];
+/// z back; metres), before the user's own fit of that controller ([`SPHERE_RIGHT`],
+/// [`SPHERE_UP`], [`SPHERE_BACK`], as live tuning has them). The left hand's is mirrored in x.
+pub fn offset() -> [f64; 3] {
+    [crate::tune!(SPHERE_RIGHT), crate::tune!(SPHERE_UP), crate::tune!(SPHERE_BACK)]
+}
 
 /// The sizes the stick steps through (radius, metres), smallest first. The radius is the room's,
 /// whatever the model's scale.
@@ -229,10 +231,10 @@ pub fn opacity(radius: f64) -> f64 {
 }
 
 /// Where the ball's middle is in the room with the right controller's grip at `grip` and the
-/// user's own `fit` of that controller ([`OFFSET`] in its grip's axes, moved, turned and scaled
+/// user's own `fit` of that controller ([`offset`] in its grip's axes, moved, turned and scaled
 /// with the controller's model); `None` when the grip is not a pose.
 pub fn centre(grip: &Pose, fit: &Fit) -> Option<[f64; 3]> {
-    let at = Controller::at(grip, None, fit)?.around(OFFSET, false);
+    let at = Controller::at(grip, None, fit)?.around(offset(), false);
     finite(at).then_some(at)
 }
 
@@ -393,24 +395,23 @@ mod tests {
         }
     }
 
-    /// The ball stands where the user put it on their prototype's controller, carried onto the
-    /// model drawn at the grip: 3.16 cm to the left of the grip, 0.23 cm down and 0.45 cm ahead, in
-    /// the grip's own axes however the controller is turned, and moved, turned and scaled with the
+    /// The ball stands beside the grip: 3.2 cm to the left of it, 2 mm down and 4 mm ahead, in the
+    /// grip's own axes however the controller is turned, and moved, turned and scaled with the
     /// controller by the user's fit of it.
     #[test]
-    fn the_ball_stands_where_the_prototype_put_it_on_the_drawn_controller() {
-        let derived = crate::controller_fit::fitted(PROTOTYPE_HOME);
-        assert!((0..3).all(|k| (derived[k] - OFFSET[k]).abs() < 1e-9), "{derived:?}");
+    fn the_ball_stands_beside_the_grip_on_the_drawn_controller() {
+        let offset = offset();
+        assert_eq!(offset, [-0.032, -0.002, -0.004]);
         let grip = Pose { position: [0.2, 1.1, -0.4], orientation: [0.0, 0.0, 0.0, 1.0] };
         let none = Fit::NONE;
-        assert!(close(centre(&grip, &none).unwrap(), add(grip.position, OFFSET)));
+        assert!(close(centre(&grip, &none).unwrap(), add(grip.position, offset)));
         // Turned a quarter to the left about the vertical: its right is the room's −Z (its left
         // +Z), and back toward the user is the room's +X.
         let turned = pose([0.0, 1.0, 0.0], [0.0, 1.0, 0.0], std::f64::consts::FRAC_PI_2);
-        assert!(close(centre(&turned, &none).unwrap(), [OFFSET[2], 1.0 + OFFSET[1], -OFFSET[0]]));
+        assert!(close(centre(&turned, &none).unwrap(), [offset[2], 1.0 + offset[1], -offset[0]]));
         // The controller lifted 1 cm and made 1.2 times as big: the ball with it.
         let fit = Fit { offset: [0.0, 0.01, 0.0], scale: 1.2, ..Fit::NONE };
-        assert!(close(centre(&grip, &fit).unwrap(), add(add(grip.position, scale(OFFSET, 1.2)), [0.0, 0.01, 0.0])));
+        assert!(close(centre(&grip, &fit).unwrap(), add(add(grip.position, scale(offset, 1.2)), [0.0, 0.01, 0.0])));
         assert!(centre(&Pose { position: [f64::NAN; 3], ..grip }, &none).is_none());
         assert!(centre(&Pose { orientation: [0.0; 4], ..grip }, &none).is_none());
     }

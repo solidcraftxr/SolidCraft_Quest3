@@ -530,7 +530,8 @@ mod tests {
 
     /// The grip where the ball's middle is at `middle` (metres), the controller not turned.
     fn grip(middle: [f64; 3]) -> Pose {
-        Pose { position: [0, 1, 2].map(|k| middle[k] - sphere::OFFSET[k]), orientation: [0.0, 0.0, 0.0, 1.0] }
+        let offset = sphere::offset();
+        Pose { position: [0, 1, 2].map(|k| middle[k] - offset[k]), orientation: [0.0, 0.0, 0.0, 1.0] }
     }
 
     /// Steps the sphere with its grip at `at` and `entities` asked for until `done` says so. It

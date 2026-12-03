@@ -112,8 +112,8 @@ actions acted on, its size, bubble growth and group wait, and how long Select wa
 are passed over as they are read; every other setting is kept as saved.
 
 **The grab sphere.** A small see-through ball rides on the right controller, beside its grip:
-3.16 cm to the left of the grip, 0.23 cm down and 0.45 cm ahead (where the user set it on their own
-prototype's controller, carried onto the model drawn here; see "The controllers", below), and moved
+3.2 cm to the left of the grip, 2 mm down and 4 mm ahead (a starting place set by hand in the
+headset, tunable live; see "The controllers", below), and moved
 with the controller by its fit (Preferences › XR › VR › Controllers): glass, clear in its middle and darker toward its edge, its
 far side seen through the near one. It is drawn in the theme's shadow colour, and in its error red
 while it is on something of the design; a big one fades (fully drawn up to twice its middle step's
@@ -160,7 +160,7 @@ default), "Smaller" and "Bigger" are written beside the stick while it sizes the
 above): the tools of the tab the tools window shows (the one chosen
 there, else the ribbon's; while a sketch is open, the sketch's tools, "The tool arc's contexts",
 below) stand in a curved row in front of the
-hand (where the controller's aim starts, ahead of the grip, as in the user's prototype), as icons alone (no words, no background: 4.5 cm across, 7 cm apart, the row's middle 11 cm out along the
+hand (where the controller's aim starts, ahead of the grip), as icons alone (no words, no background: 4.5 cm across, 7 cm apart, the row's middle 11 cm out along the
 controller's ray, so the icon it opens on is where the controller points, the row curved with a
 radius of 62.5 cm), opening on the tool
 that is open (else the one last
@@ -317,8 +317,8 @@ toward the other hand, 2.8 cm down and 4 cm forward of the grip, moved with the 
 fit), and they run inward toward the
 body, ending there (right-aligned for the right hand; the left hand's is mirrored). Each frame
 they face the point between the eyes along the line from where the controller's aim starts, kept upright,
-then turned 13° inward about their own up (the far end toward you) and rolled 10° about the line
-to the eyes. The name is painted again only when it changes. Closing, it goes.
+then turned 12.5° inward about their own up (the far end toward you) and rolled 9.5° about the
+line to the eyes (starting values, tunable live). The name is painted again only when it changes. Closing, it goes.
 
 **The tool arc's icons.** An item whose tool's icon has a model among the user's sculpted 3D icons
 (`assets/Icons-3D/sculpted/exports`: `icons.json` maps each icon id, aliases too, to its colour
@@ -1486,9 +1486,9 @@ each hand, sliders that move its model along its own right, up and forward (±10
 and roll it (±90°) and size it (0.8 to 1.2 times) about the grip, applied at once, and a Reset. Out
 of the box none: Meta's model at the grip sits on the real controller. What stands around the
 controller (the grab sphere, the tool arc's name) moves with it; the rays and where the tool arc
-reaches from stay on the aim. The places around the controller come from the user's own prototype
-(its places through the measured fit of its controller model onto Meta's; worked out in
-`solidcraft_vr::controller_fit`). While a
+reaches from stay on the aim. The places around the controller (the grab sphere's middle, the
+tool arc's name and how it is turned) are starting values set by hand in the headset, each
+tunable live (`solidcraft_vr::controller_fit`). While a
 hand holds the model its controller's body fades to glass in a third of a second (seen through
 face-on, more solid edge-on) and its buttons stay solid; it comes back when the hand lets go.
 The left controller's body is clearer still (a quarter as opaque) while the Browser menu is open
@@ -1600,7 +1600,7 @@ missing, which is ours to fix and not the VR software's.
   one turn, one scale, one move; where it first appears), `grab.rs` is the one- and two-handed
   grab, `marks.rs` the triangles drawn for each controller and where a sign stands,
   `controller_fit.rs` where a controller's model is drawn (with the user's fit) and where what
-  stands around it goes (the prototype's places through its fit, and why), `tool_arc.rs`
+  stands around it goes, `tool_arc.rs`
   where the tool arc's items stand and move, which one the hand is on and where its name stands
   at the controller (`label_place`), `icon_models.rs` the tool arc's 3D icons read into meshes
   and packed for the GPU, and where one stands

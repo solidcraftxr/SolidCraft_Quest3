@@ -1816,6 +1816,13 @@ impl Vr {
         // A trigger or a grip let go this frame: its hand as it was just before the finger began
         // to let go (`Rollback`), for everything its release commits.
         let hands = self.rollback.apply(hands, now);
+        // The hands where they are held: the right controller's own aim even while the gaze points
+        // for it (`gaze`). What stands at a hand is placed by these (its words, the readouts, the
+        // tool arc and the tool ring, the tool in hand), never on the gaze.
+        let mut held_hands = hands;
+        if self.gaze.is_some() {
+            held_hands[Hand::Right.index()].aim = self.controller_aim;
+        }
         // The render resolution and the display rate as set, dynamic resolution fed with the
         // frame before's work (`display`).
         self.display.frame(session, &set, now, waiting, waiting + self.times.waited);
@@ -2803,7 +2810,7 @@ impl Vr {
                 && !self.browser_frame.on(i)
                 && self.section != Section::Held(i)
                 // Opened at the controller even while the gaze points for it (`gaze`).
-                && let Some(aim) = if i == Hand::Right.index() && self.gaze.is_some() { self.controller_aim } else { hands[i].aim }
+                && let Some(aim) = held_hands[i].aim
             {
                 // What a hand is on (this one's first) or the selection picks the arc's context
                 // (`vr_arc_contexts`); with none, the tab the headset's tools window shows, where
@@ -2823,7 +2830,7 @@ impl Vr {
                 let mut arc = ToolArc::new(arc_items(&tools.items), tools.focus, arc_workings::settings(&set.arc_tuning));
                 let head_forward = frame.eyes.as_ref().and_then(|e| e[0].pose.axes()).map(|[_, _, back]| back.map(|v| -v));
                 // The hand the arc follows is where the aim starts, ahead of the grip: where the
-                // user's prototype reaches from (its controller node; `controller_fit`).
+                // controller is reached from (`controller_fit::Controller::reach_from`).
                 if let Some(pulse) = arc.open(&aim, &aim, head_forward) {
                     buzz(session, hand, pulse);
                     let reach = self.design_pointer.reach.filter(|_| self.design_pointer.hand == i);
@@ -2975,7 +2982,7 @@ impl Vr {
         let lost = Pose { position: [f64::NAN; 3], ..Pose::IDENTITY };
         let closed = self.arc.as_mut().is_some_and(|open| {
             // The hand is where the aim starts, as the arc opened on.
-            let aim = hands[open.hand].aim.unwrap_or(lost);
+            let aim = held_hands[open.hand].aim.unwrap_or(lost);
             // Its tuning from the settings, live (Options › Tool arc).
             *open.arc.settings_mut() = arc_workings::settings(&set.arc_tuning);
             // While the tool picker is open the arc stands frozen as it was (no slide, turn, pick,
@@ -3348,7 +3355,7 @@ impl Vr {
                 return self.grab_sphere.ball();
             }
             let held = Controller::at(hands[i].grip.as_ref()?, None, self.fits.get(i)?)?;
-            Some((held.around(solidcraft_vr::grab_sphere::OFFSET, true), solidcraft_vr::grab_sphere::REFERENCE))
+            Some((held.around(solidcraft_vr::grab_sphere::offset(), true), solidcraft_vr::grab_sphere::REFERENCE))
         });
         self.handles.set_centre(self.snap_centre);
         let pulled = self.handles.step(
@@ -3882,7 +3889,7 @@ impl Vr {
         let words = stick_words.map(|w| w.filter(|_| set.stick_labels));
         // The scale clear of the belt: drawn over everything, it would hide its bubbles.
         let readout = readout.map(|(text, at)| (text, layout.as_ref().map_or(at, |l| l.clear_of(at, READOUT_HEIGHT))));
-        let mut boards = boards(&self.pointer, &self.selecting.signs(), &hands, sticks, words, readout, &set);
+        let mut boards = boards(&self.pointer, &self.selecting.signs(), &held_hands, sticks, words, readout, &set);
         if let Some(layout) = &layout {
             belt_boards(&mut boards, layout, &self.belt, &belt_state, set.fade);
         }
@@ -3934,7 +3941,7 @@ impl Vr {
         self.ring_settings =
             [set.ring_spread, set.ring_radius, set.ring_longitude, set.ring_latitude, set.ring_dot_gap, set.ring_unfocused, set.ring_scale];
         self.ring_focus = None;
-        let ring = hands[r]
+        let ring = held_hands[r]
             .aim
             .as_ref()
             .and_then(|aim| pointer_centre(aim, PointerSet::of(&set, false).start))
@@ -4029,7 +4036,7 @@ impl Vr {
         if let Some(open) = &self.arc {
             let head_up = frame.eyes.as_ref().and_then(|e| e[0].pose.axes()).map(|[_, up, _]| up);
             // The controller as it is drawn (with the user's fit), and where its aim starts.
-            let held = hands.get(open.hand).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(open.hand)?));
+            let held = held_hands.get(open.hand).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(open.hand)?));
             arc_boards(&mut boards, open, set.fade, held.as_ref().zip(head.zip(head_up)));
         }
         // What the controller still says while a hand changes a value or draws, where the tool
@@ -4058,7 +4065,7 @@ impl Vr {
             let text = solidcraft_ui_text::format("vr.save_question", &[("name", &name), ("answer", solidcraft_ui_text::tr(answer))]);
             let r = Hand::Right.index();
             let head_up = frame.eyes.as_ref().and_then(|e| e[0].pose.axes()).map(|[_, up, _]| up);
-            let held = hands.get(r).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(r)?));
+            let held = held_hands.get(r).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(r)?));
             boards[ARC_LABEL] = held.zip(head.zip(head_up)).and_then(|(held, (eyes, up))| label_board(text, &held, eyes, up, true));
         }
         let other_words = self.handles.readout().or_else(|| self.sketch_edit.controller());
@@ -4071,7 +4078,7 @@ impl Vr {
             // own frame, ahead of the front tool; the others face the eyes at the controller.
             let on_ring = from_drawing
                 .then(|| {
-                    let aim = hands.get(hand)?.aim?;
+                    let aim = held_hands.get(hand)?.aim?;
                     let (centre, axes) = pointer_centre(&aim, PointerSet::of(&set, hand == Hand::Left.index()).start)?;
                     let (ring, shape) = ring_of(&set, centre, axes, hand == Hand::Left.index());
                     ring_label_board(text.clone(), ring, shape)
@@ -4079,7 +4086,7 @@ impl Vr {
                 .flatten();
             boards[ARC_LABEL] = on_ring.or_else(|| {
                 let head_up = frame.eyes.as_ref().and_then(|e| e[0].pose.axes()).map(|[_, up, _]| up);
-                let held = hands.get(hand).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(hand)?));
+                let held = held_hands.get(hand).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(hand)?));
                 let right = hand != Hand::Left.index();
                 held.zip(head.zip(head_up)).and_then(|(held, (eyes, up))| label_board(text, &held, eyes, up, right))
             });
@@ -4379,7 +4386,7 @@ impl Vr {
             for hand in Hand::BOTH {
                 let i = hand.index();
                 let start = PointerSet::of(&set, hand == Hand::Left).start;
-                let Some((centre, [_, up, back])) = hands[i].aim.as_ref().and_then(|aim| pointer_centre(aim, start)) else { continue };
+                let Some((centre, [_, up, back])) = held_hands[i].aim.as_ref().and_then(|aim| pointer_centre(aim, start)) else { continue };
                 let board = |at: [f64; 3], height: f64, look: sign::Look, axes: Option<[[f64; 3]; 2]>| Board {
                     text: String::new(),
                     at,
@@ -4411,7 +4418,7 @@ impl Vr {
             let active = (set.tool_in_hand && !holding_arc(self.arc.as_ref(), r) && !in_sketch)
                 .then(|| solidcraft_ui_egui::vr_tools::active_tool(app))
                 .flatten();
-            let held = hands.get(r).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(r)?));
+            let held = held_hands.get(r).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(r)?));
             let room = arc_icons::MAX_SHOWN.saturating_sub(icon_draws.len());
             icon_draws.extend(self.tool_in_hand.step(active, held.as_ref(), &set, dt, &mut boards, icon_models.filter(|_| room > 0)));
         }

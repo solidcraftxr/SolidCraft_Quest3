@@ -30,7 +30,7 @@
 //! installable with it: `target/headset/solidcraft-headset-store.apk`, built with the
 //! `headset-store` profile (release, no debug information, stripped) and the `store` feature (no
 //! control channel), its manifest made from the everyday one (its own package name and label,
-//! target SDK [`STORE_TARGET_API`], no network permission, not profileable), signed with a release
+//! no network permission, not profileable; both target SDK [`TARGET_API`]), signed with a release
 //! key the environment names. `inspect [--store | APK]` says what a package is: its name, version,
 //! SDKs, whether it is debuggable or profileable, its signatures, ABIs and size.
 
@@ -454,9 +454,10 @@ fn install(tools: &Tools, apk: &Path) -> Result<(), String> {
 /// The store package's file, beside the everyday one in `target/headset`.
 const STORE_APK: &str = "solidcraft-headset-store.apk";
 
-/// The Android API level the store package targets (Meta's store asks it of new apps); its
+/// The Android API level both packages target (Meta's store asks it of new apps; the everyday
+/// package's manifest says it too, so what is tried every day is what the store gets); their
 /// lowest stays [`API`].
-const STORE_TARGET_API: &str = "34";
+const TARGET_API: &str = "34";
 
 /// The store package's label when the environment names none.
 const STORE_LABEL: &str = "VR CAD (alpha)";
@@ -524,13 +525,20 @@ impl Store {
         Ok(Store { package, label, version_code, keystore, alias, key_pass_env })
     }
 
-    /// The store's manifest, made from the everyday one: its package name, label and target SDK,
-    /// without the network permission (the control channel's, which the store build has not) and
-    /// without being profileable. Each change must find its line exactly once.
+    /// The store's manifest, made from the everyday one: its package name and label, without the
+    /// network permission (the control channel's, which the store build has not) and without
+    /// being profileable; its SDKs as the everyday one has them, which must target [`TARGET_API`].
+    /// Each change must find its line exactly once.
     fn manifest(&self, everyday: &str) -> Result<String, String> {
+        let target = format!("android:targetSdkVersion=\"{TARGET_API}\"");
+        if everyday.matches(target.as_str()).count() != 1 {
+            return Err(format!(
+                "headset: apps/solidcraft-headset/android/AndroidManifest.xml must target API {TARGET_API} \
+                 (`{target}`, exactly once), as the store asks"
+            ));
+        }
         let changes = [
             (format!("package=\"{PACKAGE}\""), format!("package=\"{}\"", self.package), "the package name"),
-            (format!("android:targetSdkVersion=\"{API}\""), format!("android:targetSdkVersion=\"{STORE_TARGET_API}\""), "the target SDK"),
             ("android:label=\"SolidCraft\"".to_string(), format!("android:label=\"{}\"", xml_escape(&self.label)), "the label"),
             ("<uses-permission android:name=\"android.permission.INTERNET\" />".to_string(), String::new(), "the network permission"),
             ("<profileable android:shell=\"true\" />".to_string(), String::new(), "profileable"),
