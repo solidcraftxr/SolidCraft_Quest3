@@ -336,6 +336,14 @@ pub(crate) struct Take<'a> {
     /// What the Select other ring has chosen at the ray's spot (`Vr`'s): a press there is on that
     /// (a sketch or a region: pulled or drawn past; a face: drawn on), not on the top one.
     pub choice: Option<Sel>,
+    /// The left trigger holds the Dimension tool (`SketchEdit::dimension_hold`): the right
+    /// trigger's press is its pick (`sketch_edit`), and the tool in hand draws, trims or selects
+    /// nothing meanwhile.
+    pub dimension: bool,
+    /// The right A pressed while the trigger holds a drawing, a trim or a press watched for a
+    /// pull or a drag ([`SketchDraw::commits`]): the press ends now as its release would end it,
+    /// from this frame's pointer, and the later release does nothing more.
+    pub commit: bool,
     /// The hand's ray may start a drawing: it is on no belt, window or handle, and the hand holds
     /// nothing (the tool arc, the section), as the last frame found it.
     pub free: bool,
@@ -391,6 +399,9 @@ pub(crate) struct SketchDraw {
     /// The undo history's length before the sketch a drag on a face opened: its steps and those of
     /// the first shape drawn in it fold into one, until that shape is made.
     fold: Option<usize>,
+    /// Since when the left trigger holds the Dimension tool (the frame's time), while it does: the
+    /// tool ring shows it in front ([`SketchDraw::dimension_held`]).
+    dimension_since: Option<f64>,
     /// Where the polyline the Line tool's presses draw began (the sketch's plane).
     polyline: Option<[f64; 2]>,
     /// The way of drawing last chosen for each kind of shape (its place in its family,
@@ -493,6 +504,7 @@ impl Default for SketchDraw {
             ours: None,
             shape: false,
             fold: None,
+            dimension_since: None,
             polyline: None,
             variants: [0; bridge::FAMILIES.len()],
             picked_at: f64::NEG_INFINITY,
@@ -825,6 +837,18 @@ impl SketchDraw {
         Some(solidcraft_ui_text::tr("vr.did_stop_tool").to_string())
     }
 
+    /// Whether the right trigger holds a press whose release ends something (a drawing, a trim, a
+    /// press watched for a drag or a pull): the right A then ends it at once (`Take::commit`).
+    pub(crate) fn commits(&self) -> bool {
+        self.gesture.is_some()
+    }
+
+    /// The left trigger holds the Dimension tool (`held`), as of `now`: shown as the tool in hand
+    /// for the hold; let go, the tool in hand is shown again (the last drawing tool unchanged).
+    pub(crate) fn dimension_held(&mut self, held: bool, now: f64) {
+        self.dimension_since = if held { Some(self.dimension_since.unwrap_or(now)) } else { None };
+    }
+
     /// The drawing tool whose icon stands over the right stick: the one running, else the one a
     /// press would start (the construction line for the Line with the sketch's construction mode
     /// on, from the stick or elsewhere); `None` while the stick picks no tool.
@@ -871,6 +895,22 @@ impl SketchDraw {
     /// in ([`CAROUSEL_SWITCH_SECONDS`]).
     pub(crate) fn carousel(&self, app: &SolveApp, now: f64) -> Option<Carousel> {
         let cmd = self.tool_shown(app)?;
+        // The left trigger holding the Dimension tool: it is the tool in hand for the hold, alone
+        // in front (the others drawn in), growing in as the hold starts; let go, the tool in hand
+        // comes back as it was.
+        if let Some(since) = self.dimension_since {
+            let appear = ((now - since) / solidcraft_vr::tune!(CAROUSEL_SWITCH_SECONDS).max(1e-3)).clamp(0.0, 1.0);
+            return Some(Carousel {
+                items: vec![CarouselItem { cmd: "sketch.dimension", across: 0.0, down: 0.0, middle: true }],
+                awake: true,
+                relating: false,
+                appear: if appear.is_finite() { appear } else { 1.0 },
+                picked: true,
+                ways: 0,
+                focus: 1.0,
+                spread: 0.0,
+            });
+        }
         let list = self.fitting(app);
         let relating = !list.is_empty();
         let appear = if relating == self.relating {
@@ -1101,8 +1141,8 @@ impl SketchDraw {
         self.right_back = self.right_back.next(t.back);
         let select = self.right_select;
         if let Some(gesture) = self.gesture.as_mut() {
-            gesture.released |= !select.down;
-        } else if select.pressed && t.free && !buttons[GRAB].down && !self.own_right {
+            gesture.released |= !select.down || t.commit;
+        } else if select.pressed && t.free && !buttons[GRAB].down && !self.own_right && !t.dimension {
             if let Some((on, at, from)) = t.widget.clone().filter(|_| !bridge::can_draw(t.app)) {
                 // On the Origin widget's selected plane: the press is this one's; a drag opens the
                 // sketch there and draws from where it went down.
@@ -1828,7 +1868,28 @@ impl SketchDraw {
         };
         let f = solidcraft_ui_text::format;
         let room = |p: [f64; 2]| bridge::plane_point(app, p).map(|p| transform.apply(p));
-        solidcraft_vr::labels::shape_labels(shape, &bridge::points(app), at)
+        // The sizes stand by the point being placed, outside the shape (`place_pinned`): away
+        // from a point inside it (a rectangle's other corner or middle, a circle's or a polygon's
+        // centre, an arc's chord, a line's other end).
+        let points = bridge::points(app);
+        let inside = match (shape, points.as_slice()) {
+            (Shape::Line, [.., last]) => Some(*last),
+            (Shape::Arc, [first, end, ..]) => Some([(first[0] + end[0]) * 0.5, (first[1] + end[1]) * 0.5]),
+            (_, [first, ..]) => Some(*first),
+            _ => None,
+        };
+        let pin_of = |measure: &Measure| -> Option<crate::labels::Pinned> {
+            use solidcraft_vr::labels::PinRole;
+            let role = match (shape, measure) {
+                // A rectangle's width and height: by how each runs as seen.
+                (Shape::Corners | Shape::Centred, _) => None,
+                // A line's or a slot's second size along the edge, its first beside it.
+                (_, Measure::Angle(_)) | (Shape::Slot, Measure::Width(_)) => Some(PinRole::Across),
+                _ => Some(PinRole::Beside),
+            };
+            Some(crate::labels::Pinned { cursor: room(at)?, interior: room(inside?)?, role })
+        };
+        solidcraft_vr::labels::shape_labels(shape, &points, at)
             .into_iter()
             .filter_map(|l| {
                 let text = match l.measure {
@@ -1840,7 +1901,7 @@ impl SketchDraw {
                 };
                 let at = room(l.at)?;
                 let along = l.along.and_then(|a| room([l.at[0] + a[0], l.at[1] + a[1]])).map(|b| [0, 1, 2].map(|k| b[k] - at[k]));
-                Some(crate::labels::Label { text, at, along, avoid: None, lit: false })
+                Some(crate::labels::Label { text, at, along, avoid: None, lit: false, pinned: pin_of(&l.measure) })
             })
             .take(crate::labels::MAX_LABELS)
             .collect()
@@ -2227,6 +2288,8 @@ mod tests {
                 let take = Take {
                     app: &self.h.app,
                     choice: None,
+                    dimension: false,
+                    commit: false,
                     free: true,
                     on_arc: false,
                     xy: self.xy[i],

@@ -562,3 +562,33 @@ fn a_dimensions_value_grows_the_way_the_end_it_moves_goes() {
         assert_eq!(sketch(&h).points.iter().map(|p| p.pos).collect::<Vec<_>>(), before, "nor in the design");
     }
 }
+
+/// A curve or a point of the open sketch selected by the hand is drawn in the selection's look, as
+/// the headset sets the view up (nobody sees the window; the sketch opened by command, with no
+/// window view to sketch in): the curve in the design's highlight, the point among the marks the
+/// headset draws itself.
+#[test]
+fn what_the_hand_selects_in_the_open_sketch_is_drawn_selected() {
+    let mut h = sketched();
+    h.app.chrome_hidden = true;
+    h.app.viewport.headset_origin = true;
+    h.app.viewport.headset_hide_projected = true;
+    // A selected curve is drawn over the model (the highlight's overlay).
+    let lines = |h: &Harness| {
+        let scene = crate::viewport::build_highlight(&h.app);
+        scene.overlay.len() + scene.merged().lines.len()
+    };
+    let before = lines(&h);
+    let on = edit::touched(&h.app, [10.0, 1.0, 0.0], 2.0, &Signs::default(), None).expect("the line");
+    assert!(edit::select(&mut h.app, &on, false), "selected: {:?}", h.app.session.selection);
+    h.settle();
+    h.app.chrome_hidden = false;
+    eprintln!("as the window: {} lines before, {} selected; its open sketch {:?}", before, lines(&h), crate::sketch_view::active_sketch(&h.app));
+    h.app.chrome_hidden = true;
+    assert!(lines(&h) > before, "drawn selected: {:?}", h.app.session.selection);
+    let end = edit::touched(&h.app, [20.0, 0.5, 0.0], 1.0, &Signs::default(), None).expect("the line's end");
+    assert!(matches!(end, On::Point { .. }));
+    assert!(edit::select(&mut h.app, &end, false));
+    let id = point_at(&h, [20.0, 0.0]);
+    assert!(edit::centres(&h.app).iter().any(|c| c.id == id && c.selected), "the end ringed while selected");
+}

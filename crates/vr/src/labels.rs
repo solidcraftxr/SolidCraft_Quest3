@@ -131,6 +131,106 @@ pub fn place(anchor: [f64; 3], along: Option<[f64; 3]>, head: [f64; 3], avoid: O
     finite(at).then_some(Placed { at, height, side })
 }
 
+/// The live sizes of a shape being drawn stand by the point being placed (the cursor), outside the
+/// shape ([`place_pinned`]): this far from the edge through the cursor, and from the cursor along
+/// that edge (in the label's heights, so the same to the eye near and far); and a side changes
+/// only once the cursor is this share of a label's height over to the other side (no flicker).
+pub const PIN_EDGE_GAP: f64 = 0.35;
+pub const PIN_CURSOR_GAP: f64 = 0.7;
+pub const PIN_FLIP: f64 = 0.15;
+
+/// How a live size stands by the cursor ([`place_pinned`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinRole {
+    /// Along the edge through the cursor that runs across the view: above or below it on the
+    /// side away from the shape, its end nearest the cursor a gap short of it (the width of a
+    /// rectangle seen level).
+    Across,
+    /// Beside the edge through the cursor that runs up and down as seen: on the side away from
+    /// the shape, its near end a gap off the edge, a gap from the cursor toward the shape (the
+    /// height; and a tool's only size).
+    Beside,
+}
+
+/// Where a live size of a shape being drawn stands, seen from `head`: by `cursor` (the point
+/// being placed, the room) on the side away from `interior` (a point inside the shape, or the
+/// shape's other end) as the head sees it, as `role` says; `chars` characters, `factor` as big
+/// ([`place`]). `was`: the sides it stood on last frame (toward the shape across and up the view,
+/// ±1), kept until the cursor is [`PIN_FLIP`] over to the other side. Its place and the sides now.
+pub fn place_pinned(
+    cursor: [f64; 3],
+    interior: [f64; 3],
+    role: PinRole,
+    head: [f64; 3],
+    chars: usize,
+    factor: f64,
+    was: Option<[f64; 2]>,
+) -> Option<(Placed, [f64; 2])> {
+    if !(finite(cursor) && finite(interior) && finite(head)) {
+        return None;
+    }
+    let (right, up, _) = board_axes(cursor, head)?;
+    let factor = if factor.is_finite() && factor > 0.0 { factor } else { 1.0 };
+    let height = height(cursor, head) * factor;
+    let half_width = (chars as f64 * CHAR_WIDTH + PILL_PAD) * 0.5 * height;
+    let half_height = PILL_HEIGHT * 0.5 * height;
+    let inside = sub(interior, cursor);
+    let flip = crate::tune!(PIN_FLIP).max(0.0) * height;
+    // Toward the shape, across and up the view: kept until clearly over.
+    let side = |value: f64, was: Option<f64>| match was {
+        Some(w) if value * w > -flip => w,
+        _ => {
+            if value >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            }
+        }
+    };
+    let sx = side(dot(inside, right), was.map(|w| w[0]));
+    let sy = side(dot(inside, up), was.map(|w| w[1]));
+    let (edge, gap) = (crate::tune!(PIN_EDGE_GAP).max(0.0) * height, crate::tune!(PIN_CURSOR_GAP).max(0.0) * height);
+    let (along_right, along_up, side_now) = match role {
+        PinRole::Across => (sx * (gap + half_width), -sy * (edge + half_height), if sy > 0.0 { Side::Below } else { Side::Above }),
+        PinRole::Beside => (-sx * (edge + half_width), sy * (gap + half_height), if sx > 0.0 { Side::Left } else { Side::Right }),
+    };
+    let at = add(cursor, add(scale(right, along_right), scale(up, along_up)));
+    finite(at).then_some((Placed { at, height, side: side_now }, [sx, sy]))
+}
+
+/// How level a line running `along` (the room) looks from `head` at `at`: from 1 (across the
+/// view) to −1 (up and down it).
+pub fn level_share(along: [f64; 3], at: [f64; 3], head: [f64; 3]) -> f64 {
+    let Some((right, up, _)) = board_axes(at, head) else { return 0.0 };
+    let (r, u) = (dot(along, right).abs(), dot(along, up).abs());
+    if r + u > 1e-12 { (r - u) / (r + u) } else { 0.0 }
+}
+
+/// Of two sizes pinned together (a rectangle's width and height), the one standing
+/// [`PinRole::Across`] is the one whose line looks more level ([`level_share`]), the other
+/// [`PinRole::Beside`]; the one across last frame (`was`) keeps it until the other looks more
+/// level by [`PIN_SWAP`]. Its place among the two (0 or 1).
+pub fn across_of_two(levels: [f64; 2], was: Option<usize>) -> usize {
+    let best = if levels[1] > levels[0] { 1 } else { 0 };
+    match was {
+        Some(w) if w < 2 && levels[1 - w] <= levels[w] + crate::tune!(PIN_SWAP).max(0.0) => w,
+        _ => best,
+    }
+}
+
+/// How much more level the other of two pinned sizes must look before they swap ways
+/// ([`across_of_two`]).
+pub const PIN_SWAP: f64 = 0.2;
+
+/// Which of two ways a pinned size takes for a line running `along` (the room) seen from `head`
+/// at `at`: [`PinRole::Across`] where it runs more across the view than up and down.
+pub fn pin_role_of(along: [f64; 3], at: [f64; 3], head: [f64; 3]) -> PinRole {
+    match board_axes(at, head) {
+        Some((right, up, _)) if dot(along, right).abs() >= dot(along, up).abs() => PinRole::Across,
+        _ => PinRole::Beside,
+    }
+}
+
 /// What a size of a shape being drawn is ([`shape_labels`]), in millimetres and degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Measure {

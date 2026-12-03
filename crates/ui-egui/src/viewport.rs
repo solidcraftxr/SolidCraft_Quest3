@@ -8941,7 +8941,10 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
                 }
             }
             Sel::SketchCurve { id, .. } if crate::dim_view::previewed_sketch(app).is_none() => {
-                if let Some(ss) = crate::sketch_view::active_sketch(app).and_then(|sid| st.sketch(sid))
+                // The standalone headset (nobody sees the window) opens its sketches by command,
+                // with no window view of its own to sketch in: its open sketch is the one.
+                let open = crate::sketch_view::active_sketch(app).or_else(|| app.session.active_sketch.filter(|_| app.chrome_hidden));
+                if let Some(ss) = open.and_then(|sid| st.sketch(sid))
                     && let Some(ci) = ss.sketch.curve_index(id)
                 {
                     let sel_edge = feedback.color(c4(t.sel_edge));

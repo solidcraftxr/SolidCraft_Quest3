@@ -126,7 +126,7 @@ impl Binding {
 
 /// The layout of the buttons the defaults are for: saved settings of an older layout get the
 /// buttons (and the stick) of this one once, the rest kept.
-pub const LAYOUT: u32 = 11;
+pub const LAYOUT: u32 = 12;
 
 /// One hand's controller moved by hand on top of where the VR software puts it (its grip): its
 /// model, and what stands around it (the grab sphere, the tool arc's hovered name) with it, about
@@ -803,7 +803,18 @@ pub struct VrSettings {
     /// The standard views' centre, where the next one would go and the threshold drawn in the
     /// room, to tune them.
     pub view_snap_debug: bool,
+    /// Experimental: a pointer taken from the head (the middle of the view) stands in for the
+    /// right hand's ray, as an eye tracker's would, within `gaze_accuracy` (degrees,
+    /// [`GAZE_ACCURACY`]); with `gaze_error` the ray it picks with wanders within that, as a
+    /// tracker's error does.
+    pub gaze_pointer: bool,
+    pub gaze_accuracy: f32,
+    pub gaze_error: bool,
 }
+
+/// The simulated eye tracker's accuracy (degrees), and its default.
+pub const GAZE_ACCURACY: std::ops::RangeInclusive<f32> = 0.25..=3.0;
+pub const GAZE_ACCURACY_DEFAULT: f32 = 1.0;
 
 /// The range of the standard views' distance (metres), and its default.
 pub const VIEW_SNAP_DISTANCE: std::ops::RangeInclusive<f32> = 0.2..=2.0;
@@ -1019,7 +1030,10 @@ impl Default for VrSettings {
             view_snap_distance: VIEW_SNAP_DISTANCE_DEFAULT,
             view_snap_below: VIEW_SNAP_BELOW_DEFAULT,
             view_snap_threshold: VIEW_SNAP_THRESHOLD_DEFAULT,
-            view_snap_debug: true,
+            view_snap_debug: false,
+            gaze_pointer: false,
+            gaze_accuracy: GAZE_ACCURACY_DEFAULT,
+            gaze_error: true,
         }
     }
 }
@@ -1140,6 +1154,11 @@ impl VrSettings {
         // ([`VrSettings::resolution_on_panel`]), so the pixels drawn do not jump.
         if self.layout < 11 && matches!(self.resolution, Resolution::Scale(_)) {
             self.resolution_of_recommended = true;
+        }
+        // Layout 12: the standard views' centre and threshold drawn in the room off (the views
+        // are tuned); the setting stays, to turn them back on.
+        if self.layout < 12 {
+            self.view_snap_debug = d.view_snap_debug;
         }
         self.layout = self.layout.max(LAYOUT);
     }
@@ -1271,6 +1290,7 @@ impl VrSettings {
             view_snap_distance: within(self.view_snap_distance, VIEW_SNAP_DISTANCE, d.view_snap_distance),
             view_snap_below: within(self.view_snap_below, VIEW_SNAP_BELOW, d.view_snap_below),
             view_snap_threshold: within(self.view_snap_threshold, VIEW_SNAP_THRESHOLD, d.view_snap_threshold),
+            gaze_accuracy: within(self.gaze_accuracy, GAZE_ACCURACY, d.gaze_accuracy),
             ..out
         }
     }
@@ -1467,6 +1487,19 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         number(ui, "prefs.vr.first_distance", &mut s.first_distance, FIRST_DISTANCE, 0.05);
         number(ui, "prefs.vr.first_size", &mut s.first_size, FIRST_SIZE, 0.05);
         number(ui, "prefs.vr.first_drop", &mut s.first_drop, FIRST_DROP, 0.05);
+    });
+    // Experiments, to feel what a way of working is like before it is built for real.
+    ui_kit::settings_section(ui, "vr_experimental", &tr("prefs.vr.sec_experimental"), |ui| {
+        // A pointer from the head as an eye tracker would give it (the middle of the view), in
+        // place of the right hand's ray; its accuracy, and whether the ray it picks with wanders
+        // within it.
+        ui_kit::checkbox(ui, &tr("prefs.vr.gaze_pointer"), &mut s.gaze_pointer);
+        let degrees: fn(f64) -> String = |v| format!("{v:.2}°");
+        ui_kit::row(ui, &tr("prefs.vr.gaze_accuracy"), |ui| {
+            ui_kit::slider(ui, &mut s.gaze_accuracy, GAZE_ACCURACY, ui_kit::Slider { step: Some(0.05), format: degrees, ..Default::default() })
+        });
+        ui_kit::checkbox(ui, &tr("prefs.vr.gaze_error"), &mut s.gaze_error);
+        ui_kit::text(ui, &tr("prefs.vr.gaze_pointer_hint"), ui_kit::Text::Hint("vr_gaze_pointer"));
     });
     if ui_kit::button(ui, tr("prefs.vr.defaults"), ui_kit::Button::Normal).clicked() {
         *s = VrSettings::default();

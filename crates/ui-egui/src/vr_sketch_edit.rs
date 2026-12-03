@@ -667,6 +667,42 @@ pub fn profile_paths(app: &SolveApp, index: usize, most: usize) -> Vec<Vec<[f64;
         .collect()
 }
 
+/// What a press on `on` takes of the open sketch: a closed shape with the curves of its outer loop
+/// and their ends (the points the window shows), so the whole drawn shape is selected (and
+/// deleted) in one go, the shape itself kept with them for its tint; anything else alone. A curve
+/// bounding the shape only in part (a circle crossing a rectangle) comes whole.
+pub fn shape(app: &SolveApp, on: &On) -> Vec<On> {
+    let mut out = vec![on.clone()];
+    let On::Profile { index, .. } = on else { return out };
+    let Some(sketch) = open(app) else { return out };
+    let state = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = state.sketch(sketch) else { return out };
+    let Some(profile) = ss.profiles.get(*index) else { return out };
+    let (sk, plane) = (&ss.sketch, ss.plane);
+    let visible = solidcraft_engine::view::SketchPointVisibility::new(sk);
+    for id in &profile.outer_curves {
+        let Some(i) = sk.curve_index(id) else { continue };
+        let Some(cu) = sk.curves.get(i) else { continue };
+        if !solidcraft_engine::view::sketch_curve_visible(sk, i) || out.iter().any(|o| matches!(o, On::Curve { id: c, .. } if c == id)) {
+            continue;
+        }
+        let path = sk.polyline(i);
+        let Some(q) = path.get(path.len() / 2).copied() else { continue };
+        out.push(On::Curve { id: cu.id.clone(), straight: matches!(cu.kind, CurveKind::Line { .. }), at: point(plane.to_world(q)) });
+        let Some((a, b)) = cu.kind.ends() else { continue };
+        for k in [a, b] {
+            let Some(p) = sk.points.get(k).filter(|p| visible.takes(p)) else { continue };
+            if !out.iter().any(|o| matches!(o, On::Point { id, .. } if *id == p.id)) {
+                out.push(On::Point { id: p.id.clone(), at: point(plane.to_world(p.pos)) });
+            }
+        }
+        if out.len() >= MAX_TOGETHER {
+            break;
+        }
+    }
+    out
+}
+
 /// `ons` are the selection together: in place of what was selected, or with `add` added to it
 /// (none taken out, those already in it kept where they are). What a press of the sphere takes at
 /// its larger sizes ([`within`]).
@@ -898,6 +934,8 @@ pub fn delete(app: &mut SolveApp, on: &On) -> Result<usize, String> {
     let held = |s: &Sel| match (on, s) {
         (On::Point { id, .. }, Sel::SketchPoint { .. }) => crate::sketch_modify_ui::point_id(&app.session, s) == Some(id.as_str()),
         (On::Curve { id, .. }, Sel::SketchCurve { id: x, sketch: owner }) => x == id && owner.is_none_or(|o| o == sketch),
+        // A closed shape held: it is in the selection as a press took it whole ([`shape`]).
+        (On::Profile { index, .. }, Sel::Profile { sketch: s, index: i }) => *s == sketch && i == index,
         (On::Dimension { id, .. } | On::DimensionLine { id, .. } | On::Glyph { id, .. }, Sel::SketchConstraint { id: x }) => {
             x == id || gripped.contains(x)
         }
@@ -931,6 +969,46 @@ pub fn delete(app: &mut SolveApp, on: &On) -> Result<usize, String> {
         crate::viewport::select(app, None, false, false);
     }
     Ok(entities.len())
+}
+
+/// Right B with nothing but relations' glyphs selected in the open sketch: those relations deleted
+/// as the window's Delete on a glyph deletes them (`sketch_tools::active_glyph_deletion`, all in
+/// one `sketch.delete`, one undo step), the selection cleared. `None` where nothing is selected or
+/// anything else is (a dimension's value too): B keeps its own meaning there. How many things
+/// went, or why nothing did (the sketch's refusal, to say at the hand).
+pub fn delete_selected_relations(app: &mut SolveApp) -> Option<Result<usize, String>> {
+    let sketch = open(app)?;
+    if app.session.selection.is_empty() {
+        return None;
+    }
+    let ids: Vec<String> = {
+        let sk = app.session.doc.sketch(sketch).ok()?;
+        let relation = |id: &str| sk.constraints.iter().any(|c| c.id == id && c.kind.value().is_none());
+        app.session
+            .selection
+            .iter()
+            .map(|s| match s {
+                Sel::SketchConstraint { id } if relation(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?
+    };
+    let mut entities: Vec<String> = Vec::new();
+    for id in &ids {
+        for e in deletion_ids(crate::sketch_tools::active_glyph_deletion(app, id)) {
+            if !entities.contains(&e) {
+                entities.push(e);
+            }
+        }
+    }
+    if entities.is_empty() {
+        return Some(Err(solidcraft_ui_text::tr("vr.sketch_nothing_deleted").to_string()));
+    }
+    if let Err(why) = app.run("sketch.delete", json!({ "entities": entities })) {
+        return Some(Err(why.to_string()));
+    }
+    crate::viewport::select(app, None, false, false);
+    Some(Ok(entities.len()))
 }
 
 /// The point of curve `i` of `sk` nearest `p` (sketch coordinates), on the curve as it is: a line,
@@ -1204,6 +1282,9 @@ pub struct GeometrySnap<'a> {
     pub model: &'a crate::vr_sketch_draw::ModelSnaps,
     pub eye: [f64; 3],
     pub reach: crate::vr_sketch_draw::Reach,
+    /// Onto the sketch's origin only (the drag's snap always on there, with no modifier); else
+    /// onto everything the drawing's snapping offers.
+    pub origin_only: bool,
 }
 
 impl Drag {
@@ -1408,7 +1489,10 @@ fn geometry_snap(
         sk.points.iter().enumerate().filter(|(i, _)| !moving.contains(i)).map(|(_, p)| p.id.as_str()).collect();
     let still_curves: std::collections::HashSet<&str> =
         sk.curves.iter().filter(|c| !moving.iter().any(|&p| c.kind.uses(p))).map(|c| c.id.as_str()).collect();
+    let origin_only = geometry.origin_only;
     let except = |s: &crate::vr_sketch_draw::Snap| match s.id.as_deref() {
+        // Onto the origin only: everything else passed over.
+        _ if origin_only && s.kind != crate::vr_sketch_draw::SnapKind::Origin => true,
         None => false,
         Some(id) if id.starts_with("vertex:") => false,
         Some(id) => match (id.strip_prefix("mid:"), id.strip_prefix("on:").and_then(|rest| rest.rsplit_once(':'))) {
@@ -1421,7 +1505,7 @@ fn geometry_snap(
     let direction = [0, 1, 2].map(|k| at[k] - geometry.eye[k]);
     let held = drag.snapped.as_ref();
     // What it passes over, named: the dragged geometry and what moves with it.
-    let except_key = format!("{}|{}", drag.id, with.join(","));
+    let except_key = format!("{}|{}|{}", drag.id, with.join(","), if origin_only { "origin" } else { "all" });
     let found = crate::vr_sketch_draw::snap_except(app, geometry.model, geometry.eye, direction, geometry.reach, held, &except, &except_key)?;
     (found.at.iter().all(|v| v.is_finite()) && target.is_finite()).then_some((target, found))
 }
@@ -2186,6 +2270,29 @@ pub fn centres(app: &SolveApp) -> Vec<Centre> {
         let at = point(ss.plane.to_world(p.pos));
         if at.iter().all(|v| v.is_finite()) {
             out.push(Centre { id: p.id.clone(), at, colour, selected: selected.contains(&c) });
+        }
+    }
+    // Any other point selected (a corner, a line's end): drawn the same way while it is, so a
+    // selected point shows in the headset as a curve does (the window paints its points on its
+    // own picture, which the headset does not show).
+    for &k in &selected {
+        if seen.contains(&k) {
+            continue;
+        }
+        seen.push(k);
+        let Some(p) = sk.points.get(k).filter(|p| p.id != "origin" && visible.takes(p)) else { continue };
+        let colour = if conflict.point(k) {
+            t.sketch_conflict
+        } else if p.link.is_none() && locked.get(k).copied().unwrap_or(false) {
+            t.sketch_locked
+        } else if ss.report.point_determined.get(k).copied().unwrap_or(false) {
+            t.sketch_point
+        } else {
+            t.sketch_point_free
+        };
+        let at = point(ss.plane.to_world(p.pos));
+        if at.iter().all(|v| v.is_finite()) {
+            out.push(Centre { id: p.id.clone(), at, colour, selected: true });
         }
     }
     out

@@ -114,6 +114,9 @@ const ORIGIN_NORMAL_SHARE: f64 = 1.0 / 3.0;
 /// ties lit with it.
 const GLYPH_SIZE: f64 = 0.01;
 const GLYPH_REACH: f64 = 0.6;
+/// The Select tool's laser is on a glyph within this many times half its side of its middle (a
+/// ball round it, so it is as easy to hit from any side).
+const GLYPH_RAY_EASE: f64 = 1.3;
 pub(crate) const MAX_GLYPHS: usize = 32;
 const MAX_TIES: usize = 4;
 
@@ -208,6 +211,12 @@ const DIM_LINE_REACH: f64 = 0.003;
 /// seen from the head, else onto a curve or an edge within the second; what it is snapped onto
 /// holds it to the third times that (the drawing's reach, `sketch_draw::SNAP_POINT_DEGREES`).
 const DRAG_SNAP_POINT_DEGREES: f64 = 1.5;
+
+/// A drag of the sketch's geometry (the grip's or the laser's) snaps its point onto the sketch's
+/// origin always, with no modifier, within this angle of it seen from the head (degrees); on at 1
+/// (a live switch). Let go there, the point is tied to the origin (Coincident).
+const ORIGIN_SNAP_DEGREES: f64 = 1.5;
+const ORIGIN_SNAP: f64 = 1.0;
 const DRAG_SNAP_CURVE_DEGREES: f64 = 1.0;
 const DRAG_SNAP_HOLD: f64 = 1.5;
 
@@ -358,6 +367,9 @@ pub(crate) struct Step<'a> {
     /// The body corner or edge under the ball, as the grab sphere's worker last answered
     /// ([`SketchEdit::model_question`]); never measured here.
     pub model: Option<crate::grab_sphere::SketchAnswer>,
+    /// With the Select tool in hand, the right laser (where it starts and its way, the room): the
+    /// relations' glyphs, drawn over everything, are picked on it first ([`glyph_on_ray`]).
+    pub aim: Option<([f64; 3], [f64; 3])>,
 }
 
 /// What the right grip's press became.
@@ -405,10 +417,9 @@ struct Scrub {
     /// zero).
     axis: Option<edit::ValueAxis>,
     flipped: bool,
-    /// Its unit, and the hand's travel along `axis` counted from `travel_from` with the hand at
-    /// `hand_from` (the design's units), at the `reach` the drag was taken with: aimed again when
-    /// it flips, the travel goes on from where it was.
-    unit: Unit,
+    /// The hand's travel along `axis` counted from `travel_from` with the hand at `hand_from` (the
+    /// design's units), at the `reach` the drag was taken with; all fixed at the grab, through a
+    /// flip too.
     travel_from: f64,
     hand_from: [f64; 3],
     reach: f64,
@@ -567,6 +578,11 @@ pub(crate) struct SketchEdit {
     /// was (the design's units) when last asked.
     on_by_ray: bool,
     ray_asked: Option<([f64; 3], f64)>,
+    /// The relation's glyph the Select tool's laser passes through this frame ([`glyph_on_ray`]):
+    /// its id, and how far along the laser its middle is (metres); and the one it was when what
+    /// the ray is on was last asked.
+    ray_glyph: Option<(String, f64)>,
+    ray_glyph_asked: Option<String>,
     /// The press going on is the right trigger's (the Select tool), not the grip's.
     by_trigger: bool,
 }
@@ -605,6 +621,12 @@ impl SketchEdit {
             self.pulse = Some(Pulse::TICK);
         }
         true
+    }
+
+    /// Whether the left trigger holds the Dimension tool now: the right laser's trigger picks for
+    /// it too (whatever tool is in hand), and the tool ring shows it.
+    pub(crate) fn dimension_hold(&self) -> bool {
+        self.held
     }
 
     /// Whether the right grip picks for a dimension now: the left trigger holds it, or it is armed
@@ -646,6 +668,19 @@ impl SketchEdit {
     /// pressed: the sphere is red, and the right grip is no other gesture's.
     pub(crate) fn touching(&self) -> bool {
         (self.on.is_some() && !self.on_by_ray) || (self.press.is_some() && !self.by_trigger)
+    }
+
+    /// How far along the right laser (metres) it ends on a relation's glyph: while the Select
+    /// tool's laser is on one, or its trigger holds the one it pressed. The glyphs are drawn over
+    /// everything, so it ends there whatever lies in front or behind.
+    pub(crate) fn ray_stop(&self) -> Option<f64> {
+        let (id, along) = self.ray_glyph.as_ref()?;
+        let on_it = if self.press.is_some() {
+            self.by_trigger && matches!(self.held_on(), Some(On::Glyph { id: held, .. }) if held == *id)
+        } else {
+            self.on_by_ray && matches!(&self.on, Some(On::Glyph { id: on, .. }) if on == id)
+        };
+        on_it.then_some(*along)
     }
 
     /// The left hand's Select this frame, as read: while a drag or a value's change is live its
@@ -719,21 +754,41 @@ impl SketchEdit {
     /// (`tool`) and the ray on the sketch's plane at `ray` (the room): the grip's press, taken by
     /// the trigger on what the ray is on ([`SketchEdit::take_right_grip`], the same press: a tap
     /// selects or takes out, the left grip adds, the left trigger's hold picks for a dimension, a
-    /// drag moves, places or changes a value). A closed shape the ray is over is left to the
-    /// trigger's click and its pull into Extrude (`sketch_draw`), as is a press on nothing. Whether
-    /// the trigger is this module's now (read let go by everything else).
+    /// drag moves, places or changes a value). A closed shape the ray is over is pressed as well (a
+    /// tap takes the whole drawn shape, [`whole_shapes`]) and stays watched for its pull into
+    /// Extrude (`sketch_draw`); a press on nothing is left to the trigger's click. Whether the
+    /// trigger is this module's now, a closed shape's press aside (read let go by everything else).
     pub(crate) fn take_right_trigger(&mut self, app: &mut SolveApp, select: &mut Button, ray: Option<[f64; 3]>, add: bool, free: bool, tool: bool) -> bool {
         if self.press.is_some() && self.by_trigger && !select.down {
             self.release(app, add);
         }
-        if select.pressed && tool && self.on_by_ray && !matches!(self.on, None | Some(On::Profile { .. })) {
+        if select.pressed && tool && self.on_by_ray && self.on.is_some() {
             self.begin_press(app, ray, add, free, true);
         }
         let ours = self.press.is_some() && self.by_trigger;
         if ours {
             *select = Button::default();
         }
-        ours
+        // A closed shape pressed is still watched for a pull into Extrude (`sketch_draw`).
+        ours && !matches!(&self.press, Some(Press::Waiting { on: On::Profile { .. }, .. }))
+    }
+
+    /// Whether the right grip or trigger holds something whose result its release takes (a press
+    /// waiting to be a tap or a drag, a drag, a value's change, the dimension being placed): the
+    /// right A then takes it at once ([`SketchEdit::commit`]).
+    pub(crate) fn commits(&self) -> bool {
+        matches!(self.press, Some(Press::Waiting { .. } | Press::Dragging { .. } | Press::Scrubbing(_) | Press::Placing { .. }))
+    }
+
+    /// The right A while the grip or trigger holds something ([`SketchEdit::commits`]): what the
+    /// release would do is done now, from this frame's pointer, and the press then holds nothing
+    /// until let go (its release does nothing more). `add`: the left grip is held.
+    pub(crate) fn commit(&mut self, app: &mut SolveApp, add: bool) {
+        if !self.commits() {
+            return;
+        }
+        self.release(app, add);
+        self.press = Some(Press::Held { on: None });
     }
 
     /// A press of the grip, or of the trigger (`by_trigger`), on what is under its pointer (at
@@ -763,7 +818,7 @@ impl SketchEdit {
         match self.press.take() {
             Some(Press::Waiting { on, add: was, all, .. }) => {
                 let added = was || add;
-                let taken = if all.len() > 1 { all } else { vec![on] };
+                let taken = whole_shapes(app, if all.len() > 1 { all } else { vec![on] });
                 if taken.iter().all(|o| edit::selected(app, o)) {
                     edit::deselect(app, &taken);
                     self.last = Some("deselected");
@@ -825,8 +880,11 @@ impl SketchEdit {
         // What the press takes is selected first, as a press let go selects it (in place of the
         // selection, or added to it with the left grip held), so all of it goes.
         if let Some(Press::Waiting { on: pressed, add, all, .. }) = &self.press {
-            if all.len() > 1 {
-                edit::select_together(app, all, *add);
+            let taken = whole_shapes(app, if all.len() > 1 { all.clone() } else { vec![pressed.clone()] });
+            if taken.len() > 1 {
+                // Held on what is all selected already: the rest of the selection goes with it.
+                let joins = *add || taken.iter().all(|o| edit::selected(app, o));
+                edit::select_together(app, &taken, joins);
             } else if *add {
                 edit::select(app, pressed, true);
             }
@@ -948,8 +1006,9 @@ impl SketchEdit {
     /// Right B pressed (Back), before Back's own: while the right grip holds something of the
     /// sketch (dragged, changing or not), that is deleted ([`SketchEdit::delete_held`]); while it
     /// holds a pick, or nothing, the dimension being placed (or the picks made) is taken back; else
-    /// a Dimension tool armed from the tool arc is disarmed; else it is Back's (`None`): the left trigger
-    /// held arms nothing to disarm. The press is taken only on the frame it goes down, and Back
+    /// a Dimension tool armed from the tool arc is disarmed; else, with nothing but relations' glyphs
+    /// selected, those relations are deleted (`vr_sketch_edit::delete_selected_relations`); else it
+    /// is Back's (`None`): the left trigger held arms nothing to disarm. The press is taken only on the frame it goes down, and Back
     /// reads only that one, so a B held on reaches nothing after. What to say (empty: nothing).
     pub(crate) fn back(&mut self, app: &mut SolveApp) -> Option<String> {
         if let Some(on) = self.held_on() {
@@ -969,7 +1028,22 @@ impl SketchEdit {
         if self.press.is_some() {
             return Some(String::new());
         }
-        None
+        // Nothing but relations' glyphs selected: they are deleted (anything else selected, B
+        // clears the selection as ever).
+        match edit::delete_selected_relations(app)? {
+            Ok(_) => {
+                self.on = None;
+                self.asked = None;
+                self.ray_asked = None;
+                self.last = Some("deleted");
+                Some(tr("vr.sketch_deleted"))
+            }
+            Err(why) => {
+                self.pulse = Some(REFUSED);
+                self.last = Some("refused");
+                Some(why)
+            }
+        }
     }
 
     /// Right A pressed (Confirm), before Confirm's own: while a drag or a value's change is live it
@@ -1152,6 +1226,15 @@ impl SketchEdit {
             self.glyphs = if glyphs_on { edit::glyphs(app, side, &self.dims, touched_glyph.as_deref()) } else { Vec::new() };
         }
         self.near_glyphs = nearest_of(self.glyphs.iter().map(|g| g.at), MAX_GLYPHS, &transform, s.head);
+        // The glyph the Select tool's laser passes through: drawn over everything, the glyphs are
+        // picked on it first (a ray test for each standing one, at most [`MAX_GLYPHS`] a frame).
+        // Not while the Dimension tool picks, nor with the hand elsewhere.
+        let glyph_ball = solidcraft_vr::tune!(GLYPH_RAY_EASE).max(0.0) * solidcraft_vr::tune!(GLYPH_SIZE) * 0.5;
+        let ray_glyph = s.aim.filter(|_| s.free && !self.picking()).and_then(|(from, way)| {
+            let standing = self.near_glyphs.iter().filter_map(|k| self.glyphs.get(*k)).map(|g| (g.id.as_str(), transform.apply(g.at)));
+            glyph_on_ray(standing, from, way, glyph_ball).map(|(id, along)| (id.to_string(), along))
+        });
+        self.ray_glyph = ray_glyph;
         if !laid {
             self.made.selection.clone_from(&app.session.selection);
         }
@@ -1186,7 +1269,8 @@ impl SketchEdit {
                 (None, None) => true,
                 _ => false,
             };
-            if !same || !ray_same {
+            let glyph_now = self.ray_glyph.as_ref().map(|(id, _)| id.clone());
+            if !same || !ray_same || glyph_now != self.ray_glyph_asked {
                 let standing: Vec<edit::ShownGlyph> = self.near_glyphs.iter().filter_map(|k| self.glyphs.get(*k).cloned()).collect();
                 let signs = edit::Signs {
                     dims: &self.dims,
@@ -1205,11 +1289,19 @@ impl SketchEdit {
                     Some(_) => sketch_on.clone(),
                 };
                 // With nothing of the sketch under the sphere (or only a closed shape), what the
-                // Select tool's ray is on: one thing a press (no sizes), and nothing of a body.
-                let by_ray = ray
-                    .filter(|_| matches!(on, None | Some(On::Profile { .. })))
-                    .and_then(|(centre, radius)| edit::touched(app, centre, radius, &signs, self.on.as_ref()).map(|o| (o, (centre, radius))))
-                    .filter(|(o, _)| on.is_none() || !matches!(o, On::Profile { .. }));
+                // Select tool's ray is on: one thing a press (no sizes), and nothing of a body. A
+                // glyph it passes through first, over anything in front of it or behind.
+                let free_of_sphere = matches!(on, None | Some(On::Profile { .. }));
+                let by_glyph = glyph_now
+                    .as_deref()
+                    .filter(|_| free_of_sphere)
+                    .and_then(|id| self.glyphs.iter().find(|g| g.id == id))
+                    .map(|g| (On::Glyph { id: g.id.clone(), at: g.at }, (g.at, glyph_ball / transform.scale)));
+                let by_ray = by_glyph.or_else(|| {
+                    ray.filter(|_| free_of_sphere)
+                        .and_then(|(centre, radius)| edit::touched(app, centre, radius, &signs, self.on.as_ref()).map(|o| (o, (centre, radius))))
+                        .filter(|(o, _)| on.is_none() || !matches!(o, On::Profile { .. }))
+                });
                 self.on_by_ray = by_ray.is_some();
                 let (on, ball, choice) = match by_ray {
                     Some((o, at)) => (Some(o), Some(at), edit::Choice::One),
@@ -1236,10 +1328,12 @@ impl SketchEdit {
                 self.sketch_on = if model { among(sketch_on, &self.sketch_all) } else { None };
                 self.asked = key;
                 self.ray_asked = ray;
+                self.ray_glyph_asked = glyph_now;
             }
         } else {
             self.asked = None;
             self.ray_asked = None;
+            self.ray_glyph_asked = None;
         }
         // Where the selected body edges and corners land on the sketch's plane, for a relation
         // with the sketch: asked again only when the selection or the design changes. Touched
@@ -1413,10 +1507,19 @@ impl SketchEdit {
                         curves: solidcraft_vr::tune!(DRAG_SNAP_CURVE_DEGREES),
                         hold: solidcraft_vr::tune!(DRAG_SNAP_HOLD),
                     };
-                    let geometry = s.head.filter(|_| geometry_on).map(|head| edit::GeometrySnap {
+                    // Without the right trigger (and for the trigger's own drag): onto the sketch's
+                    // origin only, always, within its own reach (`ORIGIN_SNAP_DEGREES`).
+                    let origin_reach = solidcraft_ui_egui::vr_sketch_draw::Reach {
+                        points: solidcraft_vr::tune!(ORIGIN_SNAP_DEGREES),
+                        curves: 0.0,
+                        hold: solidcraft_vr::tune!(DRAG_SNAP_HOLD),
+                    };
+                    let origin_on = solidcraft_vr::tune!(ORIGIN_SNAP) > 0.5 && origin_reach.points > 0.0;
+                    let geometry = s.head.filter(|_| geometry_on || origin_on).map(|head| edit::GeometrySnap {
                         model: &self.model_snaps,
                         eye: transform.to_model(head),
-                        reach,
+                        reach: if geometry_on { reach } else { origin_reach },
+                        origin_only: !geometry_on,
                     });
                     again = edit::drag_to(app, &mut drag, at, now_snap.then_some(now_step), asked, geometry);
                     // A tick at each step the snapped drag takes (a point onto the next line of
@@ -1475,16 +1578,11 @@ impl SketchEdit {
                 }
                 let value = scrub.drag.value();
                 let wait = if scrub.busy { WRITE_BUSY } else { WRITE_EVERY };
+                // Gone over to the other side, the way taken at the grab stands: the end it moves
+                // goes on the same way in the room, so measuring it again on the flipped geometry
+                // (which turned it round, and the solver's share with it) is not done.
                 if value != scrub.written && s.now - scrub.wrote_at >= wait {
-                    let was = scrub.flipped;
                     self.write(app, &mut scrub, value, s.now);
-                    // Gone over to the other side: which end moves, and which way, is measured
-                    // again there, so what it measures still goes with the hand.
-                    if scrub.flipped != was
-                        && let (Some(at), Some(travel)) = (at, travel)
-                    {
-                        self.aim(app, &mut scrub, at, travel);
-                    }
                 }
                 self.press = Some(Press::Scrubbing(scrub));
             }
@@ -1552,26 +1650,10 @@ impl SketchEdit {
             busy: false,
             axis,
             flipped: false,
-            unit: number.unit,
             travel_from: 0.0,
             hand_from: at,
             reach,
         })
-    }
-
-    /// The scrub has gone over to the other side (or back), the hand at `at` (the design's units)
-    /// and its travel `travel`: which end of what it measures moves, and which way, measured again
-    /// there (`vr_sketch_edit::value_axis`'s dry run), the value as the drag counts it (below zero
-    /// on the other side) growing the way that end goes out, the travel going on from where it is.
-    /// The way it had stays when it cannot be measured.
-    fn aim(&self, app: &SolveApp, scrub: &mut Scrub, at: [f64; 3], travel: f64) {
-        let Some(old) = scrub.axis else { return };
-        let text = self.dims.iter().find(|d| d.id == scrub.constraint).map_or(at, |d| d.at);
-        let Some(new) = edit::value_axis(app, &scrub.constraint, text, scrub.unit, at, solidcraft_vr::tune!(SCRUB_PROBE)) else { return };
-        let way = if scrub.drag.value() < 0.0 { -1.0 } else { 1.0 };
-        scrub.axis = Some(edit::ValueAxis { axis: new.axis.map(|v| v * way), per: new.per, flips: old.flips });
-        scrub.travel_from = travel;
-        scrub.hand_from = at;
     }
 
     /// `value` written into the dimension `scrub` changes, as typed at its precision. Below zero
@@ -1968,6 +2050,42 @@ fn nearest(dims: &[edit::Shown], transform: &Transform, head: Option<[f64; 3]>) 
     nearest_of(dims.iter().map(|d| d.at), MAX_DIMS, transform, head)
 }
 
+/// `ons` with each closed shape among them taken whole (`vr_sketch_edit::shape`: its outer loop's
+/// curves and their ends with it), once each.
+fn whole_shapes(app: &SolveApp, ons: Vec<On>) -> Vec<On> {
+    let mut out: Vec<On> = Vec::new();
+    for on in &ons {
+        for o in edit::shape(app, on) {
+            if !out.iter().any(|x| x.same(&o)) {
+                out.push(o);
+            }
+        }
+    }
+    out
+}
+
+/// Of `glyphs` (each one's id and middle, the room), the one the ray from `from` along `way` (the
+/// room) passes within `radius` (metres) of, ahead of `from`: of several, the one whose middle is
+/// nearest the ray. Its id, and how far along the ray its middle is (metres).
+fn glyph_on_ray<'a>(glyphs: impl Iterator<Item = (&'a str, [f64; 3])>, from: [f64; 3], way: [f64; 3], radius: f64) -> Option<(&'a str, f64)> {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let length = dot(way, way).sqrt();
+    if !(length.is_finite() && length > 1e-12 && radius.is_finite() && radius > 0.0) {
+        return None;
+    }
+    let way = way.map(|v| v / length);
+    let mut best: Option<(&str, f64, f64)> = None;
+    for (id, at) in glyphs {
+        let to = [at[0] - from[0], at[1] - from[1], at[2] - from[2]];
+        let along = dot(to, way);
+        let off = (dot(to, to) - along * along).max(0.0).sqrt();
+        if along.is_finite() && along > 0.0 && off <= radius && best.is_none_or(|(_, o, _)| off < o) {
+            best = Some((id, off, along));
+        }
+    }
+    best.map(|(id, _, along)| (id, along))
+}
+
 /// The places among `ats` (the design's units) of those standing: all of them up to `most`, else
 /// the nearest the head, in their own order.
 fn nearest_of(ats: impl Iterator<Item = [f64; 3]>, most: usize, transform: &Transform, head: Option<[f64; 3]>) -> Vec<usize> {
@@ -2308,6 +2426,7 @@ mod tests {
             busy: false,
             left_on_panel: false,
             model,
+            aim: None,
         };
         edit.step(&mut h.app, step);
     }
@@ -2405,11 +2524,14 @@ mod tests {
             assert_eq!(on(&mut edit, &mut h, inside, choice).as_deref(), Some("profile"), "the closed shape alone: {choice:?}");
             assert_eq!(together(&edit), 0, "{choice:?}");
         }
-        // The closed shape alone is selected as the window's profile.
+        // The closed shape alone is taken whole: the window's profile, its four sides and its four
+        // corners.
         grip(&mut edit, &mut h, PRESSED, inside, false);
         on(&mut edit, &mut h, inside, Everything);
         grip(&mut edit, &mut h, UP, inside, false);
-        assert!(matches!(h.app.session.selection.as_slice(), [Sel::Profile { .. }]), "{:?}", h.app.session.selection);
+        let selection = &h.app.session.selection;
+        assert_eq!(selection.len(), 9, "{selection:?}");
+        assert_eq!(selection.iter().filter(|s| matches!(s, Sel::Profile { .. })).count(), 1, "{selection:?}");
         // 1.5 mm short of the end along the line, the 2 mm ball holds both: the smallest takes the
         // end alone, the next both, lit.
         let both = room([18.5, 0.3, 0.0]);
@@ -2425,8 +2547,8 @@ mod tests {
         assert!(!h.app.session.selection.iter().any(|s| matches!(s, Sel::Profile { .. })), "the shape selected before is replaced");
         // On the rectangle's corner at the next size: the corner and the whole chain of its sides
         // (all four, joined end to end), lit whole, no shape. At the largest: the corner, its two
-        // sides and the rectangle, its loop lit with them; added with the left grip held, the line
-        // and its end kept.
+        // sides and the rectangle, its loop lit with them; added with the left grip held (the
+        // rectangle whole: all four sides and corners), the line and its end kept.
         let corner = room([40.5, 0.5, 0.0]);
         on(&mut edit, &mut h, corner, PointsAndCurves);
         assert_eq!(together(&edit), 5, "the next size: the corner and its chain, no shape: {}", edit.json());
@@ -2439,9 +2561,9 @@ mod tests {
         on(&mut edit, &mut h, corner, Everything);
         grip(&mut edit, &mut h, UP, corner, true);
         assert_eq!(edit.json()["last"], "added");
-        assert_eq!(h.app.session.selection.len(), 6, "{:?}", h.app.session.selection);
+        assert_eq!(h.app.session.selection.len(), 11, "{:?}", h.app.session.selection);
         assert!(h.app.session.selection.iter().any(|s| matches!(s, Sel::Profile { .. })));
-        // Tapped again, all of it selected: those four go, the line and its end stay.
+        // Tapped again, all of it selected: the rectangle goes, the line and its end stay.
         grip(&mut edit, &mut h, PRESSED, corner, true);
         on(&mut edit, &mut h, corner, Everything);
         grip(&mut edit, &mut h, UP, corner, true);
@@ -2458,7 +2580,7 @@ mod tests {
         on(&mut edit, &mut h, corner, Everything);
         grip(&mut edit, &mut h, UP, corner, true);
         assert_eq!(edit.json()["last"], "added");
-        assert_eq!(h.app.session.selection.len(), 6, "{:?}", h.app.session.selection);
+        assert_eq!(h.app.session.selection.len(), 11, "{:?}", h.app.session.selection);
     }
 
     /// The left trigger held snaps a dragged point to the grid, a tick at each step it takes, and
@@ -3184,6 +3306,144 @@ mod tests {
         assert!(edit.vertices(Some(room([10.0, 0.0, 400.0])), [1.0; 3]).len() <= MARK_VERTICES);
     }
 
+    /// The Select tool's laser through a relation's glyph is on the glyph, before the curve and
+    /// the point its foot on the plane reaches, and ends there; a trigger tap selects it, B then
+    /// deletes it (one undo step). With anything else selected too, B is Back's as ever.
+    #[test]
+    fn the_select_laser_picks_a_glyph_first_and_b_deletes_the_selected_relations() {
+        use solidcraft_engine::Sel;
+        use solidcraft_engine::sketch::ConstraintKind;
+        let mut h = sketched();
+        let sid = h.app.session.active_sketch.unwrap();
+        let end =
+            h.app.session.doc.sketch(sid).unwrap().points.iter().find(|p| (p.pos.x - 20.0).abs() < 1e-9 && p.pos.y.abs() < 1e-9).unwrap().id.clone();
+        h.app.run("sketch.constraint.fix", json!({"entity": end})).unwrap();
+        let fix = held_sketch(&h).constraints.iter().find(|c| matches!(c.kind, ConstraintKind::Fix { .. })).unwrap().id.clone();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let away = room([10.0, 30.0, 0.0]);
+        frame(&mut edit, &mut h, away, &still, 0.0);
+        let glyph = edit.json()["glyphs"].as_array().unwrap().iter().find(|g| g["id"] == fix.as_str()).expect("the Fix stands").clone();
+        let at: Vec<f64> = glyph["at"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        // Where it stands in the room (as `dimensions`' places are given).
+        let target = [at[0], at[1], at[2]];
+        // The laser from above and to the side, through the glyph's middle (the room, metres); its
+        // foot on the plane there reaches the line's end too.
+        let from = [target[0] - 0.03, target[1] - 0.04, target[2] + 0.12];
+        let way = [0, 1, 2].map(|k| target[k] - from[k]);
+        let step = |edit: &mut SketchEdit, h: &mut Harness, now: f64| {
+            let model = Some(answered(edit, h, away, (now * 1000.0) as u64));
+            let s = Step {
+                ball: Some((away, RADIUS)),
+                ray: Some((target, 0.05)),
+                transform: Some(&PLACED),
+                hands: &still,
+                free: true,
+                head: Some(room([10.0, 0.0, 400.0])),
+                now,
+                choice: edit::Choice::One,
+                centre: 0,
+                busy: false,
+                left_on_panel: false,
+                model,
+                aim: Some((from, way)),
+            };
+            edit.step(&mut h.app, s);
+        };
+        step(&mut edit, &mut h, 0.1);
+        assert_eq!((edit.json()["on"]["kind"].as_str(), edit.json()["on"]["id"].as_str()), (Some("glyph"), Some(fix.as_str())), "{}", edit.json());
+        let length = way.iter().map(|v| v * v).sum::<f64>().sqrt();
+        assert!(edit.ray_stop().is_some_and(|t| (t - length).abs() < 1e-6), "the laser ends on it: {:?}", edit.ray_stop());
+        // A tap of the trigger selects it.
+        let tap = |edit: &mut SketchEdit, h: &mut Harness, now: f64| {
+            let mut b = PRESSED;
+            assert!(edit.take_right_trigger(&mut h.app, &mut b, Some(target), false, true, true), "the trigger's");
+            step(edit, h, now);
+            let mut b = UP;
+            edit.take_right_trigger(&mut h.app, &mut b, Some(target), false, true, true);
+            step(edit, h, now + 0.01);
+        };
+        tap(&mut edit, &mut h, 0.2);
+        assert_eq!(h.app.session.selection, vec![Sel::SketchConstraint { id: fix.clone() }]);
+        // With the line selected too, B is Back's.
+        let line = edit::touched(&h.app, [10.0, 0.0, 0.0], 1.0, &edit::Signs::default(), None).expect("the line");
+        assert!(edit::select(&mut h.app, &line, true));
+        assert_eq!(edit.back(&mut h.app), None, "B clears as ever");
+        assert!(held_sketch(&h).constraints.iter().any(|c| c.id == fix));
+        // The glyph alone selected: B deletes it, in one undo step.
+        h.app.run("select.set", json!({"items": [Sel::SketchConstraint { id: fix.clone() }]})).unwrap();
+        let depth = h.app.session.undo.len();
+        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_deleted")));
+        assert!(!held_sketch(&h).constraints.iter().any(|c| c.id == fix), "the relation is gone");
+        assert_eq!(h.app.session.undo.len(), depth + 1, "one undo step");
+        assert!(h.app.session.selection.is_empty());
+        // Nothing selected now: B is Back's again.
+        assert_eq!(edit.back(&mut h.app), None);
+    }
+
+    /// The Select tool's laser inside a closed shape, on none of its sides or corners: a trigger
+    /// tap selects the whole drawn shape (its sides and corners, and the shape for its tint); the
+    /// trigger held there again and B deletes all of it, its dimension and relations with it, in
+    /// one undo step.
+    #[test]
+    fn a_tap_inside_a_shape_takes_it_whole_and_b_held_on_it_deletes_it() {
+        use solidcraft_engine::Sel;
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.settle();
+        h.app.run("sketch.line", json!({"points": [[5, 5], [25, 5], [25, 15], [5, 15]], "closed": true})).unwrap();
+        h.settle();
+        let bottom = line_at(&h, [5.0, 5.0]);
+        h.app.run("sketch.dimension", json!({"entities": [bottom]})).unwrap();
+        h.settle();
+        let mut edit = SketchEdit::default();
+        let still = hands(false, 0.0);
+        let away = room([10.0, 60.0, 0.0]);
+        let inside = room([12.0, 9.0, 0.0]);
+        let step = |edit: &mut SketchEdit, h: &mut Harness, now: f64| {
+            let model = Some(answered(edit, h, away, (now * 1000.0) as u64));
+            let s = Step {
+                ball: Some((away, RADIUS)),
+                ray: Some((inside, 0.001)),
+                transform: Some(&PLACED),
+                hands: &still,
+                free: true,
+                head: Some(room([10.0, 0.0, 400.0])),
+                now,
+                choice: edit::Choice::One,
+                centre: 0,
+                busy: false,
+                left_on_panel: false,
+                model,
+                aim: None,
+            };
+            edit.step(&mut h.app, s);
+        };
+        step(&mut edit, &mut h, 0.0);
+        assert_eq!(edit.json()["on"]["kind"], "profile", "{}", edit.json());
+        let mut b = PRESSED;
+        edit.take_right_trigger(&mut h.app, &mut b, Some(inside), false, true, true);
+        step(&mut edit, &mut h, 0.1);
+        let mut b = UP;
+        edit.take_right_trigger(&mut h.app, &mut b, Some(inside), false, true, true);
+        step(&mut edit, &mut h, 0.2);
+        let selection = h.app.session.selection.clone();
+        let count = |f: fn(&Sel) -> bool| selection.iter().filter(|s| f(s)).count();
+        assert_eq!(count(|s| matches!(s, Sel::SketchCurve { .. })), 4, "its four sides: {selection:?}");
+        assert_eq!(count(|s| matches!(s, Sel::SketchPoint { .. })), 4, "its four corners: {selection:?}");
+        assert_eq!(count(|s| matches!(s, Sel::Profile { .. })), 1, "the shape, for its tint: {selection:?}");
+        // Held on it again, B: all of it goes, one undo step.
+        let depth = h.app.session.undo.len();
+        let mut b = PRESSED;
+        edit.take_right_trigger(&mut h.app, &mut b, Some(inside), false, true, true);
+        step(&mut edit, &mut h, 0.3);
+        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_deleted")));
+        let sk = held_sketch(&h);
+        assert!(sk.curves.is_empty(), "the shape is gone: {:?}", sk.curves);
+        assert!(sk.constraints.is_empty(), "its dimension and relations with it: {:?}", sk.constraints);
+        assert_eq!(h.app.session.undo.len(), depth + 1, "one undo step");
+    }
+
     /// From the tool arc the Dimension tool is a latch, said in the readout: picks go on until B,
     /// which takes back the one standing and then disarms; the left trigger held for the tool and
     /// let go leaves it disarmed.
@@ -3346,8 +3606,8 @@ mod tests {
     }
 
     /// A distance followed past zero goes on to the other side: what it measures crosses over (its
-    /// size written, flipped as a negative value typed in flips it) and keeps going with the hand,
-    /// which way the end it moves goes measured again there; the value shown is its size.
+    /// size written, flipped as a negative value typed in flips it) and keeps going with the hand
+    /// the way it took at the grab; the value shown is its size.
     #[test]
     fn the_value_follows_the_hand_through_zero_to_the_other_side() {
         let mut h = Harness::new();
@@ -3391,6 +3651,218 @@ mod tests {
         go(&mut edit, &mut h, -8.0);
         assert!((point_pos(&h, "p")[1] - 2.0).abs() < 1e-6, "and back over: {:?}", point_pos(&h, "p"));
         grip(&mut edit, &mut h, UP, hand(-8.0), false);
+    }
+
+    /// A line's length followed down through zero to the other side and back up again: the end
+    /// it moves goes with the hand both ways, with no stick at zero, no jump and no sign the wrong
+    /// way, with the snap off and on.
+    #[test]
+    fn a_length_followed_through_zero_and_back_goes_with_the_hand_both_ways() {
+        for snapping in [false, true] {
+            let mut h = Harness::new();
+            h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+            h.settle();
+            h.app.run("sketch.line", json!({"points":[[10,0],[50,0]]})).unwrap();
+            h.settle();
+            let line = line_at(&h, [50.0, 0.0]);
+            let start = {
+                let sk = held_sketch(&h);
+                sk.points.iter().find(|p| (p.pos.x - 10.0).abs() < 1e-9 && p.pos.y.abs() < 1e-9).map(|p| p.id.clone()).unwrap()
+            };
+            h.app.run("sketch.constraint.fix", json!({"entities": [start.clone()]})).unwrap();
+            h.app.run("sketch.dimension", json!({"entities": [line]})).unwrap();
+            h.settle();
+            let end_x = |h: &Harness| {
+                let sk = held_sketch(h);
+                let c = sk.curves.iter().find(|c| matches!(c.kind, solidcraft_engine::sketch::CurveKind::Line { .. })).unwrap();
+                let (a, b) = c.kind.ends().unwrap();
+                let (a, b) = (sk.point(a).unwrap(), sk.point(b).unwrap());
+                if sk.points.iter().position(|p| p.id == start) == c.kind.ends().map(|e| e.0) { b.x } else { a.x }
+            };
+            let mut edit = SketchEdit::default();
+            let still = hands(false, 0.0);
+            let snap = hands(true, 0.0);
+            frame(&mut edit, &mut h, room([70.0, 40.0, 0.0]), &still, 0.0);
+            let at: Vec<f64> = edit.json()["dimensions"][0]["at"].as_array().expect("standing").iter().map(|v| v.as_f64().unwrap()).collect();
+            let text = [at[0], at[1], at[2]];
+            frame(&mut edit, &mut h, text, &still, 0.1);
+            assert_eq!(edit.json()["on"]["kind"], "dimension", "{}", edit.json());
+            grip(&mut edit, &mut h, PRESSED, text, false);
+            // Along the line (x), a millimetre of hand a millimetre of length.
+            let hand = |dx_mm: f64| [text[0] + dx_mm / 1000.0 * PLACED.scale.recip() * PLACED.scale, text[1] + 0.02, text[2]];
+            let mut now = 0.2;
+            let mut seen = Vec::new();
+            for dx in [0.0, -10.0, -30.0, -38.0, -45.0, -50.0, -45.0, -38.0, -30.0, -10.0, 0.0] {
+                for _ in 0..3 {
+                    frame(&mut edit, &mut h, hand(dx), if snapping { &snap } else { &still }, now);
+                    grip(&mut edit, &mut h, DOWN, hand(dx), false);
+                    now += 0.1;
+                }
+                seen.push((dx, end_x(&h)));
+            }
+            grip(&mut edit, &mut h, UP, hand(0.0), false);
+            eprintln!("snapping {snapping}: {seen:?}");
+            // The end goes with the hand: down, through zero, and all the way back.
+            let (first, last) = (seen.first().map(|s| s.1), seen.last().map(|s| s.1));
+            assert!(first.zip(last).is_some_and(|(a, b)| (a - b).abs() < 1.5), "back where it began: {seen:?}");
+            for w in seen.windows(2) {
+                let (hand_moved, end_moved) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+                assert!(end_moved * hand_moved >= -1e-6, "the end went against the hand: {seen:?}");
+            }
+        }
+    }
+
+    /// A free rectangle (nothing fixed, both corners free to move) whose width between two corners
+    /// is followed through zero and back: the width goes with the hand both ways, one way all the
+    /// time, and comes back to where it began. Held at the text, or nearer the right corner, the
+    /// hand going left takes it over to the other side; held nearer the left corner, that corner
+    /// goes left with the hand and the width grows.
+    #[test]
+    fn a_free_rectangles_width_followed_through_zero_and_back_goes_with_the_hand() {
+        for (placing, grab_side) in [(false, 0.0), (true, 0.0), (false, 0.006), (false, -0.006), (true, 0.006)] {
+            let mut h = Harness::new();
+            h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+            h.settle();
+            h.app.run("sketch.line", json!({"points": [[5, 5], [25, 5], [25, 15], [5, 15]], "closed": true})).unwrap();
+            h.settle();
+            let (a, b) = (point_id(&h, [5.0, 5.0]), point_id(&h, [25.0, 5.0]));
+            let mut edit = SketchEdit::default();
+            if placing {
+                edit.draft = Some(edit::begin_draft(&mut h.app, vec![json!(a), json!(b.clone())]).unwrap());
+            } else {
+                h.app.run("sketch.dimension", json!({"entities": [a.clone(), b.clone()], "type": "horizontal"})).unwrap();
+            }
+            h.settle();
+            let width = |h: &Harness| point_pos(h, &b)[0] - point_pos(h, &a)[0];
+            let still = hands(false, 0.0);
+            frame(&mut edit, &mut h, room([70.0, 40.0, 0.0]), &still, 0.0);
+            let at: Vec<f64> = edit.json()["dimensions"][0]["at"].as_array().expect("standing").iter().map(|v| v.as_f64().unwrap()).collect();
+            let text = [at[0] + grab_side, at[1], at[2]];
+            frame(&mut edit, &mut h, text, &still, 0.1);
+            assert_eq!(edit.json()["on"]["kind"], "dimension", "{}", edit.json());
+            grip(&mut edit, &mut h, PRESSED, text, false);
+            let hand = |dx_mm: f64| [text[0] + dx_mm / 1000.0, text[1] + 0.02, text[2]];
+            let mut now = 0.2;
+            let mut seen = Vec::new();
+            let path = [0.0, -5.0, -10.0, -15.0, -18.0, -21.0, -25.0, -30.0, -35.0, -40.0, -35.0, -30.0, -25.0, -21.0, -18.0, -15.0, -10.0, -5.0, 0.0];
+            for dx in path {
+                for _ in 0..3 {
+                    frame(&mut edit, &mut h, hand(dx), &still, now);
+                    grip(&mut edit, &mut h, DOWN, hand(dx), false);
+                    now += 0.1;
+                }
+                seen.push((dx, width(&h)));
+            }
+            grip(&mut edit, &mut h, UP, hand(0.0), false);
+            eprintln!("placing {placing} side {grab_side}: {seen:?}");
+            let (first, last) = (seen[0].1, seen[seen.len() - 1].1);
+            assert!((first - last).abs() < 1.0, "placing {placing} side {grab_side}: back where it began: {seen:?}");
+            let way = if grab_side < 0.0 { -1.0 } else { 1.0 };
+            if way > 0.0 {
+                assert!(seen.iter().any(|s| s.1 < -1.0), "placing {placing} side {grab_side}: over to the other side: {seen:?}");
+            }
+            for w in seen.windows(2) {
+                let (hand_moved, grew) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+                assert!(grew * hand_moved * way >= -1e-6, "placing {placing} side {grab_side}: the width went against the hand: {seen:?}");
+            }
+        }
+    }
+
+    /// A rectangle's width, dimensioned between two of its corners (a distance and a horizontal
+    /// one), followed through zero to the other side and back up again, the snap off and on: the
+    /// corner it moves stays under the hand both ways.
+    #[test]
+    fn a_rectangles_width_followed_through_zero_and_back_stays_under_the_hand() {
+        let cases = [
+            ("distance", false, 0.0, false),
+            ("distance", true, 0.0, false),
+            ("horizontal", false, 0.3, false),
+            ("horizontal", true, 0.0, false),
+            ("distance", false, 0.3, false),
+            ("distance", false, 0.0, true),
+            ("distance", true, 0.0, true),
+            ("distance", false, 0.3, true),
+        ];
+        for (kind, snapping, off, placing) in cases {
+            let mut h = Harness::new();
+            h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+            h.settle();
+            h.app.run("sketch.line", json!({"points": [[0, 0], [20, 0], [20, 10], [0, 10]], "closed": true})).unwrap();
+            h.settle();
+            let (corner, moving) = (point_id(&h, [0.0, 0.0]), point_id(&h, [20.0, 0.0]));
+            let _ = h.app.run("sketch.constraint.fix", json!({"entities": [corner.clone()]}));
+            let _ = h.app.run("sketch.constraint.fix", json!({"entities": [point_id(&h, [0.0, 10.0])]}));
+            let mut edit = SketchEdit::default();
+            if placing {
+                edit.draft = Some(edit::begin_draft(&mut h.app, vec![json!(corner), json!(moving.clone())]).unwrap());
+            } else {
+                h.app.run("sketch.dimension", json!({"entities": [corner, moving.clone()], "type": kind})).unwrap();
+            }
+            h.settle();
+            let held = if snapping { hands(true, 0.0) } else { hands(false, 0.0) };
+            let still = hands(false, 0.0);
+            frame(&mut edit, &mut h, room([70.0, 40.0, 0.0]), &still, 0.0);
+            let at: Vec<f64> = edit.json()["dimensions"][0]["at"].as_array().expect("standing").iter().map(|v| v.as_f64().unwrap()).collect();
+            let text = [at[0], at[1], at[2]];
+            frame(&mut edit, &mut h, text, &still, 0.1);
+            assert_eq!(edit.json()["on"]["kind"], "dimension", "{}", edit.json());
+            grip(&mut edit, &mut h, PRESSED, text, false);
+            let hand = |dx_mm: f64| [text[0] + dx_mm / 1000.0, text[1] + 0.02, text[2]];
+            let mut now = 0.2;
+            let mut seen = Vec::new();
+            let path = [0.0, -5.0, -10.0, -15.0, -19.0, -20.0, -21.0, -25.0, -30.0, -35.0, -30.0, -25.0, -21.0, -20.0, -19.0, -15.0, -10.0, -5.0, 0.0];
+            for dx in path {
+                let dx = if dx == 0.0 { dx } else { dx + off };
+                for _ in 0..3 {
+                    frame(&mut edit, &mut h, hand(dx), &held, now);
+                    grip(&mut edit, &mut h, DOWN, hand(dx), false);
+                    now += 0.1;
+                }
+                seen.push((dx, point_pos(&h, &moving)[0]));
+            }
+            grip(&mut edit, &mut h, UP, hand(0.0), false);
+            for &(dx, x) in &seen {
+                // At zero exactly the corner may stay at the last value the sketch took.
+                let ease = if (20.0 + dx).abs() < 0.5 { 1.1 } else { 0.6 };
+                assert!((x - (20.0 + dx)).abs() < ease, "{kind}, snap {snapping}, placing {placing}: the corner off the hand at {dx}: {seen:?}");
+            }
+            // Over to the other side, let go, held again and brought back up: the corner goes with
+            // the hand from where it stands.
+            let to = |edit: &mut SketchEdit, h: &mut Harness, hand: &dyn Fn(f64) -> [f64; 3], dx: f64, now: &mut f64| {
+                for _ in 0..3 {
+                    frame(edit, h, hand(dx), &held, *now);
+                    grip(edit, h, DOWN, hand(dx), false);
+                    *now += 0.1;
+                }
+            };
+            frame(&mut edit, &mut h, text, &still, now);
+            grip(&mut edit, &mut h, PRESSED, text, false);
+            for dx in [0.0, -10.0, -20.0 + off, -30.0 + off] {
+                to(&mut edit, &mut h, &hand, dx, &mut now);
+            }
+            grip(&mut edit, &mut h, UP, hand(-30.0 + off), false);
+            let from = point_pos(&h, &moving)[0];
+            assert!((from - (-10.0 + off)).abs() < 0.6, "over: {from}");
+            frame(&mut edit, &mut h, room([70.0, 40.0, 0.0]), &still, now);
+            now += 0.1;
+            let at: Vec<f64> = edit.json()["dimensions"][0]["at"].as_array().expect("standing").iter().map(|v| v.as_f64().unwrap()).collect();
+            let again = [at[0], at[1], at[2]];
+            frame(&mut edit, &mut h, again, &still, now);
+            now += 0.1;
+            assert_eq!(edit.json()["on"]["kind"], "dimension", "{}", edit.json());
+            grip(&mut edit, &mut h, PRESSED, again, false);
+            let back = |dx_mm: f64| [again[0] + dx_mm / 1000.0, again[1] + 0.02, again[2]];
+            let mut up = Vec::new();
+            for dx in [0.0, 5.0, 9.0, 10.0, 11.0, 15.0, 20.0, 30.0] {
+                to(&mut edit, &mut h, &back, dx, &mut now);
+                up.push((dx, point_pos(&h, &moving)[0]));
+            }
+            grip(&mut edit, &mut h, UP, back(30.0), false);
+            for &(dx, x) in &up {
+                let ease = if (from + dx).abs() < 0.5 { 1.1 } else { 0.6 };
+                assert!((x - (from + dx)).abs() < ease, "{kind}, snap {snapping}, placing {placing}: held again, the corner off the hand at {dx}: {up:?}");
+            }
+        }
     }
 
     /// Held on a dimension's lines (away from its value) and moved, the dimension moves where it is
@@ -3587,7 +4059,9 @@ mod tests {
             kind
         };
         assert_eq!(press(&mut edit, &mut h, was, None, 0.0), "profile");
-        assert!(matches!(h.app.session.selection.as_slice(), [Sel::Profile { .. }]), "{:?}", h.app.session.selection);
+        // The closed shape whole: the shape, its four sides and its four corners.
+        let selection = &h.app.session.selection;
+        assert!(selection.len() == 9 && matches!(selection.first(), Some(Sel::Profile { .. })), "{selection:?}");
         let earlier = answered(&edit, &h, was, 1);
         assert!(matches!(earlier.on, Some(On::Model { corner: false, .. })), "the edge, where the ball was: {earlier:?}");
         assert_eq!(press(&mut edit, &mut h, here, Some(earlier), 0.1), "model_edge", "shown");

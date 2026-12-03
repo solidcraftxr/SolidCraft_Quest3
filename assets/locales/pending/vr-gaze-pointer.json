@@ -1,0 +1,9 @@
+{
+  "en": {
+    "prefs.vr.sec_experimental": "Experimental",
+    "prefs.vr.gaze_pointer": "Simulated eye-tracking pointer",
+    "prefs.vr.gaze_accuracy": "Accuracy",
+    "prefs.vr.gaze_error": "Simulate tracker error",
+    "prefs.vr.gaze_pointer_hint": "The middle of your view points in place of the right hand's laser, as an eye tracker would; the right hand's buttons act on what it is on. The ring shows the accuracy."
+  }
+}

@@ -39,6 +39,20 @@ pub(crate) struct Label {
     pub avoid: Option<[f64; 3]>,
     /// Being changed by a hand now: in the accent.
     pub lit: bool,
+    /// A live size of a shape being drawn: it stands by the point being placed, outside the shape
+    /// (`solidcraft_vr::labels::place_pinned`), not at `at`.
+    pub pinned: Option<Pinned>,
+}
+
+/// Where a live size of a shape being drawn stands ([`Label::pinned`]): by `cursor` (the point
+/// being placed, the room), on the side away from `interior` (a point inside the shape, or its
+/// other end), as `role` says (`None`: by the way its line runs as seen,
+/// `solidcraft_vr::labels::pin_role_of`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pinned {
+    pub cursor: [f64; 3],
+    pub interior: [f64; 3],
+    pub role: Option<maths::PinRole>,
 }
 
 /// The labels between frames: what each slot last said and when, the live value of a dimension
@@ -46,6 +60,10 @@ pub(crate) struct Label {
 #[derive(Default)]
 pub(crate) struct Labels {
     written: [Option<(String, f64)>; MAX_LABELS],
+    /// The sides each pinned label stood on last frame (`place_pinned`'s), kept against flicker.
+    sides: [Option<[f64; 2]>; MAX_LABELS],
+    /// Of the two sizes pinned by how they run, which stood across last frame (0 or 1).
+    across: Option<usize>,
     live: Option<(String, f64)>,
     tool: Option<(&'static str, f64)>,
 }
@@ -70,15 +88,51 @@ impl Labels {
     /// pointer's signs are.
     pub(crate) fn boards(&mut self, out: &mut [Option<Board>], first: usize, labels: &[Label], head: Option<[f64; 3]>, size: f64, now: f64) {
         let t = solidcraft_theme::Tokens::get();
+        // Two sizes pinned by how they run (a rectangle's width and height): always one across
+        // and one beside, the more level one across, swapping only clearly (`across_of_two`).
+        let auto: Vec<usize> = labels.iter().enumerate().filter(|(_, l)| l.pinned.is_some_and(|p| p.role.is_none())).map(|(k, _)| k).collect();
+        let mut roles: [Option<maths::PinRole>; MAX_LABELS] = [None; MAX_LABELS];
+        if let ([a, b], Some(head)) = (auto.as_slice(), head) {
+            let level = |k: usize| {
+                labels.get(k).and_then(|l| Some(maths::level_share(l.along?, l.pinned?.cursor, head))).unwrap_or(0.0)
+            };
+            let across = maths::across_of_two([level(*a), level(*b)], self.across.filter(|w| *w < 2));
+            self.across = Some(across);
+            for (n, k) in [*a, *b].into_iter().enumerate() {
+                if let Some(role) = roles.get_mut(k) {
+                    *role = Some(if n == across { maths::PinRole::Across } else { maths::PinRole::Beside });
+                }
+            }
+        } else {
+            self.across = None;
+        }
         for (k, written) in self.written.iter_mut().enumerate() {
             let Some(place) = out.get_mut(first + k) else { continue };
             let Some(label) = labels.get(k) else {
                 *place = None;
                 *written = None;
+                if let Some(s) = self.sides.get_mut(k) {
+                    *s = None;
+                }
                 continue;
             };
             let text = paced(written, label.text.clone(), now);
-            let placed = head.and_then(|head| maths::place(label.at, label.along, head, label.avoid, text.chars().count(), size));
+            let chars = text.chars().count();
+            let side = self.sides.get_mut(k);
+            let placed = head.and_then(|head| match label.pinned {
+                // A live size of a shape: by the point being placed, outside the shape.
+                Some(pin) => {
+                    let paired = roles.get(k).copied().flatten();
+                    let role = pin.role.or(paired).unwrap_or_else(|| label.along.map_or(maths::PinRole::Beside, |a| maths::pin_role_of(a, pin.cursor, head)));
+                    let was = side.as_ref().and_then(|s| **s);
+                    let (placed, now_side) = maths::place_pinned(pin.cursor, pin.interior, role, head, chars, size, was)?;
+                    if let Some(s) = side {
+                        *s = Some(now_side);
+                    }
+                    Some(placed)
+                }
+                None => maths::place(label.at, label.along, head, label.avoid, chars, size),
+            });
             let (fill, ink) = if label.lit { (t.accent, t.on_accent) } else { (t.nav_tip, t.nav_tip_ink) };
             *place = placed.map(|p| Board {
                 text,
@@ -146,7 +200,7 @@ mod tests {
     use super::*;
 
     fn label(text: &str, at: [f64; 3]) -> Label {
-        Label { text: text.into(), at, along: Some([1.0, 0.0, 0.0]), avoid: None, lit: false }
+        Label { text: text.into(), at, along: Some([1.0, 0.0, 0.0]), avoid: None, lit: false, pinned: None }
     }
 
     /// Labels become signs over everything beside what they name, turned to the head, the one

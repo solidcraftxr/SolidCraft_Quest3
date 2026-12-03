@@ -199,6 +199,8 @@ pub(crate) struct Handles {
     /// `maths::Arrow::turned`); and when the frame before was (seconds).
     flips: Vec<(Field, bool, f64)>,
     flipped_at: f64,
+    /// The pull is ended this frame by its hand's A or X ([`Handles::commit`]).
+    ending: bool,
 }
 
 /// A handle's unit as the pull's maths takes it.
@@ -261,6 +263,25 @@ impl Handles {
     /// Whether a hand pulls a handle: both sticks are then the pull's.
     pub(crate) fn pulling(&self) -> bool {
         self.pull.is_some()
+    }
+
+    /// Whether hand `i` pulls a handle (or is about to, a pull begun from outside).
+    pub(crate) fn pulls(&self, i: usize) -> bool {
+        self.pull.as_ref().is_some_and(|p| p.hand.min(1) == i) || self.begun.is_some_and(|(hand, _)| hand == i)
+    }
+
+    /// The pulling hand's A (right) or X (left) while it holds the pull: the value is taken where
+    /// the hand is this frame and the pull ends, as if let go (the next step writes it); its
+    /// trigger or grip then holds nothing until let go. The tool's OK is not asked: a later A or Y
+    /// does that. A pull begun from outside that has no handle yet is given up.
+    pub(crate) fn commit(&mut self, i: usize) {
+        if self.pull.as_ref().is_some_and(|p| p.hand.min(1) == i) {
+            self.ending = true;
+        }
+        if self.begun.is_some_and(|(hand, _)| hand == i) {
+            self.begun = None;
+            self.begun_held = None;
+        }
     }
 
     /// Hand `hand`, holding its grip, pulls the open dialog's `field` handle from now on, as if
@@ -363,10 +384,11 @@ impl Handles {
         // The pull going on.
         if let Some(pull) = self.pull.as_mut() {
             let other = 1 - pull.hand.min(1);
+            // Ended by the hand's A or X ([`Handles::commit`]) as by letting go.
             let held = match pull.by {
                 By::Ray | By::Trigger => self.select[pull.hand.min(1)],
                 By::Grab => self.grab[pull.hand.min(1)],
-            };
+            } && !std::mem::take(&mut self.ending);
             // Its handle is gone (the dialog closed, its picks or its field changed under it):
             // the pull ends with what was written.
             let limits = handles.iter().find(|h| h.field == pull.field && !h.locked()).map(|h| h.limits);
@@ -559,7 +581,7 @@ impl Handles {
                     (at, Some(along))
                 }
             };
-            return Some(crate::labels::Label { text, at, along, avoid, lit: true });
+            return Some(crate::labels::Label { text, at, along, avoid, lit: true, pinned: None });
         }
         let (hand, hit, touching) =
             [1, 0].into_iter().find_map(|i| self.hover[i].ray.map(|hit| (i, hit, false)).or(self.hover[i].touch.map(|hit| (i, hit, true))))?;
@@ -568,7 +590,7 @@ impl Handles {
             Look::Arrow(arrow) => (middle(arrow), Some(arrow.axis)),
             Look::Outline { .. } => (hit.on.at, hit.tangent),
         };
-        Some(crate::labels::Label { text: x.text.clone(), at, along, avoid: if touching { ball(hand) } else { None }, lit: false })
+        Some(crate::labels::Label { text: x.text.clone(), at, along, avoid: if touching { ball(hand) } else { None }, lit: false, pinned: None })
     }
 
     /// The value standing at the handle a hand pulls or is on, for the room (`labels`).

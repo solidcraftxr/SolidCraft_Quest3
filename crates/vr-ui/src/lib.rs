@@ -51,6 +51,7 @@ mod confirm;
 mod controllers;
 mod display;
 mod gpu_time;
+mod gaze;
 mod grab_sphere;
 mod handles;
 mod inputs;
@@ -352,6 +353,12 @@ pub struct Vr {
     origin_on_centre: bool,
     origin_detail: f64,
     origin_near: bool,
+    /// The simulated eye-tracking pointer's true gaze this frame, while it is on (`gaze`): the
+    /// right hand's aim is the gaze then.
+    gaze: Option<Pose>,
+    /// The right controller's own aim this frame (the gaze may stand in for it): where the tool
+    /// arc opens.
+    controller_aim: Option<Pose>,
     /// The left stick held out after it undid (or redid, `true`): when it did last, and whether it
     /// has repeated yet (for [`STICK_UNDO_REPEAT_DELAY`]).
     undo_held: Option<(bool, f64, bool)>,
@@ -392,6 +399,10 @@ pub struct Vr {
     belt_dwell: Option<(usize, f64, [f64; 3])>,
     belt_dwell_opened: bool,
     belt_list_seen: f64,
+    /// The hands' recent poses, for a release to commit where the hand was (`Rollback`).
+    rollback: Rollback,
+    /// The left X as last read, its press ending the left hand's pull of a handle.
+    commit_x_was: bool,
     /// Where each hand's ray stopped on the model last frame (the room) and the surface's normal
     /// there (the room, when known): where a grip going down takes hold.
     model_hits: [Option<([f64; 3], Option<[f64; 3]>)>; 2],
@@ -1411,6 +1422,8 @@ impl Vr {
             origin_on_centre: false,
             origin_detail: 0.0,
             origin_near: false,
+            gaze: None,
+            controller_aim: None,
             face_edit: None,
             face_lit: None,
             sketch_hovered: None,
@@ -1430,6 +1443,8 @@ impl Vr {
             belt_dwell: None,
             belt_dwell_opened: false,
             belt_list_seen: 0.0,
+            rollback: Rollback::default(),
+            commit_x_was: false,
             model_hits: [None; 2],
             grip_holds: [None; 2],
             ring_normals: [None; 2],
@@ -1775,14 +1790,32 @@ impl Vr {
         // button where it is something else's: the next drawing tool while the right trigger
         // holds a shape (`sketch_draw`), a Fillet turned into a Chamfer while the right grip
         // pulls it (`round`), and while the tool arc is arranged (the menu is not shown then).
-        let x_else = self.sketch_draw.holding() || self.round.takes_x(&self.handles) || arc_held(self.arc.as_ref()).is_some_and(|(_, pinned)| pinned);
+        // (And while the left hand pulls a handle: its X ends the pull, `Handles::commit`.)
+        let x_else = self.sketch_draw.holding()
+            || self.round.takes_x(&self.handles)
+            || arc_held(self.arc.as_ref()).is_some_and(|(_, pinned)| pinned)
+            || self.handles.pulls(Hand::Left.index());
         // The left stick's click shows the menu too, while no setting gives it an action.
         let left = Hand::Left.index();
         let click_bound = [&set.grab, &set.select, &set.put_back, &set.section, &set.undo, &set.redo, &set.tool_arc, &set.confirm, &set.back]
             .iter()
             .any(|binding| binding.reads(left, Input::StickClick));
         self.browser_menu.click_opens(!click_bound);
-        let hands = self.browser_menu.take(hands, x_else);
+        let mut hands = self.browser_menu.take(hands, x_else);
+        // The simulated eye-tracking pointer (Preferences › XR › VR › Experimental): the head's ray
+        // (wandering within the tracker's accuracy where its error is simulated) in place of the
+        // right hand's aim, here only, so everything that points with the right hand points with
+        // the gaze, and with it off nothing else changes (`gaze`). Before the roll-back, which then
+        // keeps the gaze's own history for a release.
+        self.gaze = set.gaze_pointer.then(|| frame.eyes.as_ref().map(gaze::head_aim)).flatten();
+        self.controller_aim = hands[Hand::Right.index()].aim;
+        if let Some(true_aim) = self.gaze {
+            let aim = if set.gaze_error { gaze::wandered(&true_aim, f64::from(set.gaze_accuracy), now) } else { true_aim };
+            hands[Hand::Right.index()].aim = Some(aim);
+        }
+        // A trigger or a grip let go this frame: its hand as it was just before the finger began
+        // to let go (`Rollback`), for everything its release commits.
+        let hands = self.rollback.apply(hands, now);
         // The render resolution and the display rate as set, dynamic resolution fed with the
         // frame before's work (`display`).
         self.display.frame(session, &set, now, waiting, waiting + self.times.waited);
@@ -1840,6 +1873,10 @@ impl Vr {
         }
         let asking = self.save_question.is_some();
         let mut answers = [[false; ACTIONS]; 2];
+        // The left trigger holding the Dimension tool in a sketch: the right laser's trigger picks
+        // for it as the grab sphere's grip does, whatever tool is in hand (not over a shape or a
+        // trim under way, which keep the trigger).
+        let laser_dimensions = self.sketch_edit.dimension_hold() && !self.sketch_draw.holding();
         for hand in Hand::BOTH {
             let i = hand.index();
             let bindings = [&set.grab, &set.select, &set.put_back, &set.section, &set.undo, &set.redo, &set.tool_arc, &set.confirm, &set.back];
@@ -1877,6 +1914,39 @@ impl Vr {
                     }
                 }
             }
+            // The right A while the right trigger or grip holds something whose release takes its
+            // result (a drawing, a trim, a drag or a value's change of the sketch, the dimension
+            // being placed, a pull of a handle): it takes it now, from this frame's pointer, and
+            // the later release does nothing more. That press of A is no Accept, relation, Finish
+            // or tool arc. The left X does the same for a pull the left hand holds.
+            let mut commit = false;
+            if i == grab_sphere::HAND && self.buttons[i][CONFIRM].pressed {
+                let drawing = self.sketch_draw.commits();
+                let editing = self.sketch_edit.commits();
+                let pulling = self.handles.pulls(i);
+                if drawing || editing || pulling {
+                    commit = drawing;
+                    if editing {
+                        let add = self.selecting.adding(i);
+                        self.sketch_edit.commit(app, add);
+                    }
+                    if pulling {
+                        self.handles.commit(i);
+                    }
+                    for k in [CONFIRM, TOOL_ARC] {
+                        self.buttons[i][k].pressed = false;
+                    }
+                    buzz(session, hand, Pulse::TICK);
+                }
+            }
+            if i == Hand::Left.index() {
+                let x = hands[i].primary;
+                let x_was = std::mem::replace(&mut self.commit_x_was, x);
+                if x && !x_was && self.handles.pulls(i) {
+                    self.handles.commit(i);
+                    buzz(session, hand, Pulse::TICK);
+                }
+            }
             // While a hand changes a number, the other hand's trigger is its snap: nothing else
             // reads it until it is let go (`number_scrub`).
             self.scrub.take_trigger(i, &mut self.buttons[i][SELECT]);
@@ -1891,6 +1961,8 @@ impl Vr {
             let draw = sketch_draw::Take {
                 app,
                 choice: self.pick_ring.as_ref().and_then(PickRing::choice),
+                dimension: i == grab_sphere::HAND && laser_dimensions,
+                commit,
                 free: !on_interface(&self.belt, &self.window_hover, &self.options, &self.browser_frame, i)
                     && !self.handles.on(i)
                     && !holding_arc(self.arc.as_ref(), i)
@@ -1916,7 +1988,9 @@ impl Vr {
                 // With the Select tool in hand the trigger does with the ray what the grip does
                 // with the sphere, on what the ray is on (`sketch_edit`); then it is no click
                 // watched for a pull into Extrude (`sketch_draw`).
-                let tool = self.sketch_draw.selecting(app);
+                // The same while the left trigger holds the Dimension tool, whatever tool is in
+                // hand: the ray's press is its pick.
+                let tool = self.sketch_draw.selecting(app) || laser_dimensions;
                 let ray = tool.then(|| sketch_ray_ball(app, self.transform.as_ref(), hands[i].aim.as_ref())).flatten();
                 if self.sketch_edit.take_right_trigger(app, &mut self.buttons[i][SELECT], ray.map(|(at, _)| at), add, free, tool) {
                     self.sketch_draw.drop_region();
@@ -2295,7 +2369,16 @@ impl Vr {
                 Reach::Faces => Choice::Everything,
             }
         };
-        let select_ray = if self.sketch_draw.selecting(app) { sketch_ray_ball(app, self.transform.as_ref(), hands[r].aim.as_ref()) } else { None };
+        let laser_dimensions = self.sketch_edit.dimension_hold() && !self.sketch_draw.holding();
+        let selecting = self.sketch_draw.selecting(app);
+        let select_ray = if selecting || laser_dimensions {
+            sketch_ray_ball(app, self.transform.as_ref(), hands[r].aim.as_ref())
+        } else {
+            None
+        };
+        // With Select in hand (never with a drawing tool), the right laser itself: the relations'
+        // glyphs are picked on it first.
+        let select_aim = hands[r].aim.filter(|_| selecting).and_then(|aim| aim.axes().map(|[_, _, back]| (aim.position, back.map(|v| -v))));
         let edit_step = sketch_edit::Step {
             ball: self.grab_sphere.ball(),
             ray: select_ray,
@@ -2309,8 +2392,11 @@ impl Vr {
             busy: right_busy,
             left_on_panel,
             model: self.grab_sphere.sketch_answer().cloned(),
+            aim: select_aim,
         };
         self.sketch_edit.step(app, edit_step);
+        // The tool ring shows the Dimension tool in hand while the left trigger holds it.
+        self.sketch_draw.dimension_held(self.sketch_edit.dimension_hold(), now);
         self.grab_sphere.on_sketch(self.sketch_edit.touching());
         let (pulse, said) = self.sketch_edit.felt();
         if let Some(pulse) = pulse {
@@ -2716,7 +2802,8 @@ impl Vr {
                 && !self.options.on(i)
                 && !self.browser_frame.on(i)
                 && self.section != Section::Held(i)
-                && let Some(aim) = hands[i].aim
+                // Opened at the controller even while the gaze points for it (`gaze`).
+                && let Some(aim) = if i == Hand::Right.index() && self.gaze.is_some() { self.controller_aim } else { hands[i].aim }
             {
                 // What a hand is on (this one's first) or the selection picks the arc's context
                 // (`vr_arc_contexts`); with none, the tab the headset's tools window shows, where
@@ -3598,11 +3685,33 @@ impl Vr {
             let t = self.transform.as_ref()?;
             Some((t.apply(at), normal.and_then(|n| room_direction(t, at, n))))
         });
+        // What a laser stops on that is drawn over the model: a relation's glyph under the Select
+        // tool's laser (the right one; over anything in front of it or behind), and the Origin
+        // widget's dot while the widget is drawn (a ball round the origin, `origin_widget::dot_stop`,
+        // where it is nearer than what else the laser stops on). The ring there faces the head.
+        let glyph_stop = self.sketch_edit.ray_stop().filter(|t| t.is_finite() && *t > 0.0);
+        let dot_drawn = app.viewport.headset_origin
+            && !solidcraft_ui_egui::vr_sketch_edit::in_sketch(app)
+            && !solidcraft_ui_egui::viewport::origin_planes_shown(app).is_empty();
+        let dot_stop: [Option<f64>; 2] = std::array::from_fn(|i| {
+            let (t, head) = (self.transform.as_ref().filter(|_| dot_drawn)?, head?);
+            let (from, way) = forward(i)?;
+            let origin = t.apply([0.0; 3]);
+            let radius = origin_widget::dot_radius(head, origin, origin_widget::half(t.scale) * t.scale, self.origin_snap);
+            origin_widget::dot_stop(from, way, origin, radius)
+        });
+        let mut overlay_won = [false; 2];
         let reach: [Option<f64>; 2] = std::array::from_fn(|i| {
             // Held on the model: as far along the ray as the held point is.
             if let Some((at, _)) = held_at[i] {
                 let (from, way) = forward(i)?;
                 return Some(vector::dot(vector::sub(at, from), way)).filter(|t| t.is_finite() && *t > 0.0);
+            }
+            if i == grab_sphere::HAND
+                && let Some(t) = glyph_stop
+            {
+                overlay_won[i] = true;
+                return Some(t);
             }
             let on_belt = self.belt.hover[i]
                 .map(|(_, t)| t)
@@ -3613,7 +3722,18 @@ impl Vr {
             let in_design = (design_hand == Some(i)).then_some(self.design_pointer.reach).flatten();
             // A ray on a handle on the model (or pulling one) stops there.
             let in_design = self.handles.reach(i).or(in_design);
-            in_design.or(self.pointer.pointed[i].as_ref().map(|p| p.reach)).or(on_belt).filter(|t| *t > 0.0)
+            let stops = in_design.or(self.pointer.pointed[i].as_ref().map(|p| p.reach)).or(on_belt).filter(|t| *t > 0.0);
+            match (stops, dot_stop[i]) {
+                (Some(t), Some(d)) if d < t => {
+                    overlay_won[i] = true;
+                    Some(d)
+                }
+                (None, Some(d)) => {
+                    overlay_won[i] = true;
+                    Some(d)
+                }
+                (stops, _) => stops,
+            }
         });
         // The normal of what each ray stops on, in the order `reach` takes them (display only, from
         // what the hit tests already found): on the model the face's (a sketch's plane, an origin
@@ -3680,7 +3800,7 @@ impl Vr {
             }
             let (from, way) = forward(i)?;
             let at = vector::add(from, vector::scale(way, reach[i]?));
-            if self.handles.reach(i).is_some() {
+            if self.handles.reach(i).is_some() || overlay_won[i] {
                 None
             } else if design_hand == Some(i) && self.design_pointer.reach.is_some() {
                 design_normal
@@ -3754,7 +3874,9 @@ impl Vr {
                 || self.options.hover[i].is_some()
                 || self.browser_frame.reach(i).is_some()
                 || self.options.frame.reach(i).is_some();
-            let drawn = !self.browser_menu.holds(i) && (on_panel || !(sketch_open && hand == Hand::Left));
+            // Nor from the right hand while the gaze points in its place (`gaze`).
+            let gazing = self.gaze.is_some() && hand == Hand::Right && !gaze::keeps_laser();
+            let drawn = !self.browser_menu.holds(i) && (on_panel || !(sketch_open && hand == Hand::Left)) && !gazing;
             HandInput { grip: hands[i].grip.filter(|_| !modelled[i]), aim: hands[i].aim.filter(|_| drawn), ..hands[i] }
         });
         let words = stick_words.map(|w| w.filter(|_| set.stick_labels));
@@ -4403,7 +4525,7 @@ impl Vr {
         // The design Origin as the corner widget (`origin_widget`), while it is the style.
         // Not in a sketch: there the sketch's own origin arrows stand alone (`sketch_edit`).
         let widget_shown = app.viewport.headset_origin && !solidcraft_ui_egui::vr_sketch_edit::in_sketch(app);
-        let (origin_marks, origin_fills) = match (widget_shown, self.transform, head) {
+        let (mut origin_marks, origin_fills) = match (widget_shown, self.transform, head) {
             (true, Some(t), Some(head)) => {
                 let look = OriginLook {
                     hover: self.origin_hover,
@@ -4417,6 +4539,12 @@ impl Vr {
             }
             _ => (Vec::new(), Vec::new()),
         };
+        // The gaze's ring and cross on the true gaze, as far as the right ray stops (`gaze`):
+        // drawn with the widget's lines, after them.
+        origin_marks.truncate(origin_widget::MAX_LINES);
+        if let (Some(aim), Some(head)) = (self.gaze.as_ref(), head) {
+            origin_marks.extend(gaze::vertices(head, aim, reach[Hand::Right.index()], f64::from(set.gaze_accuracy)));
+        }
         // Each cursor's ring (`cursor_ring`): at the point a grip holds on the model, solid for
         // the whole hold (the right one's collapsing as the trigger's hold on an armed face goes);
         // lying as the surface under it does.
@@ -4753,6 +4881,86 @@ fn degrees_between(a: [f64; 3], b: [f64; 3]) -> f64 {
     match (vector::unit(a), vector::unit(b)) {
         (Some(a), Some(b)) => vector::dot(a, b).clamp(-1.0, 1.0).acos().to_degrees(),
         _ => 180.0,
+    }
+}
+
+/// Letting go of a trigger or a grip moves the controller a little as the finger lets go: the
+/// frame it reads let go, its hand's aim and grip are taken from just before the finger began to
+/// let go ([`Rollback`]), so what a release commits (a point drawn, a drag ended, a pull's value)
+/// is where the hand was. On at 1 (a live switch); the analog value's high mark (a share of its
+/// peak during the press), the longest look back (seconds), the look back for a control that gives
+/// no analog value (seconds), and how much is kept (seconds).
+const ROLLBACK: f64 = 1.0;
+const ROLLBACK_HIGH: f64 = 0.9;
+const ROLLBACK_MOST_SECONDS: f64 = 0.12;
+const ROLLBACK_FIXED_SECONDS: f64 = 0.06;
+const ROLLBACK_KEEP_SECONDS: f64 = 0.25;
+
+/// One frame of a hand kept for [`Rollback`]: when, its aim and grip, its trigger and squeeze.
+type Sample = (f64, Option<Pose>, Option<Pose>, [f32; 2]);
+
+/// The hands' recent poses, and each trigger and grip as pressed (hysteresis as `Button`'s), its
+/// peak during the press, and whether it has ever read between nothing and full (analog).
+#[derive(Default)]
+struct Rollback {
+    samples: [std::collections::VecDeque<Sample>; 2],
+    down: [[bool; 2]; 2],
+    peak: [[f32; 2]; 2],
+    analog: [[bool; 2]; 2],
+}
+
+impl Rollback {
+    /// `hands` at `now` (seconds), with the aim and grip of a hand whose trigger or grip is let
+    /// go this frame taken from before the finger began to let go: the newest kept frame whose
+    /// value was at least [`ROLLBACK_HIGH`] of its peak during the press, no older than
+    /// [`ROLLBACK_MOST_SECONDS`] (else the oldest within that); for a control with no analog
+    /// value, [`ROLLBACK_FIXED_SECONDS`] back. Off ([`ROLLBACK`] at 0), `hands` as they are.
+    fn apply(&mut self, mut hands: [HandInput; 2], now: f64) -> [HandInput; 2] {
+        use solidcraft_xr::input::{PRESS, RELEASE};
+        let on = solidcraft_vr::tune!(ROLLBACK) > 0.5;
+        for (i, hand) in hands.iter_mut().enumerate() {
+            let (Some(samples), Some(down), Some(peak), Some(analog)) =
+                (self.samples.get_mut(i), self.down.get_mut(i), self.peak.get_mut(i), self.analog.get_mut(i))
+            else {
+                continue;
+            };
+            let values = [hand.trigger, hand.squeeze];
+            let mut back: Option<Sample> = None;
+            for c in 0..2 {
+                let v = values[c];
+                if v > 0.02 && v < 0.98 {
+                    analog[c] = true;
+                }
+                let was = down[c];
+                let is = if was { v > RELEASE } else { v >= PRESS };
+                if is {
+                    peak[c] = if was { peak[c].max(v) } else { v };
+                }
+                if was && !is && on {
+                    let found = if analog[c] {
+                        let high = f64::from(peak[c]) * solidcraft_vr::tune!(ROLLBACK_HIGH).clamp(0.0, 1.0);
+                        let oldest = now - solidcraft_vr::tune!(ROLLBACK_MOST_SECONDS).max(0.0);
+                        let within = || samples.iter().filter(|s| s.0 >= oldest);
+                        within().rev().find(|s| f64::from(s.3[c]) >= high).or_else(|| within().next()).copied()
+                    } else {
+                        let at = now - solidcraft_vr::tune!(ROLLBACK_FIXED_SECONDS).max(0.0);
+                        samples.iter().rev().find(|s| s.0 <= at).or(samples.front()).copied()
+                    };
+                    back = back.or(found);
+                }
+                down[c] = is;
+            }
+            samples.push_back((now, hand.aim, hand.grip, values));
+            let keep = now - solidcraft_vr::tune!(ROLLBACK_KEEP_SECONDS).max(0.05);
+            while samples.front().is_some_and(|s| s.0 < keep) {
+                samples.pop_front();
+            }
+            if let Some((_, aim, grip, _)) = back {
+                hand.aim = aim.or(hand.aim);
+                hand.grip = grip.or(hand.grip);
+            }
+        }
+        hands
     }
 }
 
@@ -7243,7 +7451,7 @@ impl Gpu {
         // whose bent rays end on their cards, keep the ball, drawn over them), then its
         // see-through fills, the farthest first.
         let origin_from = vertices.len().min(MARK_VERTICES);
-        vertices.extend(scene.origin.iter().take(origin_widget::MAX_LINES));
+        vertices.extend(scene.origin.iter().take(origin_widget::MAX_LINES + gaze::MAX_VERTICES));
         if let Some(head) = scene.head {
             for (i, end) in ends.iter_mut().enumerate() {
                 let bent = scene.arc_pointer.is_some_and(|(hand, _)| hand == i) || (menu_ray.is_some() && i == browser_menu::HAND);

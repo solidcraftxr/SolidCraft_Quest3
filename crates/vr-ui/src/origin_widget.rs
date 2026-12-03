@@ -367,8 +367,7 @@ pub(crate) fn vertices(w: &Widget<'_>) -> (Vec<Vertex>, Vec<Vertex>) {
         if let Some(side) = side {
             let up = cross(side, toward);
             // Snapped to (a plane selected, the cursor on the origin): bigger, in the hover colour.
-            let grow = if w.snap { solidcraft_vr::tune!(SNAP_GROW).max(1.0) } else { 1.0 };
-            let radius = half_width(w.head, origin, solidcraft_vr::tune!(DOT_DEGREES)).min(solidcraft_vr::tune!(DOT_MOST) * room_l * 0.5) * grow;
+            let radius = dot_radius(w.head, origin, room_l, w.snap);
             let rim = half_width(w.head, origin, solidcraft_vr::tune!(DOT_RIM_DEGREES) * 2.0).min(radius);
             const PIECES: usize = 24;
             let ring = |r: f64, k: usize| {
@@ -661,6 +660,39 @@ pub(crate) fn opens(from: [f64; 3], way: [f64; 3], origin: [f64; 3], half_room: 
     let along = dot(to, way);
     let off = sub(to, scale(way, along));
     along > 0.0 && dot(off, off).sqrt() <= solidcraft_vr::tune!(OPEN_REACH).max(0.0) * half_room
+}
+
+/// The origin's dot as a laser stops on it: a ball round the origin of the dot's drawn radius
+/// times this, so a laser on the dot, or just off its rim, ends on it.
+const DOT_HIT: f64 = 1.3;
+
+/// The origin's dot's radius as drawn (the room, metres): [`DOT_DEGREES`] across seen from `head`
+/// at `origin` (one size to the eye), at most [`DOT_MOST`] of L (`room_l`, metres) across, and
+/// [`SNAP_GROW`] times that while the cursor snaps to it (`snap`).
+pub(crate) fn dot_radius(head: [f64; 3], origin: [f64; 3], room_l: f64, snap: bool) -> f64 {
+    let grow = if snap { solidcraft_vr::tune!(SNAP_GROW).max(1.0) } else { 1.0 };
+    half_width(head, origin, solidcraft_vr::tune!(DOT_DEGREES)).min(solidcraft_vr::tune!(DOT_MOST) * room_l * 0.5) * grow
+}
+
+/// How far along the ray from `from` along `way` (the room) it meets the ball round `origin` of
+/// the dot's drawn `radius` (metres) times [`DOT_HIT`]: its near surface, ahead of `from` (`from`
+/// inside it, where it is). `None` where the ray passes by, or the ball is behind.
+pub(crate) fn dot_stop(from: [f64; 3], way: [f64; 3], origin: [f64; 3], radius: f64) -> Option<f64> {
+    let way = unit(way)?;
+    let r = radius * solidcraft_vr::tune!(DOT_HIT).max(0.0);
+    if !(r.is_finite() && r > 0.0) {
+        return None;
+    }
+    let to = sub(origin, from);
+    let along = dot(to, way);
+    let off2 = dot(to, to) - along * along;
+    let inside = r * r - off2;
+    if !(inside.is_finite() && inside >= 0.0) {
+        return None;
+    }
+    let near = along - inside.sqrt();
+    let stop = if near > 0.0 { near } else { along + inside.sqrt() };
+    (stop.is_finite() && stop > 0.0).then_some(near.max(0.0))
 }
 
 /// Whether the ray from `from` along `way` (the room) passes within the centre region round
