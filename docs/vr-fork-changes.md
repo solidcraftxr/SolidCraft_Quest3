@@ -1,0 +1,1163 @@
+# SolidCraft VR fork: changes relative to upstream SolidCraft
+
+Reference change log for the SolidCraft VR fork: what it changes relative to upstream
+[tangency-labs/solidcraft](https://github.com/tangency-labs/solidcraft), and why. Written
+2026-12-03 from the fork's commit `e35f64f253` (branch `vr/update-0.54`), read-only.
+
+Three later commits are described only here and in the sections they touch. `1d830f738a`: the
+everyday Android manifest targets API level 34 (with `xtask/src/headset.rs` adjusted to match),
+the gaze pointer's messages at the hand are placed at the real controller, and the placements
+round the controller are hand-set values (Section 5, item 8). `88acacda94`: upstream's GitHub
+workflows are removed from this copy (Section 5, item 11). The commit after it adds this file.
+The fork's own commits carry the project's contact address; their hashes here are the current
+ones.
+
+Readers: developers who know SolidCraft but have not seen this fork. Section 2 is the checklist
+for every upstream upgrade.
+
+**Contents**
+
+1. [Summary](#1-summary)
+2. [Changes to upstream's own files](#2-changes-to-upstreams-own-files)
+3. [Additions that exist only in the fork](#3-additions-that-exist-only-in-the-fork)
+4. [Behaviour that deliberately differs from desktop SolidCraft](#4-behaviour-that-deliberately-differs-from-desktop-solidcraft)
+5. [Where the fork is behind upstream's rules](#5-where-the-fork-is-behind-upstreams-rules)
+6. [How to keep this document current](#6-how-to-keep-this-document-current)
+
+---
+
+## 1. Summary
+
+### What the fork is
+
+SolidCraft VR is a standalone Meta Quest version of SolidCraft. The whole SolidCraft app
+(`SolveApp`, with its engine, commands, timeline, sketch solver and kernel) runs inside the
+headset on a window nobody sees. The headset shows the design in the room. The user works it
+with VR controls built for the purpose: pointers, a grab sphere, handles on the model, and menus
+at the hands.
+
+The same VR interface also runs in two other places:
+- the desktop app's VR view, over PC VR (Quest Link, SteamVR);
+- a PC build of the headset app (`solidcraft-headset-pc`).
+
+The fork's owner has stated where the work is heading:
+- Tools should work as handles on the model ("digital clay"), not as menus where you type values
+  and press OK. Extrude by push and pull was the first.
+- The headset's interface is made for VR. The hidden desktop window only runs SolidCraft's
+  logic, and anything it draws that the headset never shows can go.
+- Longer term, the desktop dialogs are to be replaced one tool at a time by VR controls that
+  call engine commands directly.
+- The app must keep running on a Quest 2, although it has only been tried on a Quest 3.
+- The owner plans a private alpha on Meta's release channel. The tooling is in the repository
+  (Section 3.13), but nothing has been published.
+
+### What it is built on
+
+| Name used here | Commit | What it is |
+|---|---|---|
+| **base** | `2e93c0a4f` (2026-11-22) | upstream `main` where PR #18712 branched off |
+| **PR** | `vr/base` = `d3a3b060e` | base plus the 24 commits of upstream pull request #18712 ("VR viewer", by another contributor, not merged upstream) |
+| **upstream** | `c8cf30aaf` = tag `v0.54.1` (2026-12-02) | upstream release 0.54.1, 13,192 commits after base; merged into the fork as `2f7392721` |
+| **fork** | `e35f64f253` | the fork's tip: 13 commits of its own plus 4 merges, on top of the PR |
+
+PR #18712 added a desktop VR viewer:
+- an OpenXR session (`crates/xr`);
+- view maths and grab (`crates/vr`);
+- part picking, a ring menu and a belt (`apps/solidcraft/src/vr*.rs`);
+- VR settings (`crates/ui-egui/src/vr_settings.rs`, `vr_pick.rs`, `vr_browser.rs`);
+- `docs/vr.md`.
+
+**That work is not this fork's.** It is described only where the fork changed it further.
+
+The fork's own work is everything in `vr/base..e35f64f253` that is not upstream's:
+
+| Commit | What |
+|---|---|
+| `1a5c5b3e8` | First snapshot of the fork's work (2026-11-26 to 12-01): the headset app, `crates/vr-ui`, the modelling interface, and the engine and UI hooks |
+| `973ef86de`, `1f612bca5` | Merge with upstream 0.53.0, and the fixes for what upstream had moved |
+| `c2f99b3d6`, `366b58d1c` | The hidden window paints only for screenshots; merged into the upgrade |
+| `251e854e5`, `9da41f2c1`, `5cf7df014`, `b85d5d6fa`, `909808497`, `08d2bb639` | Fixes after the 0.53 upgrade (tests, lost device, second-view culling, lints, icon list), merged |
+| `1af4456c5`, `badb18ae7`, `492304868` | Interface work: Browser menu, tool picker, sketch tool ring, top bar, standard views, button scheme, origin widget, Select and Trim, History list, store build |
+| `1aa1b6359` | Laser dimensioning, release roll-back, whole-shape select, relation icon picking, origin snap while dragging, dimension scrub direction fix, live size labels, and an experimental simulated eye-tracking pointer |
+| `2f7392721` | Merge with upstream 0.54.1 |
+| `e35f64f253` | The headset's start-up calls `kernel::rigor::follow_designs()`, as the desktop app does since 0.54 |
+
+### Upgrade history
+
+| Upstream | Merge | Upstream commits | Text conflicts | Compile errors | Follow-up |
+|---|---|---:|---|---|---|
+| 0.53.0 (`2c1495dd3`) | `973ef86de` | 12,233 since base | 24 files, 47 hunks (merge message) | 25, as reported by the agent that ran the merge; fixed in `1f612bca5` | `c2f99b3d6`, the fixes merged in `08d2bb639` |
+| 0.54.1 (`c8cf30aaf`) | `2f7392721` | 959 since 0.53.0 | 2 files: `crates/ui-kit/src/fields.rs`, `xtask/src/layers.rs` (merge message); 32 files changed on both sides | none, as reported | one behaviour fix: `follow_designs` (`e35f64f253`) |
+
+The 0.54.1 merge message records that upstream did not touch any function the fork rewrites in
+place, apart from the split of `editor_reserving` described in Section 2.6.
+
+### How big the difference is
+
+All numbers are measured; Section 6 gives the commands.
+
+How the lines are counted:
+- Line counts are raw `git diff --numstat`.
+- Ignoring whitespace and line endings changes only two files, by 2 and 5 lines.
+- "Tests" means files named `*_tests.rs`, plus the inline `#[cfg(test)] mod … { … }` blocks inside
+  other Rust files.
+- Everything else counts as production code, including manifests and the docs in mixed rows.
+
+| Group (against upstream `c8cf30aaf`) | Files | Production +/− | Tests +/− |
+|---|---:|---:|---:|
+| Upstream files changed **only by the fork** | 34 | +882 / −75 | +497 / −49 |
+| Upstream files changed by **both the PR and the fork** (combined diff) | 12 | +1,008 / −84 | +392 / −0 |
+| … of which the fork's own commits changed (sum over its commits) | 12 | +621 / −37 | +71 / −0 |
+| Upstream files changed **only by the PR** (not the fork's) | 17 | +194 / −18 | +84 / −1 |
+| **New files added by the fork:** Rust code and build files | 79 | +46,736 | +19,296 |
+| New files: UI strings (`assets/locales/pending`, 37 files, 304 English strings) and attribution (`attribution/pending`, 3 files) | 40 | +2,904 (1,222 strings, 1,682 attribution) | — |
+| New files: 3D tool icons (`assets/Icons-3D/sculpted`, 891 `.glb` plus manifests and reports) | 904 | 16.2 MB | — |
+
+The PR's own files changed further by the fork (against `vr/base`):
+
+| Group | Files | Production +/− | Tests +/− |
+|---|---:|---:|---:|
+| PR files modified by the fork (Rust and manifests) | 19 | +2,852 / −529 | +1,323 / −185 |
+| `docs/vr.md` (the PR's guide, mostly rewritten) | 1 | +1,793 / −70 | — |
+| `assets/locales/pending/vr-pick.json` (ring menu strings removed) | 1 | +15 / −359 | — |
+| PR files deleted by the fork (the desktop VR view moved into `crates/vr-ui`; ring menu; press timing) | 9 | −4,735 | −1,588 |
+| PR files left unchanged | 12 | — | — |
+
+The 79 new code files break down by crate:
+
+| Crate | Files | Production | Tests |
+|---|---:|---:|---:|
+| `crates/vr-ui` | 33 | +27,078 | +10,118 |
+| `crates/vr` | 15 | +8,294 | +4,769 |
+| `crates/ui-egui/src/vr_*.rs` and `prefs/fields/xr.rs` | 17 | +8,225 | +3,852 |
+| `apps/solidcraft-headset` | 10 | +1,879 | +474 |
+| `xtask/src/headset.rs` | 1 | +846 | +47 |
+| `crates/ui-kit/src/hand_scrub.rs` | 1 | +255 | — |
+| `crates/xr` | 2 | +159 | +36 |
+
+Part of `crates/vr-ui` is moved code, not new code. 3,478 of the 4,442 non-trivial lines (78 %)
+of the PR's deleted desktop VR files reappear there word for word.
+
+### What a maintainer most needs to know
+
+1. **Some upstream functions are rewritten in place.** These collide on every merge where
+   upstream touches them:
+   - `crates/ui-egui/src/tools.rs`: `paint_preview_curve` and `preview` now route through new
+     path callbacks (`preview_curve_paths`, `sampled_preview_paths`).
+   - `crates/ui-egui/src/recovery_ui.rs`: `show` and `confirm_discard_all` answer through a new
+     `choose`.
+   - `crates/ui-egui/src/viewport.rs`: `origin_planes` is split in two, and there are eleven
+     edits scattered elsewhere in the file.
+   - `crates/ui-egui/src/gpu.rs`: the test helper `paint_egui_output_in` is cut out into
+     `paint_output`.
+   - `crates/ui-egui/src/prefs.rs`: part of `show` is cut out into `settings_edited`.
+   - `crates/engine/src/recovery.rs`: `data_dir`, `cache_dir` and `default_dir`.
+   - `crates/engine/src/cmd/sketch.rs`: `drag_frame`.
+   - `crates/engine/src/cmd/sketch_selection.rs`: `kinds_fit`.
+   - `crates/ui-kit/src/fields.rs`: `editor_with` (upstream 0.54 split it out of
+     `editor_reserving`, which is now a wrapper) and `bounded_number_field`.
+   - `crates/ui-egui/src/lib.rs`: `ui`.
+
+   The busiest of these files upstream, counted as non-merge commits from base to 0.53.0 plus
+   0.53.0 to 0.54.1:
+
+   | File | Commits |
+   |---|---|
+   | `dialogs.rs` | 246 + 11 |
+   | `lib.rs` | 202 + 17 |
+   | `prefs.rs` | 158 + 3 |
+   | `viewport.rs` | 153 + 6 |
+2. **Two changes reach the plain desktop app:**
+   - A selection of one sketch entity plus one body edge or vertex now offers and applies
+     relations (Parallel, Coincident…) from the ribbon and the quick menu.
+   - Delete Sketch Entities, started while part of the open sketch is selected, deletes the
+     selection.
+
+   Everything else is switched off on the desktop. It is gated by a flag (`chrome_hidden`,
+   `viewport.stereo.*`, `viewport.headset_*`), by `cfg(target_os = "android")`, or by being code
+   that runs only when a headset host calls it.
+3. **Compile breaks without text conflicts.** About 12,000 lines of the fork's code live inside
+   upstream's `ui-egui` crate (`crates/ui-egui/src/vr_*.rs`) and call its crate-private
+   functions. Text merges of those files never conflict, but any upgrade can break them.
+   - The 0.53.0 merge needed `1f612bca5` for exactly this: the signatures of `face_candidates`,
+     `from_slope_height` and `Camera` had changed, and `glyph_letter` had been removed.
+   - The 0.54.1 merge needed no such fix. It did need a start-up call that compiles either way:
+     without `follow_designs`, every design is built in the certified, slower mode.
+4. **The fork is behind upstream's quality rules** (Section 5). Since the 0.53 upgrade, work has
+   been done in a "fast lane" (compile and headset build only). As a result:
+   - several tests are known to fail, and two tests were deleted;
+   - `docs/vr.md` no longer matches the button scheme;
+   - 18 string files are English only;
+   - 781 attribution rows name files that are not in the repository.
+
+---
+
+## 2. Changes to upstream's own files
+
+This section covers every file that exists in upstream 0.54.1 and differs in the fork. It leaves
+out the files that only PR #18712 changed; those are listed in Section 2.9. For files that both
+the PR and the fork changed, only the fork's part is described.
+
+The file lists are the same as at 0.53.0: 34 files changed only by the fork, 12 shared with the
+PR, and 17 changed only by the PR. The 0.54.1 merge carried the fork's lines over unchanged,
+except in `fields.rs`.
+
+Each entry gives the following:
+- **Lines**: the raw diff against upstream for that file. For a shared file, the fork's share is
+  the sum of its own commits' diffs.
+- **Upstream activity**: upstream non-merge commits that touched the file, written as "base to
+  0.53.0 + 0.53.0 to 0.54.1". It shows how often the file moves.
+- **Invasiveness**, one of:
+  - visibility only;
+  - hook: a flag, field, `cfg` or call that does nothing on the desktop;
+  - addition: new functions in an upstream file;
+  - rewrite: upstream's own function reshaped;
+  - scattered: several unrelated edits in one file.
+- **Callers**: the fork files that use the change. "docs/vr.md" names the section of the VR guide
+  that describes the behaviour.
+
+### 2.1 Workspace, build and the desktop app
+
+**`Cargo.toml`** (shared with the PR). Fork's lines: +11. Upstream activity: 28 + 5.
+- What:
+  - The workspace dependency `solidcraft-vr-ui = { path = "crates/vr-ui" }`, next to the PR's
+    `solidcraft-xr` and `solidcraft-vr`.
+  - A new `[profile.headset-store]`: release, with no debug information and symbols stripped.
+- Why:
+  - The VR interface became its own crate, shared by the desktop app's VR view and the headset
+    app ("shared rather than copied", docs/vr.md "Standalone headsets").
+  - The profile keeps the store package small: "the line tables alone are most of the library"
+    (comment, `492304868`).
+- Invasiveness: additions inside the PR's block, plus one profile section.
+- To stop colliding: leave it. Profiles must live in the workspace root.
+
+**`Cargo.lock`** (shared). Fork's lines: +66. Upstream activity: 101 + 19.
+- What: new packages `android_log-sys`, `android_logger`, `env_filter`, `solidcraft-headset` and
+  `solidcraft-vr-ui`, with their dependency lists. The PR's packages are `libloading`, `openxr`,
+  `openxr-sys`, `solidcraft-vr` and `solidcraft-xr`.
+- Why: the headset app (its Android logger) and the `vr-ui` crate.
+- To stop colliding: never resolve it by hand. Take upstream's file and let cargo regenerate it;
+  both merges did this.
+
+**`apps/solidcraft/Cargo.toml`** (shared). Fork's lines: +2. Upstream activity: 15 + 1.
+- What: `solidcraft-vr-ui` added to the PR's Windows/Linux dependency block.
+- Why: the desktop VR view now comes from that crate.
+- Invasiveness: hook. Leave it.
+
+**`apps/solidcraft/src/main.rs`** (shared). Fork's lines: +15 / −5. Upstream activity: 80 + 3.
+- What:
+  - `use solidcraft_vr_ui as vr;` replaces the PR's `mod vr;`, so the PR's `vr::…` calls keep
+    working after the move.
+  - `vr.take_keys(raw)` in the app's raw input hook, placed before the space mouse and before
+    upstream's `raw_input_hook_with_pointers(...)` call. Keys typed while a field of the
+    headset's window has focus go to that field, not to the window's shortcuts.
+  - `services()` fills the two new `Services` fields (`vr_display`, `vr_controller_inputs`).
+  - The in-process lost-device recovery, new in 0.53, is skipped whenever the window draws on
+    the device the VR runtime made (`Vr::runtime_device`, `9da41f2c1`). Before, it was skipped
+    only while a session was open.
+- Why:
+  - The move: the headset app runs the same VR view (docs/vr.md "Standalone headsets").
+  - The keys: "the desktop's keyboard types into it and its keys do nothing else" (docs/vr.md
+    "The tools").
+  - The device (`9da41f2c1` message): a device the runtime made cannot be remade from the
+    window's own setup, so the app closes and restarts.
+- Invasiveness: scattered small hooks. Most of the file's 18 changed regions are the PR's, and
+  the fork's lines sit inside or next to them.
+- To stop colliding: gather the PR's and the fork's `Services` VR fields into one struct the fork
+  owns.
+
+**`xtask/src/main.rs`** (fork only). +15. Upstream activity: 20 + 1.
+- What: `mod headset;`, the help text for `headset [build | install | run | log | control]`
+  with `--store` and `inspect`, and the dispatch line.
+- Why: `xtask/src/headset.rs` packs and signs the Quest package without Gradle (Section 3.13).
+- Invasiveness: addition.
+- To stop colliding: leave it. Alternatively, a cargo alias or binary owned by the fork would
+  take it out of upstream's xtask.
+
+**`xtask/src/layers.rs`** (shared). Fork's lines: +5. Upstream activity: 12 + 6.
+- What: the crates `headset` and `vr-ui` are listed as `Exempt`. The PR lists `xr` and `vr` as
+  layer 5.
+- Why: otherwise the layering check rejects the new crates.
+- Invasiveness: hook.
+- Note: this file conflicted in the 0.54.1 merge. Both sides had added an intra-layer order and a
+  doc sentence, and both were kept (`cadmpeg` before `io`, then the PR's `xr` before `vr`). The
+  conflict came from the PR's lines, not the fork's.
+
+### 2.2 `crates/engine`
+
+**`sketch.drag` takes a `turn`.**
+
+| File | Lines | Upstream activity | Change |
+|---|---|---|---|
+| `crates/engine/src/cmd/sketch.rs` | +48 / −8 | 42 + 6 | `struct Turn`; in `drag_frame`: a refusal on drawing sheets, parsing, the turn after the move, and `turned` in the reply; the command's parameter text |
+| `crates/engine/src/cmd/sketch_drag.rs` | +107 / −1 | 0 + 0 | `Path::Turn` (and its arms in `length`, `points` and `apply`), `Turned`, `turn_entity`, `plan_turn` |
+| `crates/engine/src/schema/sketch_session.rs` | +19 | 5 + 0 | `DragParams::turn` and its deserializer, `DragResult::turned` |
+| `crates/engine/src/schema/sketch_session_tests.rs` | +4 / −1 (test) | 5 + 1 | the schema key list, and accepted and refused `turn` values |
+| `crates/engine/src/cmd/sketch_drag_live_tests.rs` | +61 (test) | 0 + 1 | `a_drag_turns_what_it_moves_about_the_grab_as_far_as_the_constraints_let_it` |
+
+- What: after the move, the dragged geometry turns counter-clockwise about the grabbed position,
+  as far as the constraints allow. The geometry is a line or spline, or a selection dragged with
+  `with`. Without `turn` the command behaves as before.
+- Why: the headset turns a sketch curve or selection when the hand twists while dragging. Callers:
+  `crates/vr-ui/src/sketch_edit.rs` and `crates/ui-egui/src/vr_sketch_edit.rs` (docs/vr.md
+  "Editing and dimensioning a sketch by hand").
+- Invasiveness: an addition in `sketch_drag.rs`. In `drag_frame` it is partly a rewrite: six
+  edits, and the closure's return type becomes `(Dragged, Option<Turn>)`.
+- To stop colliding: offer it upstream as one topic ("sketch.drag: optional `turn`"). It is
+  engine-only, comes with its own tests, and works through the command API without VR.
+
+**Relations between a sketch entity and a body's edge or vertex, taken from the selection
+(#6348).**
+
+| File | Lines | Upstream activity | Change |
+|---|---|---|---|
+| `crates/engine/src/cmd/sketch_selection.rs` | +84 / −2 | 5 + 0 | public `model_operand` and `model_projection`; private `model_kind`, `model_pair` and `kinds_fit_with`; a new arm in `params_with_axes`; `kinds_fit` calls `kinds_fit_with`; `params_for` uses it |
+| `crates/engine/src/cmd/sketch_project.rs` | +21 | 11 + 0 | `pub(crate) fn projected`: what an edge or vertex projects to, without changing the sketch |
+| `crates/engine/src/cmd/sketch_constraints_tests.rs` | +108 (test) | 15 + 3 | `a_selection_with_a_body_edge_or_vertex_takes_the_relations_it_fits` |
+
+- Why: the headset applies relations between a sketch entity and a workpiece edge picked with
+  the grab sphere (docs/vr.md "The workpiece's edges and corners"). In `vr_sketch_edit.rs`,
+  `model_operand` builds the relation and `model_projection` draws the dotted preview of where
+  the edge lands.
+- **Desktop effect:** `CommandSpec::for_selection` feeds the desktop ribbon's start and the quick
+  menu. With a sketch line and a body edge selected, the desktop now offers and applies Parallel,
+  Coincident and so on directly. Before, it fell back to the pick tool.
+- Invasiveness: additions, plus a small rewrite of `kinds_fit` and `params_for`.
+- To stop colliding: offer it upstream (issue #6348).
+
+**`crates/engine/src/recovery.rs`**: +64 / −3, of which +20 are 2 tests. Upstream activity:
+11 + 0.
+- What:
+  - A new `use_app_dirs(data, cache)`: a `OnceLock` that a host sets once.
+  - `data_dir`, `cache_dir` and `default_dir` prefer the named folders.
+  - The environment lookups are factored into `env_dir`, `data_dir_from`, `cache_dir_from` and
+    `named_recovery_dir`.
+  - Tests: `named_app_dirs_come_before_the_environment`,
+    `without_named_dirs_or_home_there_is_no_data_dir`.
+- Why: Android has no HOME or XDG variables. The headset app names its files folder so that
+  preferences, autosave, Home's pictures, the import cache and plugins work (doc comment).
+- Invasiveness: the three folder functions are rewritten. Nothing changes on the desktop unless
+  a host calls `use_app_dirs`.
+- To stop colliding: offer it upstream ("engine: a host can name the data and cache folders").
+
+### 2.3 `crates/control`
+
+**`crates/control/src/auth.rs`**: +5 / −1. Upstream activity: 0 + 0.
+- What: in `write_token_file_with`, the Unix permission modes are skipped on Android.
+- Why: on a Quest, `adb shell` reads the token through the storage service, and setting the modes
+  would lock that service out. Android already keeps the folder private to the app (comment).
+- Invasiveness: hook, Android only.
+
+### 2.4 `crates/ui-egui` and `crates/ui-kit`: building for Android without a clipboard
+
+| File | Lines | Upstream activity | Change |
+|---|---|---|---|
+| `crates/ui-egui/Cargo.toml` | +6 / −3 | 19 + 0 | `arboard` moved to a `cfg(not(any(wasm32, android)))` block |
+| `crates/ui-egui/src/agent_chat/mod.rs` | +11 / −2 | 42 + 3 | `paste_picture` always returns "no picture" on Android |
+| `crates/ui-egui/src/agent_chat/paste.rs` | +13 | 0 + 0 | an Android `impl Clipboard for System` that gives no files and no picture |
+| `crates/ui-egui/src/prefs.rs` (part) | +4 | — | `theme_action`: a theme paste finds no text on Android |
+| `crates/ui-kit/Cargo.toml` | +4 / −1 | 6 + 0 | `arboard` moved to the same target block |
+| `crates/ui-kit/src/text_menu.rs` | +3 / −2 | 3 + 0 | `clipboard_text` returns `None` on Android, as on the web |
+| `crates/ui-egui/src/fonts.rs` | +4 | 6 + 0 | `cfg_attr(android, allow(...))` on `scan_dir_for_font` and `system_font_dirs` |
+
+- Why: `arboard` has no Android backend, and the desktop font folders do not exist there. Without
+  these changes a `-D warnings` build fails.
+- Invasiveness: hooks, with no desktop effect.
+- To stop colliding: offer one upstream topic, "ui-egui, ui-kit: build for Android". A new
+  platform needs the maintainers' approval first.
+
+### 2.5 `crates/ui-egui`: the app crate
+
+**`crates/ui-egui/src/lib.rs`** (shared). Fork's lines: +103 / −4. Upstream activity: 202 + 17.
+- What:
+  1. Module lines for `vr_arc_contexts`, `vr_browser_menu`, `vr_grab`, `vr_handles`,
+     `vr_inputs`, `vr_options`, `vr_point`, `vr_sketch_draw`, `vr_sketch_edit` and `vr_tools`,
+     plus six `#[cfg(test)]` modules. They sit among the PR's `stereo`, `vr_browser`, `vr_pick`
+     and `vr_settings`.
+  2. Two `Services` fields, `vr_controller_inputs` and `vr_display`, next to the PR's four.
+  3. A `SolveApp::chrome_hidden` field (false by default). When it is set, `ui()` returns early
+     into a new 43-line `unseen_window_ui`, which lays out only:
+     - the design view and previews;
+     - the open dialog's logic;
+     - the view's OK and Cancel.
+
+     `seen` guards in `ui()` skip the desktop windows, resize zones, file picker and Home.
+  4. In `start_with_variant_memory`: starting `sketch.delete` while curves, points or relations
+     of the open sketch are selected deletes them, as the Delete key does.
+- Why:
+  1. The `vr_*` files glue the headset to SolidCraft's own tools. They call this crate's private
+     functions, so they must live here.
+  2. Filled by `crates/vr-ui`; read by Preferences › XR › VR › Display and by Controller inputs.
+  3. Only the headset app sets this. docs/vr.md records that the frame's work dropped from
+     12–15 ms to about 3.5–4 ms.
+  4. The tool arc offers Delete for a sketch selection.
+- **Desktop effect** of item 4: the ribbon's Delete Sketch Entities now does the same on the
+  desktop.
+- Invasiveness: scattered.
+- To stop colliding:
+  - Keep the VR `mod` lines together.
+  - Gather the `Services` fields into one struct.
+  - Move the body of `unseen_window_ui` into a `vr_*.rs` file.
+  - Offer item 4 upstream.
+
+**`crates/ui-egui/src/browser.rs`** (shared). Fork's lines: +179. Upstream activity: 47 + 2.
+- What: a new section at the end of the file:
+  - `VrRow`, `vr_rows`;
+  - `VrOrigin`, `vr_origin_rows`, `vr_click_origin`;
+  - `vr_feature_bodies`, `vr_click_feature`;
+  - `vr_placements`, `vr_click_placement`.
+
+  All are built on the Browser's private `Entry`, `cache` and click handling.
+- Why: the Browser menu at the left hand lists and clicks exactly what the tree does (caller
+  `vr_browser_menu.rs`). The PR's own lines in this file are not the fork's.
+- Invasiveness: addition.
+- To stop colliding: move it into a child module (`#[path = "browser_vr.rs"] mod vr;`), as the
+  file already does for `cache` and `model`.
+
+**`crates/ui-egui/src/canvas.rs`**: +3 / −2. Upstream activity: 36 + 3.
+- What: `from_slope_height` and `reference_height` become `pub(crate)`.
+- Why: the headset's extrude arrow starts where the desktop's arrow starts (caller
+  `vr_handles.rs`).
+- Invasiveness: visibility only.
+
+**`crates/ui-egui/src/dialogs.rs`**: +95. Upstream activity: 246 + 11, the busiest file here.
+- What: new `DetachedDialog`, `detached`, `detached_rows`, `AskedOk`, `asked_ok` and
+  `enter_runs_ok`, inserted after `corner_confirms`.
+- Why: the headset's tools window draws the open dialog's own rows into another `egui` context.
+  Confirm and Back report how an OK went (caller `vr_tools.rs`).
+- Invasiveness: addition.
+- To stop colliding: move it into a child module next to `dialogs_dense.rs`.
+
+**`crates/ui-egui/src/gpu.rs`**: +102 / −48 (−49 within the test helper). Upstream activity:
+19 + 0.
+- What:
+  - New `pub fn prepare_output` (`c2f99b3d6`): uploads changed textures and runs the paint
+    callbacks' prepare, without painting.
+  - New `pub fn paint_output`: cut out of the test helper `paint_egui_output_in`, which now calls
+    it.
+- Why: the headset's hidden window must upload the scenes the eyes draw, and it paints its
+  picture only when a screenshot asks (caller `apps/solidcraft-headset/src/host.rs`).
+- Invasiveness: an addition plus a rewrite of a test helper.
+- To stop colliding: move both functions into the headset app. They use public `egui-wgpu` API
+  and `solidcraft_window_gpu::Compositor`. Not verified to compile there.
+
+**`crates/ui-egui/src/prefs.rs`** (shared). Fork's lines: +27 / −6, including the 4 clipboard
+lines in Section 2.4. Upstream activity: 158 + 3.
+- What:
+  - `host_page(index)`: returns a Preferences page so another window can draw it.
+  - `settings_edited(app, before)`: cut out of `prefs::show`. It writes the startup graphics and
+    applies a new up axis.
+- Why: the headset's Options window draws Preferences' own pages (caller `vr_options.rs`).
+- Invasiveness: an addition, plus a small rewrite inside `show`.
+- To stop colliding: move `host_page` into a child module there, copy `settings_edited`'s two
+  checks into it, and leave `show` as upstream has it.
+
+**`crates/ui-egui/src/prefs/fields/mod.rs`**: +4 / −1. Upstream activity: 3 + 0.
+- What: registers a new `xr` field file.
+- Why: upstream 0.53 split the field table into one file per page. The 0.53 merge moved the PR's
+  two VR fields into a new `prefs/fields/xr.rs`, so the content is the PR's.
+- Invasiveness: hook.
+
+**`crates/ui-egui/src/recovery_ui.rs`**: +157 / −32, of which +20 is 1 test. Upstream activity:
+12 + 0.
+- What:
+  - `flush(app)`: writes every dirty design's autosave now.
+  - `show` is split into `Prompt`/`prompt`, `Offered`/`offered`, `discard_all_title` and
+    `Choice`/`choose`. Both the desktop window and `confirm_discard_all` answer through `choose`.
+  - Test: `a_flush_keeps_every_dirty_design_before_the_next_autosave`.
+- Why:
+  - `flush` runs when Android pauses the app, because Android kills paused apps without warning.
+  - With the split, the headset's recovery card answers "so the two never differ" (doc comment).
+- Invasiveness: a rewrite of `show` and `confirm_discard_all`. It conflicted in the 0.53 merge
+  (merge message `973ef86de`).
+- To stop colliding: leave upstream's `show` untouched, and put `offered` and `choose` in a child
+  module.
+
+**`crates/ui-egui/src/selection_mode.rs`**: +11 / −2. Upstream activity: 2 + 0.
+- What: `picks()` returns `PickMode::Faces` while `viewport.stereo.pointing`.
+- Why: the headset's ray picks faces, edges and corners, and the headset's own filter narrows
+  them.
+- Invasiveness: hook.
+
+**`crates/ui-egui/src/sketch_display.rs`**: +34. Upstream activity: 2 + 0.
+- Tests:
+  - `sketch_display_preview_tests.rs` (+62, `a_headsets_preview_is_whole_however_big_it_grows`);
+  - `sketch_display_ui_tests.rs` (+58, `a_headsets_sketch_curves_are_whole_beyond_the_windows_view`).
+- What: `WHOLE_TURN`, `WHOLE_VERTICES` and `curve_whole`, which sample a curve whole, for no
+  particular view.
+- Why: the headset's eyes look anywhere. Curves sampled for the window's view were cut off at its
+  edge.
+- Invasiveness: addition.
+
+**`crates/ui-egui/src/sketch_tools.rs`**: +3 / −3. Upstream activity: 48 + 0.
+- What: `glyph_constraints`, `constraint_entities` and `glyph_anchors` become `pub(crate)`.
+- Why: the relation glyphs stand in the room at the desktop's anchors (caller
+  `vr_sketch_edit.rs`).
+- Invasiveness: visibility only.
+
+**`crates/ui-egui/src/toolbar.rs`**: +12. Upstream activity: 92 + 2.
+- What: `save_named(app, name)` and `saving(app)`.
+- Why: Save and Close work in the headset without the desktop (callers in `crates/vr-ui/src/lib.rs`).
+- Invasiveness: addition.
+- To stop colliding: move both into a `vr_*.rs` file. They call only `save_as_named` and
+  `save_job::host_pending`, which upstream already makes `pub(crate)`.
+
+**`crates/ui-egui/src/tools.rs`**: +78 / −10. Upstream activity: 34 + 0.
+- What:
+  - `paint_preview_curve` calls a new `preview_curve_paths`.
+  - `preview`'s body moved into `sampled_preview_paths`, which hands each path (with its line
+    mode and dash phase) to a callback.
+  - `preview_paths` and `preview_paths_whole` are the two entry points.
+  - The desktop draws the same picture as before.
+- Why: the next shape is drawn whole in the room as the ray moves (caller `vr_point.rs`).
+- Invasiveness: a **rewrite** of upstream's preview. In the 0.53 merge, upstream's new dash-phase
+  argument had to be carried through it by hand.
+- To stop colliding: offer upstream a behaviour-neutral refactor, or redo it at each upgrade.
+
+**`crates/ui-egui/src/view_pick.rs`** (shared). Fork's lines: +9 / −6. Upstream activity: 9 + 0.
+- What: changes to the PR's `nearest_body`:
+  - adapted to 0.53's `face_candidates` and `sort_enabled_first` (`1f612bca5`);
+  - now also returns the surface normal (`492304868`).
+- Why: with the normal, the laser's cursor ring lies flat on the surface (caller `vr_pick.rs`).
+- Invasiveness: a small rewrite of a PR function.
+
+**`crates/ui-egui/src/viewport.rs`** (shared). Fork's lines: +145 / −16. Upstream activity:
+153 + 6.
+
+The PR's part is the `stereo` field and the `stereo.publish` call in `show_view`. The fork's
+edits are these:
+
+| # | Where | Change | Why |
+|---|---|---|---|
+| a | `ViewportState` | five fields: `headset_origin`, `headset_origin_open`, `headset_origin_half`, `headset_hide_projected`, `headset_face_behind` | own origin widget; sketch border hidden outside its sketch; the face behind a sketch curve, for face gestures (`492304868`) |
+| b | `sketch_scene_keys` | hashes `stereo.on` | the sketch scene is rebuilt when a headset starts or stops showing it |
+| c | `build_sketch_scene` | while `stereo.on`, curves are sampled whole; with `headset_hide_projected`, the projected and lost curves of a sketch that is not open are skipped | the eyes look anywhere; Section 4 |
+| d | `point_drag_mapping`, `tool_hover`, `dragged_with` | become `pub(crate)` | a hand drags sketch points and curves as the mouse does; what a tool's ray lights |
+| e | `origin_planes` | split into `origin_planes` (only the widget's open planes) and `origin_planes_shown`; centred, widget-sized squares | the picked planes match what the widget draws |
+| f | new `origin_widget_sizes`, `shown_bodies_bounds` | origin sizes; extent of the shown bodies | `shown_bodies_bounds` centres the standard views; `origin_widget_sizes` has no caller (reason not recorded) |
+| g | `pick_hits` | uses `stereo.cut` for the section when it is set | the ray passes through what the headset's own section cuts away |
+| h | `highlight_geometry_key_with`, `highlight_key_with_projection_and_scene`, one test in `build_highlight_with_projection` | hash or test `stereo.touch` | the grab sphere's highlight redraws when what it touches changes |
+| i | `build_highlight_with_projection` | origin planes and axes left out while `headset_origin`; a 40-line block lights what the grab sphere touches, in the theme's error red | docs/vr.md "The grab sphere as a pointer" |
+| j | `show_view` | while `stereo.pointing`, the mouse hover is dropped; while `chrome_hidden`, no legends or placement note (`c2f99b3d6`) | the two pointers must not fight; nobody reads the hidden window |
+| k | `build_highlight_with_projection`, the `Sel::SketchCurve` arm | with `chrome_hidden`, the open sketch falls back to `session.active_sketch` (`1aa1b6359`, +4 / −1) | the headset "opens its sketches by command, with no window view of its own to sketch in" (comment), so selected sketch curves show as selected |
+
+- Invasiveness: **scattered**. Eleven edits over about a dozen functions in one of upstream's
+  busiest files, including the rewrite of `origin_planes`.
+- To stop colliding:
+  - Move (i) and the plane logic of (e) into a child module.
+  - Move (f) into a `vr_*.rs` file. The `pub(crate)` status of its helpers is only partly
+    verified.
+  - Keep the rest as hooks.
+
+### 2.6 `crates/ui-kit`
+
+**Hand-scrub hooks.**
+
+| File | Lines | Upstream activity | Change |
+|---|---|---|---|
+| `crates/ui-kit/src/lib.rs` | +1 | 20 + 1 | `pub mod hand_scrub;` |
+| `crates/ui-kit/src/fields.rs` | +21 / −2 | 25 + 2 | `count_field` calls `hand_scrub::mark_next`. In `editor_with`, after upstream's `show(ui, edit)` call, the response is passed to `hand_scrub::expression`, and a hand's change commits as Enter does. `bounded_number_field` takes a driven value as a change and reports the field. |
+| `crates/ui-kit/src/layout.rs` | +2 | 12 + 0 | `expr_row_positive` and `hint_row_positive` call `hand_scrub::mark_next` |
+| `crates/ui-kit/src/fields_tests.rs` | +132 (test) | 14 + 1 | helper `HandForm`; `a_hand_drives_number_fields_as_typing_and_enter_do`, `a_context_that_does_not_offer_its_fields_takes_no_drive` |
+
+- Why: holding the trigger on any number field and moving the hand changes the value, in every
+  dialog and Preferences page (callers `crates/vr-ui/src/panel.rs`, `number_scrub.rs`). Desktop
+  contexts behave as before, and the second test checks this.
+- History: upstream 0.54 split `editor_reserving` into `editor_with`, which takes a `show` closure
+  for its new horizontally scrolling field. The 0.54.1 merge moved the hook after that call. The
+  new `scrollable_text_field` passes `completion = false`, so it takes no drive (merge message).
+- Invasiveness: hooks inside core widgets that every desktop number field uses. A wrong merge
+  here affects the whole desktop.
+- To stop colliding: re-place the hooks with care at each upgrade.
+
+### 2.7 `crates/viewport-gpu`
+
+**`crates/viewport-gpu/src/view.rs`** (shared). Fork's lines: +71 (test). Upstream activity:
+44 + 1.
+- What: the test `a_second_view_culls_the_placements_for_its_own_camera` (`5cf7df014`). The rest
+  of the file's diff is the PR's second view, adapted in the 0.53 merge.
+- Why: since 0.53, upstream culls instanced placements on the GPU using the window's depth. The
+  test checks that a second view culls for its own camera.
+- Invasiveness: addition (a test only).
+
+### 2.8 Docs
+
+**`docs/control-protocol.md`** (shared). Fork's lines: +59. Upstream activity: 103 + 4.
+- What: a new `## VR` section covering `vr.state`, `vr.hands`, `vr.eye_picture` and scripted
+  hands. The PR's part is one settings row.
+- Why: documents `apps/solidcraft-headset/src/control.rs` and `crates/vr-ui/src/remote.rs`.
+- To stop colliding: move the section into `docs/vr.md`.
+
+### 2.9 Upstream files that differ only because of PR #18712
+
+No fork commit touches these files; the merges re-applied the PR's lines. Raw lines against
+upstream:
+
+| File | +/− | PR's change |
+|---|---|---|
+| `.agents/skills/solidcraft-crash-safety/SKILL.md` | +2 / −1 | lists `crates/xr` interop as an `unsafe` exception |
+| `CONTRIBUTING.md` | +3 / −2 | (PR's wording) |
+| `crates/engine/src/cmd/motion.rs`, `motion_tests.rs` | +39 / −5, +74 | `explode.show` with `spread` |
+| `crates/engine/src/schema/motion.rs`, `motion_tests.rs` | +29, +9 / −1 | its schema |
+| `crates/look/icons/design/aliases.toml`, `requested_icons.txt` | +3, +1 | the `prefs_vr` icon |
+| `crates/ui-egui/src/browser/features.rs` | +7 / −2 | (PR's) |
+| `crates/ui-egui/src/scenario.rs` | +7 / −3 | scrolling the Preferences page list |
+| `crates/ui-egui/src/semantic_content.rs` | +66 / −2 | the Browser drawn in a context of its own |
+| `crates/ui-egui/src/settings_profiles_tests.rs` | +1 | (PR's) |
+| `crates/ui-egui/src/update.rs` | +18 | `restart_for_vr` |
+| `crates/ui-kit/src/panel.rs` | +2 | (PR's) |
+| `docs/architecture.md`, `docs/book/src/reference/glossary.md`, `docs/design/preferences/README.md` | +1 / −1, +14, +2 / −2 | VR entries |
+
+### 2.10 The PR's own files changed by the fork
+
+These are not upstream's files, but any later push to PR #18712 will collide with them.
+
+| Theme | Files (fork's +/− against `vr/base`) | What and why |
+|---|---|---|
+| The desktop VR view moved into its own crate | deleted: `apps/solidcraft/src/vr.rs`, `vr/{belt,controllers,menu,model_depth,panel,sign}.rs` | moved into `crates/vr-ui`, so the headset app and the desktop share one VR view; 78 % of the non-trivial lines reappear there |
+| The ring menu removed | deleted: `apps/solidcraft/src/vr/menu.rs`, `crates/vr/src/menu.rs`, `crates/vr/src/press.rs`; `crates/vr/src/lib.rs` (+40 / −6); `vr-pick.json` (+15 / −359) | replaced by the belt, the Browser menu and the tool arc (docs/vr.md "No ring menu") |
+| VR settings reworked | `vr_settings.rs` (+1,208 / −363), `vr_settings_tests.rs` (+651 / −150) | ring-menu settings removed. Added: tool arc layouts, blur and tuning; Confirm, Back and Accept bindings (Accept is stored under the old Undo key); belt place and lock; display; accent; controller fit and look; number scrub; handles; select filter; standard-view distance; origin style; tool-in-hand and laser-centre settings; the Experimental gaze pointer (`1aa1b6359`) |
+| Picking follows the new selection | `vr_pick.rs` (+62 / −32), `vr_pick_tests.rs` (+70 / −9) | corners, edges and faces now belong to `vr_point`; `vr_pick` returns the hit normal |
+| The viewport's VR state | `stereo.rs` (+19 / −1) | `Stereo` gains `pointing`, `cut` and `touch` |
+| Second view adapted to 0.53 | `view/second_view.rs` (+4 / −2) | `Batches::cull`'s new arguments |
+| The `vr` maths crate | `marks.rs` (+207 / −29), `model.rs` (+532 / −2), `Cargo.toml` (+2) | thinner ray with a glass ball at its end; controller models read without unreadable KTX2 pictures; skinned meshes so that buttons and sticks move |
+| The `xr` crate: Android and Meta extensions | `session.rs` (+693 / −44), `input.rs` (+376 / −33), `plan.rs` (+123), `session/controls.rs` (+100 / −25), `session/interop.rs` (+57 / −7), `installed.rs` (+13), `lib.rs` (+9 / −8), `Cargo.toml` (+7 / −2), `render_models.rs` (+2 / −1) | Android loader start-up; `XR_FB_render_model`, `XR_FB_passthrough`, `XR_EXT_performance_settings`, `XR_FB_display_refresh_rate`; Touch Plus sensors; render scale and the panel table (`native_eye`); recentring |
+| The VR guide | `docs/vr.md` (+1,793 / −70) | the modelling interface, the standalone headset, remote driving; it lags behind (Section 5) |
+
+Unchanged PR files:
+- `crates/vr/src/{flick,grab,room,section}.rs`
+- `crates/xr/src/view.rs`
+- `crates/ui-egui/src/{vr_browser,vr_browser_tests}.rs` and `prefs/vr.rs`
+- `assets/locales/pending/vr-viewer.json`
+- `attribution/pending/vr-pick-icons.md`
+- `eye_off.svg`
+- `docs/design/preferences/pages/xr.md`
+
+`isolate.svg` differs from the PR's version only because upstream added its own.
+
+---
+
+## 3. Additions that exist only in the fork
+
+A map of the new files by area. Most of the design decisions come from the files' module comments
+and from `docs/vr.md`.
+
+### Terms
+
+- **Belt** (also called the **top bar**): the bar of groups (File, Edit, Room, Browser, Tools,
+  Options…) in front of the user. It rests as a circle and opens when the ray hovers over it.
+- **Tool arc** (the **A-menu**): a curved row of tool cards that opens in front of the right hand
+  while A is held. Each card has columns of further tools.
+- **Grab sphere**: a small see-through ball beside the right controller's grip. It is a pointer
+  for corners, edges, faces, profiles and sketch items, picked by touch.
+- **Cursor ring**: the flat ring at the end of a laser. It lies on the surface the laser hits.
+- **Tool ring**: in an open sketch, the drawing tools and relations arranged around the right
+  controller.
+- **Browser menu** and **History list**: the design's Browser and history, shown at the left
+  hand.
+- **Hidden window**: the SolidCraft window that the headset app lays out offscreen to run the
+  app's logic.
+
+### 3.1 The headset app and its host
+
+**Files:** `apps/solidcraft-headset/`: `Cargo.toml`, `android/AndroidManifest.xml`, and in
+`src/`: `android.rs`, `host.rs`, `hidden.rs`, `storage.rs`, `control.rs`, `lib.rs`, `main.rs`,
+`host_tests.rs`.
+
+**What it does for the user:**
+- SolidCraft runs on a Quest with no computer, or on a PC's VR as `solidcraft-headset-pc`.
+- It opens on the sample design.
+- Preferences, autosaves and designs live in the app's files folder, and unsaved work is offered
+  again at the next start.
+
+**Design decisions:**
+- **The whole `SolveApp` runs on a hidden window** (`chrome_hidden`). Every tool, dialog and
+  command is upstream's own.
+- **The hidden window paints only for screenshots** (`c2f99b3d6`). The owner had objected to its
+  cost.
+- **One thread does all the GPU work.** Vulkan allows only one thread at a time on the queue that
+  the OpenXR runtime shares.
+- **Android's thread only answers lifecycle events**, so a slow frame never makes Android close
+  the app.
+- **Autosaves are flushed when the app is paused**, and the data folder is named by the host
+  (`recovery::use_app_dirs`).
+- **The kernel follows each design's own "Certify geometry"** (`e35f64f253`). Since 0.54 the
+  kernel certifies every design until the app calls `kernel::rigor::follow_designs()` once at
+  start. The desktop does this after `kernel::start()`, and the headset now does too. Without
+  the call, every design's blends were built certified, which is several times slower. Certify
+  is off for new designs.
+- **The desktop's other new start-up call, `solidcraft_cli::install_kernel()`, is left out.** It
+  picks a test kernel that shipped builds do not contain (commit message).
+
+### 3.2 The OpenXR session additions
+
+**Files:** the fork's changes to the PR's `crates/xr` (Section 2.10), plus the new files
+`crates/xr/src/session/interop/fb_models.rs` and `passthrough.rs`.
+
+**What it does for the user:**
+- Meta's own controller models are shown.
+- Passthrough shows the real room.
+- CPU and GPU clocks are kept high.
+- A display refresh rate can be chosen.
+- The render resolution is measured against the headset's panel.
+
+**Design decisions:**
+- Every Meta extension is enabled only if the runtime offers it.
+- The plain `oculus/touch_controller` profile is bound beside Touch Plus, for the Quest 2. This
+  has not been tried on a Quest 2.
+- `unsafe` is confined to the interop modules, with `SAFETY` notes.
+
+### 3.3 Controllers, lasers, cursor ring, grab sphere, and releases
+
+**Files:**
+- Controllers: `crates/vr-ui/src/controllers.rs`, `crates/vr/src/controller_fit.rs`,
+  `crates/vr-ui/src/inputs.rs`, `crates/ui-egui/src/vr_inputs.rs`.
+- Grab sphere: `crates/vr/src/grab_sphere.rs`, `crates/vr-ui/src/grab_sphere.rs` (with
+  `grab_sphere/draw.rs`), `sphere_veil.rs`, `crates/ui-egui/src/vr_grab.rs`.
+- Lasers, cursor ring and release roll-back: `crates/vr-ui/src/lib.rs` (`cursor_ring`,
+  `Rollback`), `crates/ui-egui/src/vr_point.rs`.
+
+**What it does for the user:**
+- Meta's controller models are drawn tinted by mode: green in a sketch, blue while a dialog is
+  open.
+- Each laser picks like the mouse. A cursor ring lies on the surface it hits.
+- The grab sphere picks by touch, and its size decides what a press takes in a sketch.
+- A Controller inputs view shows every sensor.
+- **Release roll-back** (`1aa1b6359`): letting go of a trigger or grip moves the controller a
+  little. So the aim and grip of a release are taken from just before the finger began to let go,
+  and a point drawn, a drag ended or a pull's value lands where the hand was. Right A commits a
+  held drawing, drag or pull at once.
+
+**Design decisions:**
+- What the grab sphere touches is decided on exact geometry, on a worker thread.
+- The sphere's highlight colour differs from the ray's.
+- Roll-back looks back at most a fixed time, using the analog trigger's value where the
+  controller has one. It is a live switch (`ROLLBACK`).
+
+### 3.4 Menus: Browser menu, History list, tool arc, tool picker, belt
+
+**Files:**
+- Browser menu and History list: `crates/vr/src/browser_menu.rs`,
+  `crates/vr-ui/src/browser_menu.rs`, `crates/ui-egui/src/vr_browser_menu.rs`, and the section
+  in `browser.rs`.
+- Tool arc and tool picker: `crates/vr/src/tool_arc.rs`, `crates/vr/src/tool_picker.rs`,
+  `crates/vr-ui/src/arc_blur.rs`, `arc_icons.rs`, `arc_workings.rs`,
+  `crates/ui-egui/src/vr_arc_contexts.rs`.
+- Belt: `crates/vr-ui/src/belt.rs`.
+- Windows and signs: `confirm.rs`, `panel.rs`, `window_frame.rs`, `sign.rs`,
+  `crates/vr/src/icon_models.rs`.
+
+**What it does for the user:**
+- **Browser menu** (left X): groups, items and item buttons at the left hand.
+- **History list** (left stick click): the design's history at the left hand.
+- **Tool arc** (hold right A): the tab's tools, or the tools that fit what the hand is on or has
+  selected.
+- **Arranging the arc**: a "+" opens the tool picker.
+- **Belt**: Save, Close, Undo and so on, plus a progress ring with Cancel for calculations that
+  run longer than 2 seconds.
+
+**Design decisions:**
+- Nothing in these menus is a copy of desktop code. The rows, tools and dialogs are the desktop's
+  own.
+- Only actions that work with a controller alone are offered.
+- The model behind the arc is blurred, as an optional setting.
+- The 3D icons are read as hostile input.
+
+### 3.5 Sketch: drawing, editing, dimensions, relations, Trim and Select
+
+**Files:**
+- Drawing: `crates/vr/src/sketch_draw.rs`, `crates/vr-ui/src/sketch_draw.rs`,
+  `crates/ui-egui/src/vr_sketch_draw.rs`.
+- Editing: `crates/vr-ui/src/sketch_edit.rs`, `crates/ui-egui/src/vr_sketch_edit.rs`.
+- Size labels: `labels.rs` in both crates.
+- Engine support: Section 2.2.
+
+**What it does for the user:**
+- **Drawing:**
+  - A drag of the trigger on a face opens a sketch and draws the first shape.
+  - Tools and relations sit on the tool ring.
+  - Points snap to sketch and model geometry, and the left trigger snaps sizes.
+  - The live sizes stand by the point being placed, outside the shape (`1aa1b6359`).
+- **Editing:**
+  - The grab sphere grabs points, curves, dimension values and relation glyphs. A twist turns
+    what is dragged.
+  - With the left trigger held, the Dimension tool picks. Since `1aa1b6359` the right laser also
+    picks for it, whatever tool is in hand, and the ring shows Dimension for the hold.
+- **Select and Trim:**
+  - Select is the state with no tool, and Trim cuts curves by dragging across them.
+  - Since `1aa1b6359`, the Select laser picks relation glyphs first, and B deletes a selection
+    of relations only.
+  - A tap inside a closed shape selects the whole drawn shape. Holding there and pressing B
+    deletes it in one undo step.
+  - Selected points are drawn selected.
+- **Origin snap** (`1aa1b6359`): a dragged sketch point snaps onto the sketch origin with no
+  modifier, within 1.5° as seen from the head. Let go there, it is tied to the origin with
+  Coincident. This is a live switch (`ORIGIN_SNAP`).
+- **Dimension scrub through zero** (`1aa1b6359`): a value followed through zero keeps going in
+  the hand's direction. Before, it was re-measured on the flipped geometry. Tests were added.
+- **Finish:** finishing an untouched sketch cancels it (Section 4).
+
+**Design decisions:**
+- Every shape is its own tool's command, one undo step, using the desktop's inference and snaps.
+- Picks use the sketch's exact solved geometry.
+- The sphere's size, not a hard filter, decides what a press takes.
+
+### 3.6 The origin corner widget
+
+**Files:** `crates/vr-ui/src/origin_widget.rs`, plus the `viewport.rs` hooks (a), (e) and (f).
+
+**What it does for the user:**
+- At rest the widget shows three axes and a dot. Pointing at it opens the XY, XZ and YZ planes
+  as the inside corner of a room.
+- A plane can be selected, snapped to, or dragged to start a sketch.
+- The widget is a fixed 50 mm in the room.
+- Since `1aa1b6359`, the laser stops on the centre dot.
+- Options › Original / Corner widget switches between this widget and the original origin.
+
+**Design decision:** the planes the view picks must match what the widget draws.
+
+### 3.7 Handles on the model, push and pull, fillet by pull
+
+**Files:** `crates/vr/src/handles.rs`, `crates/vr-ui/src/handles.rs`,
+`crates/ui-egui/src/vr_handles.rs`, `crates/vr-ui/src/round.rs`, `crates/vr-ui/src/select.rs`.
+
+**What it does for the user:**
+- A tool's values stand on the model as arrows and outlines that the hand pulls.
+- Pulling a profile or face out starts Extrude.
+- Pulling an edge or corner starts Fillet, and X switches it to Chamfer.
+- The other hand's stick sets the step, and its trigger snaps.
+- Since `1aa1b6359`, A or X ends a pull where the hand is.
+
+**Design decision:** the "digital clay" direction. Values go into the tool's own dialog.
+
+### 3.8 Standard views
+
+**Files:** `crates/vr/src/view_snap.rs`, `crates/vr-ui/src/lib.rs`, and `shown_bodies_bounds`.
+
+**What it does for the user:** the right stick, with nothing selected, turns the model:
+- a click gives Front;
+- a push gives Left, Right, Top or Bottom;
+- a 0.5 s hold gives Back.
+
+The view's name shows under the model, and the distance is a setting. Since `1aa1b6359` the debug
+drawing is off by default.
+
+### 3.9 Settings, Options window and live tuning
+
+**Files:** `crates/ui-egui/src/vr_options.rs`, `crates/vr-ui/src/options.rs`, the PR's
+`vr_settings.rs`, `crates/ui-kit/src/hand_scrub.rs`, `crates/vr-ui/src/number_scrub.rs`,
+`crates/vr/src/scrub.rs`, `tune.rs` in both crates.
+
+**What it does for the user:**
+- Preferences' own pages are shown in a VR window.
+- A hand moves any number field.
+- Live tuning: a developer pushes `tune.json` to the app's external files folder to change VR
+  sizes and thresholds with no rebuild. The app lists what can be tuned in `tune-known.json`.
+
+**Design decisions:**
+- Pages are drawn by Preferences' own `HostPage::draw`.
+- Constants stay constants; only their run-time uses read through `tune!`.
+
+### 3.10 Performance work and renderer workarounds
+
+**Files:** `crates/vr-ui/src/switches.rs`, `gpu_time.rs`, `model_depth.rs`, `arc_blur.rs`,
+`display.rs` in both crates, `headset_device` in `crates/vr-ui/src/lib.rs`, and
+`apps/solidcraft-headset/src/host.rs`.
+
+**What was done:**
+- The hidden window's chrome is not laid out, and the window paints only for screenshots.
+- Model work runs off the frame thread where the app already had a path for it: Finish Sketch,
+  the rollback bar, and feature OK.
+- Live on/off switches (thirteen at the 2026-12-01 measurement) and GPU timestamp queries make
+  each effect measurable.
+- **Indirect draws are turned off on Qualcomm (Adreno) GPUs**, because there instanced copies
+  came out missing or as scattered dots (doc comment on `headset_device`).
+- Dynamic resolution.
+- `follow_designs` (Section 3.1).
+
+**The owner's measurements** (Quest 3, 120 Hz, 130 %, 2026-12-01) are in notes, not in the
+repository:
+- The grab sphere's exact edge search in an open sketch (`model_under`) was the worst cost by
+  far. It now runs on the sphere's worker thread.
+- Menu blur costs 1.2–1.8 ms of GPU time.
+- The model-depth pass costs 0.59 ms, and the floor grid 0.33 ms.
+
+### 3.11 Remote control
+
+**Files:** `apps/solidcraft-headset/src/control.rs`, `crates/vr-ui/src/remote.rs`, and the
+`docs/control-protocol.md` VR section.
+
+**What it does:** a program can drive the headset over USB, with nobody wearing it, through every
+desktop request plus `vr.state` and scripted hands.
+
+**Design decisions:**
+- The channel listens on the headset's loopback only.
+- The token is in a folder that only the app and `adb shell` can read.
+- The store build has no channel.
+
+### 3.12 Other additions
+
+- **Passthrough by gesture**: close the grip beside the headset and pull it away
+  (`pull_off.rs` in both crates).
+- **Head-jump correction**: the belt and model are placed again once tracking settles
+  (`crates/vr/src/head_jump.rs`).
+- **Recovery card and Save question in VR** (`vr_tools.rs`, the `recovery_ui.rs` split, the
+  `toolbar.rs` additions).
+- **3D tool icons**: `assets/Icons-3D/sculpted`, packed into the app. The desktop VR view shows
+  the flat icons.
+
+### 3.13 Build tooling, including the store build
+
+**Files:** `xtask/src/headset.rs`, `apps/solidcraft-headset/android/AndroidManifest.xml`, the
+`headset-store` profile.
+
+**What it does:**
+- `cargo xtask headset build | install | run | log | control` packs the app without Gradle,
+  using:
+  - `cargo ndk`;
+  - the Khronos OpenXR loader 1.1.58, pinned by SHA-256;
+  - `aapt2` and `zipalign`;
+  - `apksigner` with the Android debug key.
+- `--release` and `--profiling` choose the build profile.
+- `--store` makes a separate package:
+  - built with the `headset-store` profile and the `store` feature, so it has no control channel;
+  - targets SDK 34;
+  - has no network permission and is not profileable;
+  - its name, label, version code and key come from the `HEADSET_STORE_*` variables (`PACKAGE`,
+    `LABEL`, `VERSION_CODE`, `KEYSTORE`, `KEY_ALIAS`, `KEYSTORE_PASS`, `KEY_PASS`).
+- `inspect` reports what a package is.
+
+**Design decisions:**
+- No configuration or key is in the repository.
+- Passwords are passed by variable name, never by value.
+- The tool never uploads.
+- The default store label is "VR CAD (alpha)".
+- Since `1d830f738a` the everyday manifest targets API 34 as the store package does (minimum 32).
+  The manifest lists `quest2|questpro|quest3|quest3s`.
+
+### 3.14 Experimental: simulated eye-tracking pointer
+
+**Files:** `crates/vr-ui/src/gaze.rs` (new in `1aa1b6359`), its settings in `vr_settings.rs`
+(`gaze_pointer`, `gaze_accuracy`, `gaze_error`), and `assets/locales/pending/vr-gaze-pointer.json`.
+
+**What it does:** Preferences › XR › VR › Experimental › Simulated eye-tracking pointer is off by
+default. When it is on:
+- the head's own ray (the middle of the view) stands in for the right hand's aim, as an eye
+  tracker's gaze would;
+- the right hand's buttons act on what the gaze is on;
+- a ring the size of the tracker's accuracy (1° by default, 0.25–3°), with a cross at its middle,
+  shows where the gaze is;
+- with "Simulate tracker error" on, the pick wanders slowly within that accuracy.
+
+**Design decision:** the gaze replaces the right aim in one place (`Vr::frame`), so with the
+option off nothing changes.
+
+**Status:** built and installed; a first experiment. Reason: the owner wants to try what
+pointing by eye would feel like on a headset with eye tracking of about 1 degree accuracy,
+using the head's direction as a stand-in for the eyes, with the controller's buttons acting on
+what is looked at.
+
+---
+
+## 4. Behaviour that deliberately differs from desktop SolidCraft
+
+"Headset" means the standalone app (`chrome_hidden`). "VR" means both the headset app and the
+desktop app's VR view, which share `crates/vr-ui`.
+
+| Behaviour | Where | Why (as recorded) |
+|---|---|---|
+| A sketch's automatic face border (projected and lost curves) is hidden whenever that sketch is not open | headset; `viewport.headset_hide_projected`; the live switch `sketch_border_outside` brings it back | listed in `492304868` ("automatic face border hidden outside its sketch"); the field's comment says the border "shows only while its sketch is edited". Reason: in the headset a finished sketch's border made the whole face count as one closed sketch shape, which caught the laser in front of the face, so drawing on that face again and editing the face's feature both stopped working; the owner also expected the border to go once a sketch is finished. Picking looks past it for the same reason |
+| Finish Sketch on a sketch holding only projected geometry cancels it instead, when the undo history still leads back to where it opened | VR; `finish_sketch` in `crates/vr-ui/src/lib.rs`, `vr_sketch_draw::untouched` | doc comment: a sketch "holding nothing the user drew (only a face's automatic border) is taken away again, as Cancel Sketch does, where that is clean". Reason: in VR a sketch is opened by a short drag on a face, so sketches holding nothing but the border were created by accident and piled up in the timeline |
+| A sketch opened by a drag on a face and the first shape drawn in it are one undo step | VR; `crates/vr-ui/src/sketch_draw.rs` (`fold`) | "Undo takes the sketch, and with it its automatic border, away with that shape" (comment) |
+| Render resolution 100 % means the headset's physical panel (a table by device: Quest 3, 3S, Pro, 2), not the runtime's recommended size, and nothing above 100 % is offered | VR; `crates/xr/src/plan.rs` `native_eye`, `vr_settings.rs` | `492304868` message. Reason: the owner asked for 100 % to mean the panel's own pixel count and for the choices above it to go; the runtime's recommended size is shown on the same scale (about 81 % on a Quest 3). Drawing more pixels than the panel has only costs frame time |
+| Indirect draws turned off on Qualcomm GPUs | headset; `headset_device` in `crates/vr-ui/src/lib.rs` | instanced copies drew wrongly on the Quest's Adreno GPU (Section 3.10) |
+| Save and Close work without the desktop: an automatic name in the designs folder, and an unsaved-changes question in VR | headset; `toolbar::save_named`, `crates/vr-ui/src/lib.rs` | the desktop's file dialog and prompt are never seen in the headset |
+| The design Origin is drawn by the headset's own corner widget; the view leaves its planes and axes out and picks only open planes | headset with Options › Corner widget; `viewport.headset_origin*` | Section 3.6 |
+| No legends, placement notes, ribbon, panels, status bar, Home or desktop windows in the hidden window | headset; `chrome_hidden` | frame cost; nobody sees them |
+| While a VR ray points, the window picks faces, edges and corners whatever its pick setting, and the mouse lights nothing | VR; `selection_mode::picks`, `viewport::show_view` | the headset's filter decides; the two pointers must not fight |
+| A release commits where the hand was just before the finger let go, and right A commits a held drawing, drag or pull at once | VR; `Rollback` in `crates/vr-ui/src/lib.rs` (live switch `ROLLBACK`), `SketchDraw::commits`, `SketchEdit::commits`, `Handles::commit` | releasing a trigger or grip moves the controller a little (doc comment; `1aa1b6359` "Release wobble") |
+| A dragged sketch point snaps onto the sketch origin with no modifier, and is tied to it with Coincident when let go there | VR; `crates/vr-ui/src/sketch_edit.rs` (`ORIGIN_SNAP`, 1.5°) | `1aa1b6359` message. Reason: the owner expected a dragged corner to catch the sketch origin as a drawn point does; before, drag snapping ran only with the right trigger held during a grip drag and never for a laser drag |
+| With the Select tool, a tap inside a closed shape selects the whole shape (sides, corners and the shape); relation glyphs are picked before curves; B deletes a relations-only selection | VR; `vr_sketch_edit` (`shape`, `delete_selected_relations`), `crates/vr-ui/src/sketch_edit.rs` | `1aa1b6359` message. Reason: the owner wants to remove a whole drawn shape in one go; relation icons are drawn over everything, so they are picked before everything, and with nothing else to do with a selected relation B deletes it |
+| Buttons: left stick left/right is Undo/Redo nearly everywhere; left Y accepts; right B goes back a step and never undoes; right A in a sketch accepts and applies; left X toggles the Browser menu; left stick click opens the History list; left trigger held is the Dimension tool in a sketch | VR; `vr_settings.rs` defaults, `crates/vr-ui` | the owner's button scheme since 2026-12-02, not yet confirmed as final (owner's notes) |
+| Each design's own "Certify geometry" is followed | headset; `follow_designs` in `host.rs` | not a difference: this makes the headset match the desktop since 0.54 (Section 3.1) |
+| Delete Sketch Entities with part of the open sketch selected deletes the selection | **also the desktop** (Section 2.5, `lib.rs`) | the tool arc offers Delete for a sketch selection |
+| A sketch entity plus a body edge or vertex takes relations from the selection | **also the desktop** (Section 2.2) | relations from the grab sphere to the workpiece |
+| Autosaves are written when the app is paused | headset; `recovery_ui::flush` | Android kills paused apps without warning |
+| No system clipboard | Android builds; Section 2.4 | `arboard` has no Android backend |
+| Experimental gaze pointer (off by default) | VR; `crates/vr-ui/src/gaze.rs` | Section 3.14 |
+
+---
+
+## 5. Where the fork is behind upstream's rules
+
+This section checks the fork against `AGENTS.md` at `e35f64f253`, the owner's notes, and the code.
+"Not verified" means the check needs a build or a tool run.
+
+**Why most of these gaps exist.** Since 2026-12-01 the owner has worked in a "fast lane":
+compile check, headset build and install, and no new tests, docs, translations or lints. A
+"milestone lane" with all of those runs only when the owner asks for it. The last full pass was
+on 2026-12-01: the targeted test suites, clippy and fmt were green, about 925 tests. The commits
+`1af4456c5`, `badb18ae7`, `492304868` and `1aa1b6359` each say they are fast-lane work.
+
+1. **Tests.**
+   - Stale tests:
+     - `1af4456c5`: several arc and menu tests "assert the old behaviour".
+     - `1aa1b6359`: "several older tests still describe earlier behaviour and fail".
+   - Deleted tests:
+     - `badb18ae7` deleted `the_carousel_stands_over_the_stick_in_3d`.
+     - `492304868` deleted `each_resolution_says_its_scale_and_the_most_it_draws`.
+   - Added tests: `492304868` added two; `1aa1b6359` added six (selected look, glyph-first
+     pick, whole-shape tap, and three dimension-through-zero tests).
+   - Whether the 738 `#[test]` functions in the VR code pass is not verified.
+2. **The docs lag.** `docs/vr.md` was last changed in `9da41f2c1`.
+   - It still describes the earlier controls: Y as Undo, B as Back only, and the Browser menu on
+     the menu button. Module comments say the same; for example `crates/vr-ui/src/sketch_draw.rs`
+     says "the left Y (Undo)".
+   - It does not describe the tool ring, the origin widget, Trim, Select, the History list,
+     standard views, the store build, release roll-back, whole-shape select or the gaze pointer.
+   - `crates/vr-ui/src/lib.rs` cites `docs/vr-ergonomics.md`, which is not in the repository.
+3. **Lints and gates.** None of the following was verified at `e35f64f253`:
+   - `cargo xtask ci`
+   - clippy `-D warnings`
+   - `cargo xtask lists`, `layers`, `assets`, `icons` and `wasm`
+   - whether `crates/vr` and `crates/vr-ui` build for wasm
+4. **UI strings.** There are 37 new pending string files, with 304 English strings.
+   - Language coverage: 18 files are English only (including `vr-gaze-pointer.json`), 6 have two
+     languages, 1 has four, and 12 have all eight that the ui-text skill asks for.
+   - The complete catalogues (`ar he ja vi zh`) require every key, so their tests are expected to
+     fail. Not verified.
+5. **Old-style translation calls.** The fork's new Rust files use `tr(…)` 157 times and
+   `tr_label` 25 times, against 2 `tr!(…)` macros. The skill asks for `tr!` and says to avoid
+   `tr_label`.
+6. **`unsafe` outside the listed modules.** The crash-safety skill lists only the PR's interop
+   files. The fork adds `unsafe` in three more files, all with `SAFETY` notes:
+   - `crates/xr/src/session/interop/fb_models.rs` (4)
+   - `passthrough.rs` (1)
+   - `apps/solidcraft-headset/src/android.rs` (2)
+7. **Assets and attribution.**
+   - `attribution/pending/sculpted-vr-tool-icons.md` has 1,558 rows. Every committed icon has a
+     row, but 657 rows name files that are not committed.
+   - `vr-icon-pilot-01.md` (90 rows) and `vr-icon-pilot-02.md` (34 rows) name only uncommitted
+     folders. In total, 781 rows point at nothing.
+   - `assets/AGENTS.md` wants audits and reports under `target/`. The committed `sculpted` folder
+     still holds `glb-audit.json`, `mesh-report.json`, `validation.json`, `native-audit.json`,
+     `gallery.html` and `latest-five.png`.
+   - The `.blend` sources are not committed because they embed local paths. So the rule to
+     "preserve native editable source documents" is not met.
+8. **Placements round the controller.** Two placements (the grab sphere beside the grip, and
+   the place, turn and roll of the tool arc's name) began as values carried over from the
+   owner's earlier external prototype, with an unused derivation of them in
+   `crates/vr/src/controller_fit.rs`. In `1d830f738a` the derivation and its tests were removed and
+   the two placements were replaced by rounded starting values set by hand, each tunable live
+   (`grab_sphere::SPHERE_*`, `tool_arc::LABEL_*`); the wording that named the prototype is gone
+   from the code and `docs/vr.md`. They have not been worked out afresh against Meta's own
+   controller model: before anything is proposed upstream, set them in the headset from
+   scratch. The other placements (laser centre and angles, sketch tool ring, tool in hand) are
+   settings the owner tuned in the headset. The fit on a Quest 2 is not verified.
+9. **History not in topic form.** `1a5c5b3e8` is one snapshot: "To be split into topic commits
+   before anything is published". `AGENTS.md` asks for one topic per pull request.
+10. **Platform and name.**
+    - A Quest app is a new platform integration, which needs the maintainers' approval.
+    - `LICENSE-BRAND` requires the maintainers' written permission to distribute under the
+      SolidCraft name or look.
+    - The everyday package id, `io.tangencylabs.solidcraft.headset`, uses the maintainers'
+      namespace.
+11. **Publishing hygiene** (owner's audit, 2026-12-01; re-check before any push):
+    - The fork's own commits were rewritten on 2026-12-03 to carry the project's contact
+      address in place of a personal one; no upstream or PR commit was touched.
+    - Upstream's `.github/workflows` are removed in this copy (`88acacda94`). At each upstream
+      merge, workflow files changed upstream show as "deleted by us": keep them deleted
+      (`git rm -r .github/workflows`).
+    - PR #18712's 24 commits should stay intact under the fork's own.
+
+---
+
+## 6. How to keep this document current
+
+Run these in the fork's worktree with Git Bash.
+
+Rules for this repository:
+- Every git command carries the prefix below, so automatic gc never runs on this partial clone
+  (`blob:none`).
+- Never use `git log -S` or `-G`.
+- Pass `--no-renames` to anything that diffs history, because rename detection fetches blobs.
+
+The upstream releases (the `v0.54.*` tags) are on a release branch, not on `main`. So
+`merge-base … upstream/main` no longer finds the merged release. Name the tag instead.
+
+```sh
+G="env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 git"
+BASE=2e93c0a4f                          # the PR's base: $G merge-base vr/base upstream/main
+PR=d3a3b060e                            # vr/base
+UP=$($G rev-parse 'v0.54.1^{commit}')   # the upstream release merged in (c8cf30aaf)
+FORK=e35f64f253                         # the fork's tip described (branch vr/update-0.54)
+```
+
+**File lists:**
+
+```sh
+$G diff --name-status --no-renames $UP $FORK   > u_f.txt     # everything that differs from upstream
+$G diff --name-status --no-renames $BASE $PR   > base_pr.txt # what the PR changed
+for c in $BASE $PR $UP $FORK; do $G ls-tree -r --name-only $c | sort > t_$c.txt; done
+comm -13 t_$BASE.txt t_$PR.txt > pr_new.txt                   # files the PR created
+grep '^A' u_f.txt | cut -f2 | sort > added.txt
+comm -23 added.txt pr_new.txt > fork_new.txt                  # files the fork created (1,023)
+grep '^M' u_f.txt | cut -f2 | sort > mod.txt                  # upstream files that differ (63)
+grep '^M' base_pr.txt | cut -f2 | sort > pr_mod.txt
+for c in $($G log --no-merges --format=%h $PR..$FORK ^$UP); do   # the fork's 13 own commits
+  $G diff-tree --no-commit-id -r --name-only --no-renames $c; done | sort -u > fork_touched.txt
+comm -23 mod.txt pr_mod.txt                                > up_fork_only.txt  # 34
+comm -12 <(comm -12 mod.txt pr_mod.txt) fork_touched.txt   > up_both.txt       # 12
+comm -23 <(comm -12 mod.txt pr_mod.txt) fork_touched.txt   > up_pr_only.txt    # 17
+comm -12 pr_new.txt t_$FORK.txt > pr_kept.txt; comm -23 pr_new.txt t_$FORK.txt # PR files kept (34) / deleted (9)
+$G diff --numstat --no-renames $PR $FORK -- $(cat pr_kept.txt)                 # PR files the fork changed
+```
+
+**Line counts:**
+- `$G diff --numstat --no-renames $UP $FORK -- $(cat up_fork_only.txt)`, and the same for the
+  other lists.
+- For `fork_new.txt`, the argument list is too long: take the full numstat and filter it by the
+  list.
+- To see the effect of whitespace, add `-w --ignore-cr-at-eol`.
+- The fork's own share of the shared files is the sum of
+  `$G show --numstat --format= $c -- $(cat up_both.txt)` over the fork's non-merge commits.
+
+**Production versus tests.** A small read-only script runs `git diff -U0 OLD NEW -- FILE` for
+each file and reads the hunk headers:
+- A file named `*_tests.rs`, or one under `tests/`, is all test lines.
+- Otherwise a line is a test line when it falls inside an inline block. The block starts at a
+  `#[cfg(test)]` line followed by `mod NAME {` and runs to the next line that is exactly `}`
+  (rustfmt layout).
+- The block ranges come from `git show NEW:FILE` for added lines and `git show OLD:FILE` for
+  removed lines.
+
+**Moved lines.** For each PR file the fork deleted, count its trimmed lines of 12 or more
+characters that appear anywhere in `crates/vr-ui/src/**.rs` at `$FORK`.
+
+**Upstream activity per file**, one range per upgrade:
+```sh
+for R in $BASE..2c1495dd3 2c1495dd3..$UP; do
+  $G log --no-merges --no-renames --format=format:C --name-only $R -- $(cat up_fork_only.txt up_both.txt) \
+    | grep -v '^C$' | grep . | sort | uniq -c | sort -rn; done
+```
+
+**Section 5 checks:**
+- Translation call styles: `$G grep -c -E '(ui_text::|[^_a-z!])tr\(' $FORK -- <fork .rs files>`,
+  and the same for `tr_label` and `tr!(`.
+- `unsafe`: `$G show $FORK:<file> | grep -c unsafe`.
+- Attribution rows: run `grep -o 'assets/Icons-3D/[^ |]*'` on each
+  `attribution/pending/*icon*.md`, then `comm` the result against the tree list.
+- Locale coverage: load each `assets/locales/pending/vr-*.json` and count its top-level language
+  keys.
+- Added and deleted tests: `$G show -U0 --format= <commit> | grep -E '^[-+]\s*fn [a-z_0-9]+\(\)'`.
+
+**After the next upstream merge:**
+1. Set `UP` to the new release tag's commit and `FORK` to the new tip, then rerun all of the above.
+2. Add a row to "Upgrade history", and add the new range to the upstream-activity numbers.
+3. Re-read the merge commit's message: it lists the conflicts and how each was resolved.
+4. Check Section 2's rewrite entries first.
+5. Compare the functions the `vr_*.rs` files call with upstream's. Those calls break without a
+   text conflict.
+6. Compare the desktop app's start-up (`apps/solidcraft/src/main.rs`) with the headset's
+   (`apps/solidcraft-headset/src/host.rs`). A new start-up call, as `follow_designs` was in 0.54,
+   changes behaviour without any conflict or compile error.
