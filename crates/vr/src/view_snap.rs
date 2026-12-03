@@ -10,9 +10,8 @@ use crate::vector::{add, cross, dot, finite, scale, sub, turn, unit};
 /// How long the glide to a view takes (seconds).
 pub const VIEW_SNAP_SECONDS: f64 = 0.2;
 
-/// Where the model lands, the way the view is asked for: 0 keeps its size, the view's near side at
-/// the setting's distance from the face; 1 resizes it so its bounding sphere fills
-/// [`VIEW_SNAP_ANGLE_DEGREES`] across, its middle at that distance.
+/// How the model lands on its anchor ([`anchor`]): 0 keeps its size; 1 resizes it so its bounding
+/// sphere fills [`VIEW_SNAP_ANGLE_DEGREES`] across at the anchor's distance.
 pub const VIEW_SNAP_FIT: f64 = 0.0;
 
 /// How much of the view the model's bounding sphere fills across when resized (degrees).
@@ -26,44 +25,62 @@ pub struct ViewBasis {
     pub y: [f64; 3],
 }
 
-/// The model placed for `view` seen from the head (`head`: its pose; its gaze forward, pitch kept,
-/// roll left out: the room's up settles the model upright): the view's right along the head's
-/// level right, its up square to the gaze, its seen side toward the face. The model's box
-/// (`bounds`, model units) has its near side (the side seen) `distance` (metres) from the head
-/// along the gaze, its size kept as `current` has it; or, with [`VIEW_SNAP_FIT`] on, resized so
-/// its bounding sphere fills [`VIEW_SNAP_ANGLE_DEGREES`] with its middle that far. `None` for a
-/// head, a view or a box that is no such thing.
-pub fn target(current: &Transform, bounds: [[f64; 3]; 2], view: ViewBasis, head: &Pose, distance: f64) -> Option<Transform> {
-    let [lo, hi] = bounds;
-    if !(finite(lo) && finite(hi) && distance.is_finite()) {
+/// The bounding sphere's radius of the box `bounds` (model units): half its diagonal.
+pub fn radius(bounds: [[f64; 3]; 2]) -> f64 {
+    let half = scale(sub(bounds[1], bounds[0]), 0.5);
+    dot(half, half).sqrt()
+}
+
+/// Where a standard view puts the model's middle (the room): `distance` (metres) from the head
+/// along its gaze (`head`: its pose; pitch kept, roll left out), turned down by `below_degrees`
+/// about the gaze's level right, so the model sits a little under the eye line. `None` for a head
+/// or a distance that is no such thing.
+pub fn anchor(head: &Pose, below_degrees: f64, distance: f64) -> Option<[f64; 3]> {
+    if !(distance.is_finite() && below_degrees.is_finite()) {
         return None;
     }
     let [_, head_up, back] = head.axes()?;
     let forward = scale(back, -1.0);
-    let world_up = [0.0, 1.0, 0.0];
     // The gaze's right, level: from the room's up, or (looking straight up or down) the head's.
-    let right = unit(cross(forward, world_up)).or_else(|| unit(cross(forward, head_up)))?;
+    let right = unit(cross(forward, [0.0, 1.0, 0.0])).or_else(|| unit(cross(forward, head_up)))?;
+    let up = cross(right, forward);
+    let (s, c) = below_degrees.clamp(-89.0, 89.0).to_radians().sin_cos();
+    let way = unit(sub(scale(forward, c), scale(up, s)))?;
+    let at = add(head.position, scale(way, distance.max(0.0)));
+    finite(at).then_some(at)
+}
+
+/// The model placed for `view` with its box's middle (`bounds`, model units) on `anchor` (the
+/// room), seen from the head at `head`: square to the line from the head to the anchor (the
+/// room's up settles the model upright), the view's right along that line's level right, its up
+/// square to the line, its seen side toward the face. Its size kept as `current` has it; or, with
+/// [`VIEW_SNAP_FIT`] on, resized so its bounding sphere fills [`VIEW_SNAP_ANGLE_DEGREES`] at the
+/// anchor's distance. Every view turns the model about the same middle, so one anchor turns it in
+/// place. `None` for a head, a view or a box that is no such thing.
+pub fn target(current: &Transform, bounds: [[f64; 3]; 2], view: ViewBasis, head: [f64; 3], anchor: [f64; 3]) -> Option<Transform> {
+    let [lo, hi] = bounds;
+    if !(finite(lo) && finite(hi) && finite(head) && finite(anchor)) {
+        return None;
+    }
+    let forward = unit(sub(anchor, head))?;
+    // The line's right, level: from the room's up, or (straight up or down) any across it.
+    let right = unit(cross(forward, [0.0, 1.0, 0.0])).or_else(|| unit(cross(forward, [1.0, 0.0, 0.0])))?;
     let up = cross(right, forward);
     let (x, y) = (unit(view.x)?, unit(view.y)?);
     let seen = cross(x, y);
     // Model direction e_k to the room: its parts along the view's right, up and seen side go to
-    // the gaze's right, up and back toward the face.
+    // the line's right, up and back toward the face.
     let axes = [0, 1, 2].map(|k| add(add(scale(right, x[k]), scale(up, y[k])), scale(forward, -seen[k])));
     let middle = scale(add(lo, hi), 0.5);
-    let half = scale(sub(hi, lo), 0.5);
-    let fit = crate::tune!(VIEW_SNAP_FIT) > 0.5;
-    let (s, along) = if fit {
-        let radius = dot(half, half).sqrt();
+    let s = if crate::tune!(VIEW_SNAP_FIT) > 0.5 {
+        let r = radius(bounds);
         let angle = crate::tune!(VIEW_SNAP_ANGLE_DEGREES).clamp(1.0, 170.0).to_radians();
-        let s = if radius > 0.0 { distance.max(0.05) * (angle * 0.5).tan() / radius } else { current.scale };
-        (s, distance.max(0.05))
+        let away = dot(sub(anchor, head), forward).max(0.05);
+        if r > 0.0 { away * (angle * 0.5).tan() / r } else { current.scale }
     } else {
-        // The box's half depth along the view, so its seen side stands at the distance.
-        let depth = (0..3).map(|k| half[k] * seen[k].abs()).sum::<f64>() * current.scale;
-        (current.scale, distance.max(0.0) + depth)
+        current.scale
     };
-    let at = add(head.position, scale(forward, along));
-    Transform { axes, scale: s, translation: sub(at, scale(turn(&axes, middle), s)), pivot: current.pivot }.tidy()
+    Transform { axes, scale: s, translation: sub(anchor, scale(turn(&axes, middle), s)), pivot: current.pivot }.tidy()
 }
 
 /// The model gliding to a view: from where it was to where the view puts it, turning along the

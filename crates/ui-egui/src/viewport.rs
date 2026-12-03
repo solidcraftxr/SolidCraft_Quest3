@@ -463,6 +463,23 @@ pub struct ViewportState {
     /// The origin or construction plane whose browser row is under the cursor: lit as if the
     /// pointer were on it in the view.
     pub hover_plane: Option<String>,
+    /// The standalone headset draws the design Origin's planes and axes itself (its own widget,
+    /// `vr-ui`'s `origin_widget`): the view leaves them out of what it draws. They are picked as
+    /// ever. Off on the desktop.
+    pub headset_origin: bool,
+    /// Which of the headset's Origin widget's planes are open (XY, XZ, YZ): only those are picked
+    /// (closed, it shows its axes alone, and nothing unseen takes the laser).
+    pub headset_origin_open: [bool; 3],
+    /// Half the side of the headset's Origin widget's plane squares (the design's units; 0: the
+    /// view's own origin size): what they are picked by, as the widget draws them.
+    pub headset_origin_half: f64,
+    /// The standalone headset leaves a sketch's projected (reference) curves out of the view while
+    /// that sketch is not open: a face's automatic border shows only while its sketch is edited.
+    /// The sketch's own curves are drawn as ever. Off on the desktop.
+    pub headset_hide_projected: bool,
+    /// What the headset's ray passes on the model's face behind a sketch's shape or curve it is
+    /// on (`vr_point::hover`, the same pick's next face): what its face gestures take there.
+    pub headset_face_behind: Option<Hit>,
     /// The Origin item whose Browser row is under the cursor (`O`, `X`, `XY` for the design's,
     /// `o:<ids>/origin/<item>` for a placement's): shown in the view, hidden or not (#15658). Only
     /// an Origin row sets it, so a feature that has an item's name is never taken for it.
@@ -4150,6 +4167,10 @@ pub(crate) fn build_sketch_scene(app: &SolveApp, proj: &Proj) -> GpuScene {
             parts
         });
         for (k, (pts, col, cons)) in lines.into_iter().enumerate() {
+            // The headset: a face's automatic border shows only while its sketch is open.
+            if app.viewport.headset_hide_projected && !active && (col == colors::SKETCH_PROJECTED || col == colors::SKETCH_LOST) {
+                continue;
+            }
             let conflicting = owners.get(k).is_some_and(|&curve| conflict.curve(curve));
             let phase = owners.get(k).map_or(0.0, |&curve| crate::sketch_display::dash_phase(&ss.sketch, curve, &ss.plane, &pts));
             let segs = sketch_segments(&pts, sketch_line_mode(col, cons), unit, phase);
@@ -4708,8 +4729,19 @@ pub(crate) fn origin_axis_size_at(app: &SolveApp, at: Vec3) -> f64 {
     origin_size(app.cam.half_height() * if depth_scale.is_finite() && depth_scale > 0.0 { depth_scale } else { 1.0 })
 }
 
-/// Origin planes and axes currently shown, sized for the view: (name, normal, quad).
+/// Origin planes and axes currently shown, sized for the view: (name, normal, quad). The headset's
+/// Origin widget's planes only while it has them open ([`ViewportState::headset_origin_open`]).
 pub fn origin_planes(app: &SolveApp) -> Vec<(&'static str, Vec3, [Vec3; 4])> {
+    let open = |name: &str| {
+        let k = ["XY", "XZ", "YZ"].iter().position(|n| *n == name);
+        !app.viewport.headset_origin || k.and_then(|k| app.viewport.headset_origin_open.get(k)).copied().unwrap_or(false)
+    };
+    origin_planes_shown(app).into_iter().filter(|(n, _, _)| open(n)).collect()
+}
+
+/// [`origin_planes`] whether or not the headset's widget has them open: the planes its
+/// visibility shows.
+pub fn origin_planes_shown(app: &SolveApp) -> Vec<(&'static str, Vec3, [Vec3; 4])> {
     if !app.origin_visible() {
         return Vec::new();
     }
@@ -4721,9 +4753,22 @@ pub fn origin_planes(app: &SolveApp) -> Vec<(&'static str, Vec3, [Vec3; 4])> {
     if !app.origin_shown() && !reveal {
         return Vec::new();
     }
-    origin_quads(origin_plane_size(app))
+    // The standalone headset draws each plane as a whole square round the origin (its own widget):
+    // the whole square is the plane's to pick, its half side the widget's own
+    // (`headset_origin_half`).
+    let size = if app.viewport.headset_origin && app.viewport.headset_origin_half > 0.0 { app.viewport.headset_origin_half } else { origin_plane_size(app) };
+    let centred = |(n, normal, q): (&'static str, Vec3, [Vec3; 4])| {
+        if app.viewport.headset_origin {
+            let [_, a, _, b] = q;
+            (n, normal, [-a - b, a - b, a + b, b - a])
+        } else {
+            (n, normal, q)
+        }
+    };
+    origin_quads(size)
         .into_iter()
         .filter(|(n, _, _)| reveal || !app.session.visibility.hidden_origin.iter().any(|h| h == n))
+        .map(centred)
         .collect()
 }
 
@@ -5189,6 +5234,20 @@ pub(crate) fn body_tree(app: &SolveApp, boxes: &BodyBoxes) -> std::sync::Arc<Bod
         return t;
     }
     std::sync::Arc::new(BodyTree::new(boxes))
+}
+
+/// The side of the design Origin's plane squares as the view draws and picks them
+/// ([`origin_plane_size`]), and its axes' arm ([`origin_axis_size_at`] at the origin): for the
+/// headset's own Origin widget, which must match what the view picks.
+pub fn origin_widget_sizes(app: &SolveApp) -> (f64, f64) {
+    (origin_plane_size(app), origin_axis_size_at(app, Vec3::ZERO))
+}
+
+/// The shown bodies' extent alone (as [`model_bounds`] counts them: no sketch, plane or point
+/// cloud); empty with no body shown.
+pub fn shown_bodies_bounds(app: &SolveApp) -> solidcraft_engine::geom::Aabb3 {
+    let st = crate::open_meshing::shown_world(app);
+    joint_motions::bodies_bounds(app).unwrap_or_else(|| body_tree(app, &body_bounds(app, &st)).union)
 }
 
 /// The model's extent: bodies (from the cached boxes) and sketches.
@@ -8403,8 +8462,10 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
             let hovered = matches!(hover, Some(Hit::Plane { name: n, .. }) if n == name) || app.viewport.hover_plane.as_deref() == Some(name);
             (selected, hovered)
         };
+        // The standalone headset draws the design Origin's planes and axes itself.
+        let own_origin = !app.viewport.headset_origin;
         let mut planes: Vec<(String, [Vec3; 4], Color32)> =
-            origin_planes(app).into_iter().map(|(n, _, q)| (n.to_string(), q, t.origin_plane)).collect();
+            origin_planes(app).into_iter().filter(|_| own_origin).map(|(n, _, q)| (n.to_string(), q, t.origin_plane)).collect();
         // A component's origin plane takes the design Origin's fill, not construction planes'.
         planes.extend(construction_quads(app).into_iter().map(|(n, _, q)| {
             let origin = component_origin_item_with(&feature_names, &n).is_some();
@@ -8442,7 +8503,7 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
         }
         // Origin axes: solid near the origin, then either one thinner line on both sides to the
         // edges of the view (#11123), or dashed a little beyond (the preference off).
-        let axes: Vec<_> = origin_axes(app).into_iter().chain(hidden_axis).collect();
+        let axes: Vec<_> = origin_axes(app).into_iter().filter(|_| own_origin).chain(hidden_axis).collect();
         let across = (app.preferences.origin_axes_across_view && !axes.is_empty()).then(projection);
         for (name, dir) in axes {
             let col = match name {

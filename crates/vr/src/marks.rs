@@ -22,7 +22,8 @@ pub const RAY_LENGTH: f64 = 3.0;
 pub struct Vertex {
     /// Where it is in the room (metres).
     pub position: [f32; 3],
-    /// Its colour, linear light, alpha 1.
+    /// Its colour, linear light, and how much of it covers what is behind (alpha, 1 but for a
+    /// see-through mark, [`line_rgba`]).
     pub colour: [f32; 4],
 }
 
@@ -174,12 +175,17 @@ pub fn oriented_corners(at: [f64; 3], right: [f64; 3], up: [f64; 3], height: f64
 /// A flat line from `a` to `b` (the room, metres), `half_width` either side, lying across
 /// `normal` (the plane it is seen in), seen from both sides: twelve vertices.
 pub fn line(out: &mut Vec<Vertex>, a: [f64; 3], b: [f64; 3], normal: [f64; 3], half_width: f64, colour: [f32; 3]) {
+    line_rgba(out, a, b, normal, half_width, [colour[0], colour[1], colour[2], 1.0]);
+}
+
+/// [`line`] see-through: `colour`'s alpha (0 to 1) is how much of it covers what is behind.
+pub fn line_rgba(out: &mut Vec<Vertex>, a: [f64; 3], b: [f64; 3], normal: [f64; 3], half_width: f64, colour: [f32; 4]) {
     use crate::vector::{cross, scale, sub, unit};
     let Some(along) = unit(sub(b, a)) else { return };
     let Some(across) = unit(cross(normal, along)) else { return };
     let side = scale(across, half_width);
     let quad = [sub(a, side), sub(b, side), add(b, side), add(a, side)];
-    let colour = [colour[0], colour[1], colour[2], 1.0];
+    let colour = [colour[0], colour[1], colour[2], colour[3].clamp(0.0, 1.0)];
     for i in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] {
         out.push(Vertex { position: quad[i].map(|v| v as f32), colour });
     }

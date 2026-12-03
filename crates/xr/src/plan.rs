@@ -56,6 +56,17 @@ pub fn eye_size(recommended: [u32; 2], largest: [u32; 2], max_side: u32) -> Opti
     Some([w, h])
 }
 
+/// One eye's panel in pixels for the headset the runtime names (`xrGetSystemProperties`'s system
+/// name, as `Runtime::headset` has it): the render resolution's 100 %. Matched on the name with its
+/// case and spaces left out ("Oculus Quest3", "Meta Quest 3S"…). `None` for a headset not in the
+/// table: its runtime's recommended size is 100 % then.
+pub fn native_eye(system_name: &str) -> Option<[u32; 2]> {
+    let name: String = system_name.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
+    // The longer names first: a Quest 3S is no Quest 3.
+    const PANELS: [(&str, [u32; 2]); 4] = [("quest3s", [1832, 1920]), ("quest3", [2064, 2208]), ("questpro", [1800, 1920]), ("quest2", [1832, 1920])];
+    PANELS.iter().find(|(key, _)| name.contains(key)).map(|(_, size)| *size)
+}
+
 /// The smallest and the largest share of the recommended size an eye is drawn at
 /// ([`scaled_eye_size`]).
 pub const SCALES: std::ops::RangeInclusive<f32> = 0.25..=2.0;

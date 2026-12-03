@@ -189,8 +189,10 @@ impl Host {
             solidcraft_vr_ui::open_designs_from(dirs.designs());
         }
         let mut app = SolveApp::new(solidcraft_engine::Session::default(), services(dirs.map(Dirs::designs)));
-        // A long rebuild goes on beside the frames, which the headset needs on time.
-        app.apply_off_thread = Some(solidcraft_ui_egui::dialogs::APPLY_AT_ONCE);
+        // A rebuild goes on beside the frames, which the headset needs on time: the frame never
+        // waits for it (the desktop waits up to `APPLY_AT_ONCE` so a quick one shows no computing
+        // state; in the headset that wait is frames dropped). Its result is taken in a later frame.
+        app.apply_off_thread = Some(std::time::Duration::ZERO);
         // Nobody sees the window: only the design view and the dialogs' logic are laid out.
         app.chrome_hidden = true;
         let mut prefs = dirs.map(|d| PrefsFile::new(d.prefs()));

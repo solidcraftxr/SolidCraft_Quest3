@@ -968,21 +968,9 @@ fn sane_keeps_the_display_settings_in_range() {
         (s.resolution, s.refresh_rate)
     };
     assert_eq!(sane(Resolution::Scale(5), 90.0), (Resolution::Scale(25), 90.0));
-    assert_eq!(sane(Resolution::Scale(1000), f32::NAN), (Resolution::Scale(200), 0.0));
+    assert_eq!(sane(Resolution::Scale(1000), f32::NAN), (Resolution::Scale(100), 0.0));
     assert_eq!(sane(Resolution::Dynamic, -3.0), (Resolution::Dynamic, 0.0));
     assert_eq!(sane(Resolution::Recommended, 9999.0), (Resolution::Recommended, 500.0));
-}
-
-/// Each resolution's scale now and the most it can draw at (what the eyes' pictures are made for):
-/// a fixed one its own, the recommended size at least; dynamic up to the recommended size.
-#[test]
-fn each_resolution_says_its_scale_and_the_most_it_draws() {
-    assert_eq!((Resolution::Recommended.fixed(), Resolution::Recommended.most()), (Some(1.0), 1.0));
-    assert_eq!((Resolution::Scale(70).fixed(), Resolution::Scale(70).most()), (Some(0.7), 1.0));
-    assert_eq!((Resolution::Scale(130).fixed(), Resolution::Scale(130).most()), (Some(1.3), 1.3));
-    assert_eq!((Resolution::Dynamic.fixed(), Resolution::Dynamic.most()), (None, 1.0));
-    assert_eq!(Resolution::Scale(0).fixed(), Some(0.25), "kept within range however it was made");
-    assert!(RESOLUTION_SCALES.iter().all(|p| (50..=150).contains(p)) && !RESOLUTION_SCALES.contains(&100));
 }
 
 /// Settings saved before layout 6 (the stick's labels on by default) have them turned off once,

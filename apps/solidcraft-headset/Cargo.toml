@@ -30,6 +30,10 @@ type_complexity = "allow"
 neg_cmp_op_on_partial_ord = "allow"
 print_stderr = "deny"
 
+[features]
+# The store package (`cargo xtask headset build --store`): no control channel, whatever asks for it.
+store = []
+
 [dependencies]
 # The window no one sees: its input (src/hidden.rs).
 egui = { workspace = true }

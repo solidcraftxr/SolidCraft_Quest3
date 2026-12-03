@@ -48,6 +48,12 @@ pub fn open(app: &SolveApp) -> Option<u64> {
     crate::sketch_view::active_sketch(app)
 }
 
+/// Whether a sketch on a plane is open in the view (not a 3D one), a dialog open in it or not:
+/// the headset's right A accepts there and opens no tool arc.
+pub fn in_sketch(app: &SolveApp) -> bool {
+    !crate::sketch3d::active(app) && crate::sketch_view::active_sketch(app).is_some()
+}
+
 /// The open sketch's plane (the design's units), as solved now.
 fn plane_of(app: &SolveApp, sketch: u64) -> Option<Plane> {
     crate::open_meshing::session_world(&app.session).sketch(sketch).map(|ss| ss.plane)

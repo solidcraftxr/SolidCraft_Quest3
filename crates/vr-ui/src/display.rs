@@ -51,14 +51,18 @@ impl Display {
             }
         }
         self.mode = set.resolution;
-        self.scale = match set.resolution.fixed() {
+        // The scales are shares of the render resolution's 100 % (the headset's panel where it is
+        // known); the recommended size is `recommended` of it. Dynamic resolution keeps to its own
+        // range of the recommended size (`DynamicScale`), as before.
+        let recommended = session.recommended_share();
+        self.scale = match set.resolution.fixed(recommended) {
             Some(scale) => {
                 self.dynamic = None;
                 scale
             }
-            None => self.dynamic.get_or_insert_with(|| DynamicScale::new(1.0)).scale(),
+            None => self.dynamic.get_or_insert_with(|| DynamicScale::new(1.0)).scale() * recommended,
         };
-        session.set_render_scale(self.scale, set.resolution.most());
+        session.set_render_scale(self.scale, set.resolution.most(recommended));
         session.request_refresh_rate(set.refresh_rate);
     }
 
@@ -71,11 +75,15 @@ impl Display {
 
     /// What Preferences › XR › VR › Display shows of the running headset.
     pub(crate) fn offered(&self, session: &solidcraft_xr::Session) -> VrDisplay {
-        let sizes = std::iter::once(100)
-            .chain(RESOLUTION_SCALES)
+        let sizes = RESOLUTION_SCALES
+            .into_iter()
             .filter_map(|percent| session.eye_size_at(f32::from(percent) / 100.0).map(|[left, _]| (percent, left)))
             .collect();
-        VrDisplay { sizes, eye: session.eye_size(0), rates: session.refresh_rates().to_vec(), rate: session.refresh_rate() }
+        // The recommended size on the same scale: its share of the 100 % (by width), read from
+        // the runtime.
+        let share = session.recommended_share();
+        let recommended = session.eye_size_at(share).map(|[left, _]| ((share * 100.0).round().clamp(1.0, 1000.0) as u16, left));
+        VrDisplay { sizes, recommended, eye: session.eye_size(0), rates: session.refresh_rates().to_vec(), rate: session.refresh_rate() }
     }
 
     /// The counter's sign this frame, where the setting shows it: low and to the left in view of

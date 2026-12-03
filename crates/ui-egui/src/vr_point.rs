@@ -67,12 +67,104 @@ pub struct RayPicker {
     section: Option<Vec<solidcraft_engine::SectionPlane>>,
     /// The last Select with nothing open that took something: what, and when (seconds).
     pressed: Option<(Hit, f64)>,
+    /// What the ray was over at its last hover, in the pick's order with the newer sketch's
+    /// above an older one's ([`layered`]): for [`under_ray`].
+    stack: Vec<Hit>,
 }
 
 impl Default for RayPicker {
     fn default() -> Self {
-        RayPicker { display: Default::default(), last: None, filter: SelectFilter::All, reach: 1.0, section: None, pressed: None }
+        RayPicker { display: Default::default(), last: None, filter: SelectFilter::All, reach: 1.0, section: None, pressed: None, stack: Vec::new() }
     }
+}
+
+/// The sketch a hit is of: a curve, a point or a closed region of one.
+fn sketch_of(hit: &Hit) -> Option<u64> {
+    match hit {
+        Hit::SketchCurve { sketch, .. }
+        | Hit::SketchPoint { sketch, .. }
+        | Hit::SketchMidpoint { sketch, .. }
+        | Hit::SketchPoint3d { sketch, .. }
+        | Hit::PlacedSketchPoint { sketch, .. }
+        | Hit::Profile { sketch, .. } => Some(*sketch),
+        _ => None,
+    }
+}
+
+/// `hits` with sketches layered: where the ray is on several sketches' curves (or points), or on
+/// several sketches' closed regions, the sketch made last comes first (its place in the
+/// timeline), as the one on top. Each kind keeps its own places in the list, so a curve still
+/// comes before a region wherever the pick put it so.
+fn layered(app: &SolveApp, hits: &mut [Hit]) {
+    let place = |hit: &Hit| sketch_of(hit).and_then(|id| app.session.doc.features.iter().position(|f| f.id == id)).unwrap_or(0);
+    for regions in [false, true] {
+        let slots: Vec<usize> =
+            (0..hits.len()).filter(|&i| hits.get(i).is_some_and(|h| sketch_of(h).is_some() && matches!(h, Hit::Profile { .. }) == regions)).collect();
+        let mut taken: Vec<Hit> = slots.iter().filter_map(|&i| hits.get(i).cloned()).collect();
+        // Newest first; of one sketch, as the pick had them.
+        taken.sort_by_key(|h| std::cmp::Reverse(place(h)));
+        for (slot, hit) in slots.into_iter().zip(taken) {
+            if let Some(at) = hits.get_mut(slot) {
+                *at = hit;
+            }
+        }
+    }
+}
+
+/// Select `sel` as a press of the ray selects what it is on: alone, or with `add` added (taken
+/// out where it is selected already). For the headset's Select other ring's choice.
+pub fn select_sel(app: &mut SolveApp, sel: Sel, add: bool) {
+    let items: Vec<Sel> = if add {
+        let mut now = app.session.selection.clone();
+        match now.iter().position(|s| *s == sel) {
+            Some(at) => {
+                now.remove(at);
+            }
+            None => now.push(sel),
+        }
+        now
+    } else {
+        vec![sel]
+    };
+    if let Ok(items) = serde_json::to_value(&items) {
+        let _ = app.run("select.set", serde_json::json!({ "items": items }));
+    }
+}
+
+/// Everything under the ray at its last hover, top first, for picking another one later ("select
+/// other"; nothing uses it yet): each sketch there, the newest first, as its whole sketch (where
+/// the ray is on its curves or points) and then its closed regions; then the face; then that
+/// face's body.
+pub fn under_ray(picker: &RayPicker) -> Vec<Sel> {
+    let mut out: Vec<Sel> = Vec::new();
+    let mut push = |sel: Sel| {
+        if !out.contains(&sel) {
+            out.push(sel);
+        }
+    };
+    let sketches: Vec<u64> = picker.stack.iter().filter_map(sketch_of).fold(Vec::new(), |mut seen, id| {
+        if !seen.contains(&id) {
+            seen.push(id);
+        }
+        seen
+    });
+    for id in sketches {
+        if picker.stack.iter().any(|h| sketch_of(h) == Some(id) && !matches!(h, Hit::Profile { .. })) {
+            push(Sel::Feature { id });
+        }
+        for hit in &picker.stack {
+            if let Hit::Profile { sketch, index } = hit
+                && *sketch == id
+            {
+                push(Sel::Profile { sketch: *sketch, index: *index });
+            }
+        }
+    }
+    if let Some(Hit::Face { body, index, point }) = picker.stack.iter().find(|h| matches!(h, Hit::Face { .. })) {
+        push(Sel::Face { body: body.clone(), index: *index, point: *point });
+        push(Sel::Body { name: body.clone() });
+    }
+    out
 }
 
 impl RayPicker {
@@ -248,20 +340,26 @@ pub fn hover(app: &mut SolveApp, picker: &mut RayPicker, origin: [f64; 3], direc
         return Pointing::default();
     };
     picker.last = Some(proj);
-    picker.with(app, |app| {
+    let mut stack = Vec::new();
+    let pointing = picker.with(app, |app| {
         // What this ray was over last frame: the hover is its own only while it has the pointer.
         let had = app.viewport.stereo.pointing;
         let held = app.viewport.hover.clone().filter(|_| had);
         // The ray has the pointer from here on, so its picks go by its own filter
         // (`selection_mode::picks`).
         app.viewport.stereo.pointing = true;
+        let mut hits = in_front(app, crate::viewport::pick(app, &proj, at), &proj, at);
+        // Sketches over each other: the newest on top.
+        layered(app, &mut hits);
+        stack.clone_from(&hits);
+        // The model's face the ray meets, behind a sketch's shape or curve it may be on: the
+        // same pick's (no second one).
+        app.viewport.headset_face_behind = hits.iter().find(|h| matches!(h, Hit::Face { .. })).cloned();
         let over = if app.tool.is_some() {
-            let hits = in_front(app, crate::viewport::pick(app, &proj, at), &proj, at);
             crate::viewport::tool_hover(app, &hits)
         } else if idle {
-            idle_over(app, held.as_ref(), filter, (origin, direction, reach), &proj, at).map(|(hit, _)| hit)
+            idle_over(app, held.as_ref(), filter, (origin, direction, reach), &hits).map(|(hit, _)| hit)
         } else {
-            let hits = in_front(app, crate::viewport::pick(app, &proj, at), &proj, at);
             crate::viewport::candidate(app, &hits).map(|(hit, _)| hit)
         };
         if idle && over.is_none() {
@@ -285,12 +383,15 @@ pub fn hover(app: &mut SolveApp, picker: &mut RayPicker, origin: [f64; 3], direc
             crate::tools::on_hover(app, &proj, at, false);
         }
         Pointing { stop: stop(app, &proj, at).map(|p| [p.x, p.y, p.z]), onto, kind, body }
-    })
+    });
+    picker.stack = stack;
+    pointing
 }
 
 /// The ray points into the design no more: what it lit goes dark, and the window's mouse has the
 /// design view's hover again.
 pub fn leave(app: &mut SolveApp) {
+    app.viewport.headset_face_behind = None;
     if std::mem::take(&mut app.viewport.stereo.pointing) {
         app.viewport.hover = None;
     }
@@ -375,13 +476,17 @@ pub fn select(app: &mut SolveApp, picker: &mut RayPicker, origin: [f64; 3], dire
     let held = app.viewport.hover.clone().filter(|_| app.viewport.stereo.pointing);
     // Picked as the ray's own, also by a hand whose ray does not light the design this frame.
     let pointing = std::mem::replace(&mut app.viewport.stereo.pointing, true);
-    let over = picker.with(app, |app| idle_over(app, held.as_ref(), filter, (origin, direction, reach), &proj, at));
+    let hits = picker.with(app, |app| {
+        let mut hits = in_front(app, crate::viewport::pick(app, &proj, at), &proj, at);
+        layered(app, &mut hits);
+        hits
+    });
+    let over = picker.with(app, |app| idle_over(app, held.as_ref(), filter, (origin, direction, reach), &hits));
     // On something the filter leaves out (a face, with edges asked for) nothing is done: a press
     // that just misses an edge must not clear what was gathered. Only a press on nothing at all
     // clears.
     let anything = over.is_some()
-        || (filter != SelectFilter::All
-            && picker.with(app, |app| idle_over(app, None, SelectFilter::All, (origin, direction, reach), &proj, at)).is_some());
+        || (filter != SelectFilter::All && picker.with(app, |app| idle_over(app, None, SelectFilter::All, (origin, direction, reach), &hits)).is_some());
     app.viewport.stereo.pointing = pointing;
     take(app, picker, over, anything, now, add)
 }
@@ -503,11 +608,12 @@ pub fn body_of(hit: &Hit) -> Option<&str> {
 }
 
 /// The window's own pick filters (`selection_mode`'s ids) switched off for the ray with nothing
-/// open. Sketch curves and points are left to their open sketch: with nothing open their hover is
-/// painted on the window only, and the ray inside a closed shape means its profile.
+/// open. With nothing open a finished sketch's curves and points are picked too: each stands for
+/// its whole sketch (lit whole, selected whole: [`idle_candidate`]); the ray inside a closed
+/// shape means its profile.
 fn off(filter: SelectFilter) -> &'static [&'static str] {
     match filter {
-        SelectFilter::All => &["sketch_curves", "sketch_points"],
+        SelectFilter::All => &[],
         SelectFilter::Corners => &["sketch", "faces", "edges"],
         SelectFilter::Edges => &["sketch", "faces", "vertices"],
         SelectFilter::Faces => &["sketch_curves", "sketch_points", "edges", "vertices"],
@@ -537,7 +643,13 @@ fn idle_candidate(app: &mut SolveApp, hits: &[Hit], filter: SelectFilter) -> Opt
     let window = std::mem::replace(&mut app.ui.pick_off, off(filter).iter().map(|id| (*id).to_owned()).collect());
     let found = crate::viewport::candidate(app, &kept);
     app.ui.pick_off = window;
-    found
+    // A curve or a point of a finished sketch (not the one open) stands for its whole sketch: that
+    // is lit, and what a press selects.
+    let open = crate::sketch_view::active_sketch(app);
+    found.map(|(hit, sel)| match sketch_of(&hit) {
+        Some(id) if !matches!(hit, Hit::Profile { .. }) && open != Some(id) => (hit, Sel::Feature { id }),
+        _ => (hit, sel),
+    })
 }
 
 /// What the ray (`ray`: where it starts, its direction and its reach) through `at` of `proj` is
@@ -550,11 +662,9 @@ fn idle_over(
     held: Option<&Hit>,
     filter: SelectFilter,
     ray: ([f64; 3], [f64; 3], f64),
-    proj: &Proj,
-    at: Pos2,
+    hits: &[Hit],
 ) -> Option<(Hit, Sel)> {
-    let hits = in_front(app, crate::viewport::pick(app, proj, at), proj, at);
-    let now = idle_candidate(app, &hits, filter);
+    let now = idle_candidate(app, hits, filter);
     let surface = Kind::Face.rank();
     let Some(held) = held.filter(|h| Kind::of(h).rank() < surface && now.as_ref().is_none_or(|(n, _)| Kind::of(n).rank() > Kind::of(h).rank()))
     else {
@@ -596,6 +706,21 @@ pub fn touched_corner(app: &SolveApp) -> Option<[f64; 3]> {
 /// What the headset's ray is over in the design: the hover while the ray has it ([`hover`]).
 pub fn over(app: &SolveApp) -> Option<&Hit> {
     app.viewport.hover.as_ref().filter(|_| app.viewport.stereo.pointing)
+}
+
+/// The model's face under the headset's ray: what it is over when that is a face; on a sketch's
+/// shape, curve or point (a finished sketch lying on the face), the face behind it.
+pub fn face_under(app: &SolveApp) -> Option<&Hit> {
+    match over(app)? {
+        hit @ Hit::Face { .. } => Some(hit),
+        Hit::Profile { .. }
+        | Hit::SketchCurve { .. }
+        | Hit::SketchPoint { .. }
+        | Hit::SketchMidpoint { .. }
+        | Hit::SketchPoint3d { .. }
+        | Hit::PlacedSketchPoint { .. } => app.viewport.headset_face_behind.as_ref(),
+        _ => None,
+    }
 }
 
 /// The running tool's preview, the shape its next click makes, as paths in the design (its

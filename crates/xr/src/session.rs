@@ -204,7 +204,10 @@ impl Runtime {
     /// the window's device is opened with, for the adapter the headset is on; the window then
     /// draws with the returned [`Gpu`]. Keep the [`Session`] no longer than that device's users.
     pub fn open(self, describe: &dyn Fn(&wgpu::Adapter) -> wgpu::DeviceDescriptor<'static>) -> Result<(Session, Gpu), Error> {
-        let Runtime { instance, system, local_floor, .. } = self;
+        let Runtime { instance, system, local_floor, headset, .. } = self;
+        // The render resolution's 100 %: the headset's own panel where it is known (standalone on
+        // the headset; through a PC the runtime's recommended size stays the unit, as before).
+        let native = if cfg!(target_os = "android") { plan::native_eye(&headset) } else { None };
         let (gpu, raw) = interop::open_graphics(&instance, system, describe)?;
         let (session, waiter, stream) = interop::create_session(&instance, system, raw)?;
         let kind = xr::ViewConfigurationType::PRIMARY_STEREO;
@@ -220,10 +223,13 @@ impl Runtime {
                 max_side,
             )
         };
-        let limits = [left, right].map(|v| EyeLimits {
-            recommended: [v.recommended_image_rect_width, v.recommended_image_rect_height],
-            largest: [v.max_image_rect_width, v.max_image_rect_height],
+        let limits = [left, right].map(|v| {
+            let recommended = [v.recommended_image_rect_width, v.recommended_image_rect_height];
+            EyeLimits { recommended, largest: [v.max_image_rect_width, v.max_image_rect_height], unit: native.unwrap_or(recommended) }
         });
+        if let Some([w, h]) = native {
+            log::info!("VR: {headset}: the render resolution's 100 % is its panel, {w} × {h} an eye");
+        }
         let (Some(left), Some(right)) = (size_of(left), size_of(right)) else {
             return Err(Error::Unsupported("the headset recommends no picture size".into()));
         };
@@ -374,6 +380,9 @@ pub struct Picture {
 struct EyeLimits {
     recommended: [u32; 2],
     largest: [u32; 2],
+    /// The render resolution's 100 %: the headset's panel where it is known
+    /// (`plan::native_eye`), else the recommended size.
+    unit: [u32; 2],
 }
 
 /// The display's refresh rates (`XR_FB_display_refresh_rate`, where the runtime has it).
@@ -711,14 +720,23 @@ impl Session {
         }
     }
 
-    /// The size the eyes would be drawn at `scale` times the runtime's recommended size, within
-    /// the headset's and the device's limits (left, right); `None` where it recommends none.
+    /// The size the eyes would be drawn at `scale` times the render resolution's 100 % (the
+    /// headset's panel where known, else the runtime's recommended size; each side, so the aspect
+    /// is the panel's), within the headset's and the device's limits (left, right); `None` where
+    /// the runtime recommends none.
     pub fn eye_size_at(&self, scale: f32) -> Option<[[u32; 2]; 2]> {
-        let at = |l: &EyeLimits| plan::scaled_eye_size(l.recommended, l.largest, self.max_side, scale);
+        let at = |l: &EyeLimits| plan::scaled_eye_size(l.unit, l.largest, self.max_side, scale);
         Some([at(&self.limits[0])?, at(&self.limits[1])?])
     }
 
-    /// Draw the eyes at `scale` times the runtime's recommended size (1: as recommended), their
+    /// The runtime's recommended size as a share of the render resolution's 100 % (by width; 1
+    /// where the headset's panel is not known and the recommended size is the 100 %).
+    pub fn recommended_share(&self) -> f32 {
+        let l = &self.limits[0];
+        if l.unit[0] == 0 { 1.0 } else { l.recommended[0] as f32 / l.unit[0] as f32 }
+    }
+
+    /// Draw the eyes at `scale` times the render resolution's 100 % ([`Session::eye_size_at`]), their
     /// pictures made for `most` times it (at least `scale`): so a scale changed within `most` is a
     /// smaller or bigger part of the same pictures, and needs no new ones. Pictures too small for
     /// a new `most` are made again between frames (after the frame being drawn is handed in).

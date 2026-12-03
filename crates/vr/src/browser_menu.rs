@@ -526,6 +526,11 @@ pub struct Menu {
     /// The hand holds the row it is on (a bar dragged along the list): the stick steps no
     /// further right.
     held_row: bool,
+    /// A list alone ([`Menu::open_list`]): no groups and no buttons, closed by the hand moved
+    /// this far left or right of where it opened (metres).
+    list_only: Option<[f64; 2]>,
+    /// How far right the hand has gone since a list alone opened (metres; left below 0).
+    travel: f64,
 }
 
 impl Menu {
@@ -599,7 +604,49 @@ impl Menu {
             lateral: false,
             repeat: None,
             held_row: false,
+            list_only: None,
+            travel: 0.0,
         })
+    }
+
+    /// A list alone, as [`Menu::open_pointing`] opens the menu but with no groups and no buttons:
+    /// the list of `items` (at least one) open at once, its row `item` level with the hand, moved
+    /// through as the menu's list is (the hand's height, the controller's tilt, the stick). The
+    /// hand moved `close` (left, right; metres) either way from where it opened closes it
+    /// ([`Moved::closed`]), everything shrinking as it nears that.
+    pub fn open_list(
+        hand: [f64; 3],
+        pointing: Option<[f64; 3]>,
+        head: [f64; 3],
+        back: Option<[f64; 3]>,
+        items: usize,
+        item: usize,
+        close: [f64; 2],
+    ) -> Option<Menu> {
+        let mut menu = Menu::open_pointing(hand, pointing, head, back, 1, 0)?;
+        let items = items.max(1);
+        let item = item.min(items - 1);
+        menu.list_only = Some(close.map(|v| if v.is_finite() { v.abs().max(0.01) } else { 0.1 }));
+        menu.kept = Some((0, item, scrolled(0.0, item, items)));
+        menu.open_items(0.0, items);
+        // The hand counts as in the list, and never on buttons.
+        menu.point_at(crate::tune!(ITEMS_AT));
+        menu.actions_from = f64::INFINITY;
+        Some(menu)
+    }
+
+    /// The hand put on row `item` of the open list of `items`, that row level with the hand where
+    /// it is now, the list scrolled to show it (gliding there): for a host that moves what the
+    /// hand is on itself (the History list's line, as its steps land).
+    pub fn focus(&mut self, item: usize, items: usize) {
+        let items = items.max(1);
+        let item = item.min(items - 1);
+        if self.column == Column::Categories {
+            return;
+        }
+        self.item = item;
+        self.list.settle(item as f64, self.hand[1], crate::tune!(ROW_PITCH), true);
+        self.scroll_to = scrolled(self.scroll_to, item, items);
     }
 
     /// Where the menu stands.
@@ -650,6 +697,13 @@ impl Menu {
     /// How far the hand has gone toward closing the menu (0 to 1): 0 up to [`CLOSE_FROM`] left of
     /// where it opened, 1 at [`CLOSE_AT`], on the groups only.
     pub fn closing(&self) -> f64 {
+        // A list alone: as far on toward its close either way, from the same share of it as the
+        // menu's.
+        if let Some([left, right]) = self.list_only {
+            let at = if self.travel < 0.0 { left } else { right };
+            let from = at * (crate::tune!(CLOSE_FROM) / crate::tune!(CLOSE_AT).max(1e-3)).clamp(0.0, 0.95);
+            return ((self.travel.abs() - from) / (at - from).max(1e-3)).clamp(0.0, 1.0);
+        }
         if self.column != Column::Categories {
             return 0.0;
         }
@@ -824,6 +878,29 @@ impl Menu {
         let [right, rise] = self.track(hand, dt);
         let (places, jump, step) = self.stick_places(dt);
         let stick = (places, jump);
+        // A list alone: the hand far enough either way closes it; otherwise always in the list
+        // (the stick's steps sideways are the host's).
+        if let Some([left, right_close]) = self.list_only {
+            self.travel += right;
+            if self.travel <= -left || self.travel >= right_close {
+                return Moved { closed: true, ..Moved::default() };
+            }
+            let items = lists.items(0);
+            if items > 0 {
+                if self.column == Column::Categories {
+                    self.open_items(self.hand[1], items);
+                } else {
+                    let [across, up] = self.hand;
+                    self.in_list(across, right, up, rise, stick, items, lists);
+                }
+            }
+            self.animate(dt);
+            return Moved {
+                column: false,
+                place: self.column == Column::Items && before.0 == Column::Items && before.2 != self.item,
+                closed: false,
+            };
+        }
         if step != 0 {
             self.stick_step(step, lists);
         }
@@ -1159,6 +1236,8 @@ impl Menu {
             faded,
         };
         let risen = |lit: bool| if lit { 1.0 } else { 0.0 };
+        // A list alone has no groups.
+        let categories = if self.list_only.is_some() { 0 } else { categories };
         for i in 0..categories.min(MAX_CATEGORIES) {
             let lit = i == self.category;
             let up = self.groups.drawn - i as f64 * crate::tune!(CATEGORY_PITCH);

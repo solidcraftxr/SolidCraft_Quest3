@@ -207,6 +207,11 @@ pub struct Options {
 }
 
 impl Options {
+    /// The way its face looks, while it stands.
+    pub fn normal(&self) -> Option<[f64; 3]> {
+        self.place.as_ref().map(Place::normal)
+    }
+
     /// How it is drawn at its opening size: [`POINTS`] big ([`panel::drawable`]). The frame
     /// draws it at its live size (`window_frame`); this stays for the tests.
     #[cfg(test)]

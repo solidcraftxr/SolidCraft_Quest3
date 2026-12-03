@@ -188,7 +188,11 @@ commands:
                   on the headset connected over USB, run starts it there too, log follows its log;
                   control [--port P] [--off] opens the app's control channel, forwards it to this
                   computer and prints (and writes to target/headset/control.json) the
-                  `solidcraft-cli mcp --connect ... --token ...` line for it
+                  `solidcraft-cli mcp --connect ... --token ...` line for it; --store builds the
+                  store package (target/headset/solidcraft-headset-store.apk: stripped, target
+                  SDK 34, no control channel, release key; its name, label, version code and
+                  key from HEADSET_STORE_* variables); inspect [--store | APK] says what a
+                  package is (name, version, SDKs, debuggable, signatures, ABIs, size)
   web-offline [DIR]
                   write the web build's service worker (sw.js: offline use, updates); run by
                   Trunk after release builds of apps/solidcraft-web, or on a built site in DIR

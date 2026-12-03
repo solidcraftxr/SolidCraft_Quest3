@@ -58,6 +58,7 @@ mod labels;
 mod model_depth;
 mod number_scrub;
 mod options;
+mod origin_widget;
 mod panel;
 mod pull_off;
 mod remote;
@@ -306,6 +307,8 @@ pub struct Vr {
     /// Both controllers' tint by mode (its colour, linear, and how strong, eased): green in a
     /// sketch, blue while a feature's dialog is open.
     tint: ([f32; 3], f32),
+    /// How far the grab sphere has taken the sketch's green (0 to 1, eased as `tint` is).
+    sphere_tint: f64,
     /// The model gliding to a standard view (`view_snap`), and the right stick's state for them:
     /// back near its middle since its last push (a push counts again), and its click (when it
     /// went down, and whether its hold already turned the model to the back).
@@ -313,12 +316,95 @@ pub struct Vr {
     view_idle: bool,
     view_armed: bool,
     view_click: Option<(f64, bool)>,
+    /// The standard view's name under the model: its words, the model's middle where the view
+    /// puts it (the room), its bounding sphere's radius there (metres), and when it was asked for.
+    view_label: Option<(String, [f64; 3], f64, f64)>,
+    /// The standard views' centre (the room): where the last one put the model's middle, kept for
+    /// the next while the head stays within the threshold of where it would put it. Dropped when a
+    /// hand moves the model, on Put Back or another design. And where a view would put it now.
+    view_anchor: Option<[f64; 3]>,
+    view_candidate: Option<[f64; 3]>,
+    /// How far each of the Origin widget's planes is lit as hovered (0 to 1, eased;
+    /// `origin_widget::NAMES` order).
+    origin_hover: [f64; 3],
+    /// The Origin widget's planes: whether they are open (the laser on its centre, or on it since
+    /// a little while), how far (0 to 1, eased), when the laser was last on the widget (seconds),
+    /// and how far its dashed outlines show (0 to 1, eased) and whether it was near.
+    origin_opened: bool,
+    origin_open: [f64; 3],
+    origin_seen: f64,
+    /// The widget's plane selected outside a sketch (`origin_widget::NAMES` order), whether the
+    /// other two were opened again by a click at the centre, whether the cursor snaps to the
+    /// origin on it, the right trigger as last read, and whether its press went down at the
+    /// centre with the plane selected.
+    origin_selected: Option<usize>,
+    /// Each plane's name (`origin_widget::NAMES` order): which way is its up
+    /// (`origin_widget::up_scores`' order), the next one while it changes, and how much of it
+    /// shows (fading out and in again as it changes).
+    origin_up: [usize; 3],
+    origin_up_next: [Option<usize>; 3],
+    origin_up_fade: [f64; 3],
+    origin_reopened: bool,
+    origin_snap: bool,
+    origin_trigger: bool,
+    origin_centre_press: bool,
+    /// The right laser was on the widget's centre last frame (its tick as it comes on).
+    origin_on_centre: bool,
+    origin_detail: f64,
+    origin_near: bool,
     /// The left stick held out after it undid (or redid, `true`): when it did last, and whether it
     /// has repeated yet (for [`STICK_UNDO_REPEAT_DELAY`]).
     undo_held: Option<(bool, f64, bool)>,
-    /// The right grip pressed with the ray on a face of the model: that face's feature, where on
-    /// the face the ray was (the room), and how long the trigger has been held since (seconds).
-    face_edit: Option<(u64, [f64; 3], f64)>,
+    /// The right grip pressed with the ray on a face of the model: that face's feature, whether
+    /// the trigger was pressed since (only a press after the grip counts), and how long it has
+    /// been held (seconds).
+    face_edit: Option<(u64, bool, f64)>,
+    /// The feature this lit as hovered while armed (`ViewportState::hover_feature`).
+    face_lit: Option<u64>,
+    /// The finished sketch the right ray is on with nothing open, and whether on its curves (then
+    /// lit whole, `sketch_lit`); the right A held on it since its press (seconds), toward editing
+    /// it ([`SKETCH_EDIT_HOLD_SECONDS`]).
+    sketch_hovered: Option<(u64, bool)>,
+    sketch_lit: Option<u64>,
+    sketch_hold: Option<(u64, f64)>,
+    /// Select other: where the right laser has rested since when (its way in the room), the ring
+    /// while it shows, and whether it lit a body (`ViewportState::hover_bodies`).
+    pick_dwell: Option<([f64; 3], f64)>,
+    pick_ring: Option<PickRing>,
+    pick_lit_body: bool,
+    /// The finished sketch the grab sphere is on a line or point of (lit whole), and the right
+    /// grip pressed there selecting it (its press taken until let go).
+    sketch_sphere: Option<u64>,
+    sketch_grip: bool,
+    /// The question about a design's unsaved changes as it closes (`SaveQuestion`); its buttons
+    /// as last read (each press read against them), held its own until let go after it; the
+    /// sticks' sideways step as last read; the left X as last read; and a save it asked for,
+    /// waited for before closing: the design's place and session, the status line as it was,
+    /// the name it is saved as and when it began (seconds).
+    save_question: Option<SaveQuestion>,
+    question_down: [[bool; ACTIONS]; 2],
+    question_latch: bool,
+    question_way: i8,
+    question_x_was: bool,
+    save_wait: Option<(usize, u64, Option<(String, f64, bool)>, String, f64, bool)>,
+    /// The belt's group button a ray rests on (the group, since when, the ray's way then), whether
+    /// the list open was opened so, and when a ray was last on it or its button.
+    belt_dwell: Option<(usize, f64, [f64; 3])>,
+    belt_dwell_opened: bool,
+    belt_list_seen: f64,
+    /// Where each hand's ray stopped on the model last frame (the room) and the surface's normal
+    /// there (the room, when known): where a grip going down takes hold.
+    model_hits: [Option<([f64; 3], Option<[f64; 3]>)>; 2],
+    /// Each hand's grip holding the model, gone down with its ray on it: the point the ray was on
+    /// and the normal there (the design's units and directions), which the ray's end keeps while
+    /// the grip holds, moving with the model.
+    grip_holds: [Option<([f64; 3], Option<[f64; 3]>)>; 2],
+    /// Which way each cursor's ring lies (its plane's normal in the room, toward the head),
+    /// eased toward the surface's under it (`CURSOR_RING_TURN_SECONDS`).
+    ring_normals: [Option<[f64; 3]>; 2],
+    /// A Finish Sketch left computing beside the frames, and the status line as it was before
+    /// it: what it says if it is refused is said at the right hand.
+    finish_watch: Option<Option<(String, f64, bool)>>,
     /// The controllers scripted from outside (`vr.hands`), read in place of the real ones while
     /// a script holds (`remote`).
     virtual_hands: remote::VirtualHands,
@@ -1003,6 +1089,8 @@ struct Pointed {
     at: [f64; 3],
     /// How far the ray goes before it stops (metres).
     reach: f64,
+    /// The surface's normal where it stops, in the room (for the cursor's ring; display only).
+    normal: Option<[f64; 3]>,
 }
 
 /// At most this many bodies' parts are kept: past it the list starts again.
@@ -1109,7 +1197,8 @@ impl Pointer {
             return None;
         }
         let part = self.parts.of(app, &hit.body);
-        Some(Pointed { part, at: transform.apply(hit.point), reach })
+        let normal = room_direction(transform, hit.point, hit.normal);
+        Some(Pointed { part, at: transform.apply(hit.point), reach, normal })
     }
 
     /// No ray points at anything: what they lit goes dark.
@@ -1197,6 +1286,36 @@ impl DesignPointer {
     }
 }
 
+/// What the Origin's corner widget is drawn from this frame (`origin_widget`): the model's
+/// placement, the head, the planes' half side and which are shown (as the view shows and picks
+/// them, `viewport::origin_planes`), and how far each is hovered (`hover`).
+fn origin_widget_of<'a>(app: &SolveApp, transform: &'a Transform, head: [f64; 3], look: OriginLook) -> origin_widget::Widget<'a> {
+    let shown_names: Vec<&str> = solidcraft_ui_egui::viewport::origin_planes_shown(app).into_iter().map(|(n, _, _)| n).collect();
+    origin_widget::Widget {
+        transform,
+        head,
+        half: origin_widget::half(transform.scale),
+        shown: origin_widget::NAMES.map(|n| shown_names.contains(&n)),
+        hover: look.hover,
+        open: look.open,
+        detail: look.detail,
+        selected: look.selected,
+        snap: look.snap,
+        ups: look.ups,
+    }
+}
+
+/// The Origin widget's state a frame draws it with (`Vr`'s `origin_*`).
+#[derive(Clone, Copy)]
+struct OriginLook {
+    hover: [f64; 3],
+    open: [f64; 3],
+    detail: f64,
+    selected: Option<usize>,
+    snap: bool,
+    ups: [(usize, f64); 3],
+}
+
 impl Vr {
     /// VR that did not start: it only says why, in Preferences and once on the status line.
     pub fn failed(reason: Reason) -> Vr {
@@ -1268,12 +1387,53 @@ impl Vr {
             times: FrameTimes::default(),
             shells: [1.0; 2],
             tint: ([1.0; 3], 0.0),
+            sphere_tint: 0.0,
             undo_held: None,
             view_glide: None,
             view_idle: false,
             view_armed: true,
             view_click: None,
+            view_label: None,
+            view_anchor: None,
+            view_candidate: None,
+            origin_hover: [0.0; 3],
+            origin_opened: false,
+            origin_open: [0.0; 3],
+            origin_seen: f64::NEG_INFINITY,
+            origin_selected: None,
+            origin_up: [2; 3],
+            origin_up_next: [None; 3],
+            origin_up_fade: [1.0; 3],
+            origin_reopened: false,
+            origin_snap: false,
+            origin_trigger: false,
+            origin_centre_press: false,
+            origin_on_centre: false,
+            origin_detail: 0.0,
+            origin_near: false,
             face_edit: None,
+            face_lit: None,
+            sketch_hovered: None,
+            sketch_lit: None,
+            sketch_hold: None,
+            pick_dwell: None,
+            pick_ring: None,
+            pick_lit_body: false,
+            sketch_sphere: None,
+            sketch_grip: false,
+            save_question: None,
+            question_down: [[false; ACTIONS]; 2],
+            question_latch: false,
+            question_way: 0,
+            question_x_was: false,
+            save_wait: None,
+            belt_dwell: None,
+            belt_dwell_opened: false,
+            belt_list_seen: 0.0,
+            model_hits: [None; 2],
+            grip_holds: [None; 2],
+            ring_normals: [None; 2],
+            finish_watch: None,
             virtual_hands: remote::VirtualHands::default(),
             pull_off: pull_off::Gesture::default(),
             grab_sphere: grab_sphere::GrabSphere::default(),
@@ -1559,7 +1719,22 @@ impl Vr {
             .collect();
         // How VR is set to work, read every frame: a change in Preferences applies at once (read
         // settings are already at the current layout: `VrSettings::from_saved`).
+        // A render scale saved as a percent of the recommended size (before 100 % was the
+        // headset's panel) put on the panel's scale once, now the headset says what its
+        // recommended size is of its panel: the same pixels.
+        if app.preferences.vr.resolution_on_panel(session.recommended_share()) {
+            log::info!("VR: the saved render resolution is now {:?} of the headset's panel", app.preferences.vr.resolution);
+        }
         let set = app.preferences.vr.sane();
+        // The standalone headset (nobody sees the window) draws the design Origin as its corner
+        // widget where the settings ask for it (`origin_widget`): the view then leaves its own
+        // planes and axes out and picks each plane's whole square. Otherwise as the window does.
+        app.viewport.headset_origin = app.chrome_hidden && set.origin_style == settings::OriginStyle::Corner;
+        // A face's automatic border only while its sketch is open (`switches::SKETCH_BORDER_OUTSIDE`).
+        app.viewport.headset_hide_projected = app.chrome_hidden && !switches::sketch_border_outside();
+        // Its planes picked at the widget's own size (`origin_widget::half`, at the model's scale:
+        // set again once this frame's hands have moved the model).
+        app.viewport.headset_origin_half = origin_widget::half(self.transform.map_or(0.0, |t| t.scale));
         // Each hand's controller where the user moved it (Preferences › XR › VR › Controllers):
         // its model, and what stands around it with it (`controller_fit`); the rays stay.
         self.fits = set.controllers.map(|c| controllers::fit_of(&c));
@@ -1612,11 +1787,95 @@ impl Vr {
         // frame before's work (`display`).
         self.display.frame(session, &set, now, waiting, waiting + self.times.waited);
         app.services.vr_display = Some(self.display.offered(session));
+        // The Origin widget's plane selected, outside a sketch and with no dialog (the app's own
+        // selection: that plane alone): the tool ring shows as in a sketch, and a press on the
+        // plane's square is the widget's (`sketch_draw`'s Watching): a drag opens a sketch there
+        // and draws from where it went down, from the origin where the cursor snaps to it.
+        let origin_plane = (app.viewport.headset_origin
+            && !solidcraft_ui_egui::vr_sketch_edit::in_sketch(app)
+            && !solidcraft_ui_egui::vr_tools::dialog_open(app))
+        .then(|| match app.session.selection.as_slice() {
+            [solidcraft_engine::Sel::Plane { name }] => origin_widget::NAMES.iter().position(|n| n == name),
+            _ => None,
+        })
+        .flatten();
+        if origin_plane != self.origin_selected {
+            // Another plane, or none: the others fold away again; none, the widget rests.
+            self.origin_reopened = false;
+            if origin_plane.is_none() && self.origin_selected.is_some() {
+                self.origin_opened = false;
+            }
+            self.origin_selected = origin_plane;
+        }
+        self.sketch_draw.plane_ready(origin_plane.is_some());
+        let origin_press = origin_plane.filter(|_| !self.origin_reopened).zip(self.transform).zip(hands[Hand::Right.index()].aim).and_then(|((k, t), aim)| {
+            let (from, way) = model_ray(&t, &aim)?;
+            let half = origin_widget::half(t.scale);
+            let at = origin_widget::on_square(k, from, way, half)?;
+            let [_, _, back] = aim.axes()?;
+            let name = origin_widget::NAMES.get(k)?;
+            let plane = solidcraft_engine::Sel::Plane { name: (*name).to_string() };
+            // On the centre: snapped to the origin exactly, the sketch's first point put down there
+            // (the sketch's own snap ties it to its origin).
+            if origin_widget::on_centre(aim.position, back.map(|v| -v), t.apply([0.0; 3])) {
+                let to_origin = from.map(|v| -v);
+                return Some((plane, [0.0; 3], (from, to_origin), true));
+            }
+            Some((plane, at, (from, way), false))
+        });
+        let snap = origin_press.as_ref().is_some_and(|p| p.3);
+        if snap && !self.origin_snap {
+            buzz(session, Hand::Right, Pulse::TICK);
+        }
+        self.origin_snap = snap;
+        let origin_press = origin_press.map(|(plane, at, from, _)| (plane, at, from));
+        // A design asked to close with unsaved changes (`docs.closing`, the desktop's question,
+        // which the headset cannot show): asked here instead (`SaveQuestion`).
+        if let Some(doc) = app.docs.closing
+            && self.save_question.is_none()
+            && self.save_wait.is_none()
+        {
+            self.save_question = Some(SaveQuestion { doc, focus: 0 });
+            buzz(session, Hand::Right, Pulse::TICK);
+        }
+        let asking = self.save_question.is_some();
+        let mut answers = [[false; ACTIONS]; 2];
         for hand in Hand::BOTH {
             let i = hand.index();
             let bindings = [&set.grab, &set.select, &set.put_back, &set.section, &set.undo, &set.redo, &set.tool_arc, &set.confirm, &set.back];
             for (button, binding) in self.buttons[i].iter_mut().zip(bindings) {
                 *button = button.next(action_value(&hands[i], binding, i));
+            }
+            // While the question asks (and until every button is let go after it), the buttons
+            // are its own: their presses answer it, and nothing else reads them.
+            // (Presses read against the last frame's, replaced every frame: a button already held
+            // as the question appears answers nothing until pressed again.)
+            let down = self.buttons[i].map(|b| b.down);
+            let was = std::mem::replace(&mut self.question_down[i], down);
+            if asking || self.question_latch {
+                answers[i] = std::array::from_fn(|k| down[k] && !was[k]);
+                self.buttons[i] = Default::default();
+            }
+            // The right grip pressed with the grab sphere on a finished sketch's line or point
+            // (outside a sketch): that whole sketch is selected (with the left grip held, added or
+            // taken out), and the press is that, until let go: it grabs nothing.
+            if i == grab_sphere::HAND {
+                if self.buttons[i][GRAB].pressed
+                    && !self.sketch_grip
+                    && let Some(id) = self.sketch_sphere.filter(|_| solidcraft_ui_egui::vr_sketch_edit::open(app).is_none())
+                {
+                    let add = self.selecting.adding(i);
+                    solidcraft_ui_egui::vr_point::select_sel(app, solidcraft_engine::Sel::Feature { id }, add);
+                    buzz(session, hand, Pulse::TICK);
+                    self.sketch_grip = true;
+                }
+                if self.sketch_grip {
+                    if self.buttons[i][GRAB].down {
+                        self.buttons[i][GRAB] = Button::default();
+                    } else {
+                        self.sketch_grip = false;
+                    }
+                }
             }
             // While a hand changes a number, the other hand's trigger is its snap: nothing else
             // reads it until it is let go (`number_scrub`).
@@ -1631,6 +1890,7 @@ impl Vr {
             // the right B ending a shape under way are the drawing's (`sketch_draw`).
             let draw = sketch_draw::Take {
                 app,
+                choice: self.pick_ring.as_ref().and_then(PickRing::choice),
                 free: !on_interface(&self.belt, &self.window_hover, &self.options, &self.browser_frame, i)
                     && !self.handles.on(i)
                     && !holding_arc(self.arc.as_ref(), i)
@@ -1640,6 +1900,7 @@ impl Vr {
                 design_hand: self.design_pointer.hand,
                 select: action_value(&hands[i], &set.select, i),
                 back: action_value(&hands[i], &set.back, i),
+                widget: origin_press.clone(),
             };
             self.sketch_draw.take(i, &mut self.buttons[i], &hands[i], draw);
             // In an open sketch the right grip on a point, a curve or a dimension's value is the
@@ -1652,6 +1913,14 @@ impl Vr {
                 let ball = self.grab_sphere.ball().map(|(centre, _)| centre);
                 let add = self.selecting.adding(i);
                 self.sketch_edit.take_right_grip(app, &mut self.buttons[i][GRAB], ball, add, free);
+                // With the Select tool in hand the trigger does with the ray what the grip does
+                // with the sphere, on what the ray is on (`sketch_edit`); then it is no click
+                // watched for a pull into Extrude (`sketch_draw`).
+                let tool = self.sketch_draw.selecting(app);
+                let ray = tool.then(|| sketch_ray_ball(app, self.transform.as_ref(), hands[i].aim.as_ref())).flatten();
+                if self.sketch_edit.take_right_trigger(app, &mut self.buttons[i][SELECT], ray.map(|(at, _)| at), add, free, tool) {
+                    self.sketch_draw.drop_region();
+                }
                 // While the grip holds sketch geometry, the right trigger only snaps its drag.
                 self.sketch_edit.take_right_select(&mut self.buttons[i][SELECT]);
             } else {
@@ -1678,6 +1947,90 @@ impl Vr {
             self.selecting.take_grip(i, &self.buttons[i][GRAB]);
             if self.buttons[i][GRAB].pressed {
                 buzz(session, hand, Pulse::GRAB);
+            }
+        }
+        // The question about unsaved changes (`SaveQuestion`): the right stick left and right (or
+        // the left's) step through its answers; the right A, the right trigger or the left X
+        // answers the one shown; the right B or the left Y cancels.
+        if let Some(question) = self.save_question.as_mut() {
+            let (r, l) = (Hand::Right.index(), Hand::Left.index());
+            let x = hands[r].stick[0].abs().max(hands[l].stick[0].abs());
+            let push = if hands[r].stick[0].abs() >= hands[l].stick[0].abs() { hands[r].stick[0] } else { hands[l].stick[0] };
+            let way: i8 = if x >= 0.6 { if push > 0.0 { 1 } else { -1 } } else { 0 };
+            if way != 0 && way != self.question_way {
+                question.focus = (question.focus as i64 + i64::from(way)).clamp(0, 2) as usize;
+                buzz(session, Hand::Right, Pulse::TICK);
+            }
+            self.question_way = way;
+            let x_was = std::mem::replace(&mut self.question_x_was, hands[l].primary);
+            let answer = answers[r][CONFIRM] || answers[r][SELECT] || (hands[l].primary && !x_was);
+            let cancel = answers[r][BACK] || answers[l][UNDO];
+            let doc = question.doc;
+            let focus = question.focus;
+            if cancel || (answer && focus == 2) {
+                self.save_question = None;
+                app.docs.closing = None;
+                self.pointer.say(r, solidcraft_ui_text::tr("vr.save_cancelled").to_string());
+                buzz(session, Hand::Right, confirm::DID);
+            } else if answer && focus == 1 {
+                // Don't save: closed, the changes dropped.
+                self.save_question = None;
+                solidcraft_ui_egui::documents::close(app, doc, true);
+                buzz(session, Hand::Right, confirm::DID);
+            } else if answer {
+                // Save, then close once the save has landed (`save_wait`).
+                self.save_question = None;
+                app.docs.closing = None;
+                if doc != app.docs.active {
+                    solidcraft_ui_egui::documents::switch(app, doc);
+                }
+                let name = match app.session.path.as_deref() {
+                    Some(_) => {
+                        solidcraft_ui_egui::toolbar::save(app);
+                        app.session.save_as_name()
+                    }
+                    None => {
+                        let name = unused_design_name(&app.session.save_as_name());
+                        solidcraft_ui_egui::toolbar::save_named(app, &name);
+                        name
+                    }
+                };
+                self.save_wait = Some((app.docs.active, app.session.uid, app.status.clone(), name.clone(), now, true));
+                self.pointer.say(r, solidcraft_ui_text::format("vr.save_saving", &[("name", &name)]));
+                buzz(session, Hand::Right, confirm::DID);
+            }
+            if self.save_question.is_none() {
+                self.question_latch = true;
+            }
+        }
+        // After the question, its buttons stay its own until every one is let go.
+        if self.question_latch && self.save_question.is_none() && self.question_down.iter().flatten().all(|d| !d) {
+            self.question_latch = false;
+        }
+        // A save the question asked for: once it has landed (nothing left unsaved), the design
+        // closes; refused (the status line says why), it stays open and the hand says why.
+        if let Some((doc, uid, before, name, started, closes)) = self.save_wait.clone()
+            && !solidcraft_ui_egui::toolbar::saving(app)
+        {
+            let r = Hand::Right.index();
+            let refused = app.status.clone().filter(|status| before.as_ref() != Some(status) && status.2).map(|(why, _, _)| why);
+            if app.session.uid != uid {
+                self.save_wait = None;
+            } else if !app.session.is_dirty() && app.session.path.is_some() {
+                self.save_wait = None;
+                // The name it has now (its file's).
+                let name = if name.is_empty() { app.session.save_as_name() } else { name };
+                if closes {
+                    solidcraft_ui_egui::documents::close(app, doc, true);
+                    self.pointer.say(r, solidcraft_ui_text::format("vr.save_saved_closed", &[("name", &name)]));
+                } else {
+                    self.pointer.say(r, solidcraft_ui_text::format("vr.save_saved", &[("name", &name)]));
+                }
+            } else if refused.is_some() || now - started > SAVE_WAIT_SECONDS {
+                // Refused, or it asked something first (moved parts to capture) and saved nothing.
+                self.save_wait = None;
+                self.pointer.say(r, solidcraft_ui_text::format("vr.save_failed", &[("why", &refused.unwrap_or_default())]));
+                buzz(session, Hand::Right, confirm::REFUSED);
             }
         }
         let head = frame.eyes.as_ref().map(|[l, r]| [0, 1, 2].map(|k| (l.pose.position[k] + r.pose.position[k]) * 0.5));
@@ -1712,6 +2065,8 @@ impl Vr {
             self.grab.release();
             self.transform = Some(placed);
             self.design = Some(design);
+            // The standard views take a fresh centre after this.
+            self.view_anchor = None;
             if self.put_back {
                 self.belt.put_back();
             }
@@ -1792,8 +2147,11 @@ impl Vr {
             use solidcraft_vr::view_snap::{self, Glide, ViewBasis};
             let r = Hand::Right.index();
             // A grip taking hold stops the glide where the model is.
+            // A hand taking hold of the model moves it: the next view takes a fresh centre.
             if Hand::BOTH.iter().any(|h| self.buttons[h.index()][GRAB].down) {
                 self.view_glide = None;
+                self.view_label = None;
+                self.view_anchor = None;
             }
             if let Some(glide) = self.view_glide.as_mut() {
                 let (at, done) = glide.step(dt);
@@ -1815,8 +2173,25 @@ impl Vr {
                 && self.belt.hover[r].is_none()
                 && self.belt.held.is_none()
                 && self.scrub.hand().is_none()
-                && !self.handles.pulling();
+                && !self.handles.pulling()
+                // The Select other ring takes the right stick while it shows, and the question
+                // about unsaved changes both sticks.
+                && self.pick_ring.is_none()
+                && self.save_question.is_none();
             self.view_idle = idle;
+            // The model's middle (its shown bodies' box; a design with no body: what the view
+            // shows), and where a view would put it now: the setting's distance plus the
+            // bounding sphere's radius from the head, along the gaze turned down by the setting
+            // (`view_snap::anchor`), so it clears the face by the setting in every view.
+            let bounds = view_box(app);
+            let pose = head.zip(frame.eyes.as_ref()).map(|(position, [left_eye, _])| Pose { position, orientation: left_eye.pose.orientation });
+            self.view_candidate = match (idle, self.transform, bounds, pose.as_ref()) {
+                (true, Some(current), Some(bounds), Some(pose)) => {
+                    let away = f64::from(set.view_snap_distance) + view_snap::radius(bounds) * current.scale;
+                    view_snap::anchor(pose, f64::from(set.view_snap_below), away)
+                }
+                _ => None,
+            };
             let Some(hand) = hands.get(r) else { break 'view };
             let mut view = None;
             // A push past the threshold, once until the stick is back near its middle.
@@ -1851,12 +2226,18 @@ impl Vr {
                 _ => {}
             }
             let Some(view) = view else { break 'view };
-            let (Some(current), Some(bounds), Some(head), Some([left_eye, _])) = (self.transform, model_box(app), head, frame.eyes.as_ref()) else { break 'view };
+            let (Some(current), Some(bounds), Some(head), Some(candidate)) = (self.transform, bounds, head, self.view_candidate) else { break 'view };
             let basis = view.basis();
             let basis = ViewBasis { x: [basis.x.x, basis.x.y, basis.x.z], y: [basis.y.x, basis.y.y, basis.y.z] };
-            let pose = Pose { position: head, orientation: left_eye.pose.orientation };
-            let distance = f64::from(set.view_snap_distance);
-            let Some(to) = view_snap::target(&current, bounds, basis, &pose, distance) else { break 'view };
+            // The centre kept from the last view while the head would put it within the
+            // threshold of it (the model only turns about it); else where the head puts it now.
+            let threshold = f64::from(set.view_snap_threshold);
+            let anchor = match self.view_anchor {
+                Some(kept) if threshold > 0.0 && between(kept, candidate) <= threshold => kept,
+                _ => candidate,
+            };
+            let Some(to) = view_snap::target(&current, bounds, basis, head, anchor) else { break 'view };
+            self.view_anchor = Some(anchor);
             let middle = [0, 1, 2].map(|k| (bounds[0][k] + bounds[1][k]) * 0.5);
             self.view_glide = Some(Glide::new(current, to, middle));
             let words = match view {
@@ -1867,7 +2248,11 @@ impl Vr {
                 NamedView::Left => "cmd.view_left",
                 _ => "cmd.view_right",
             };
-            self.pointer.say(r, solidcraft_ui_text::tr(words).to_string());
+            // The view's name stands under the model where it lands (not at the hand: the eyes
+            // are on the model), for a while ([`VIEW_LABEL_SECONDS`]), then fades.
+            let radius = view_snap::radius(bounds) * to.scale;
+            self.view_label = Some((solidcraft_ui_text::tr(words).to_string(), anchor, radius, now));
+            buzz(session, Hand::Right, confirm::DID);
         }
         // The right hand's grab sphere, with the model where a hand has just moved it, so what
         // it is on is followed while the model turns. With nothing open it is a pointer: which
@@ -1910,8 +2295,10 @@ impl Vr {
                 Reach::Faces => Choice::Everything,
             }
         };
+        let select_ray = if self.sketch_draw.selecting(app) { sketch_ray_ball(app, self.transform.as_ref(), hands[r].aim.as_ref()) } else { None };
         let edit_step = sketch_edit::Step {
             ball: self.grab_sphere.ball(),
+            ray: select_ray,
             transform: self.transform.as_ref(),
             hands: &hands,
             free: sketch_free,
@@ -2053,6 +2440,74 @@ impl Vr {
                 self.pointer.say(hand.index(), said.clone());
             }
         }
+        // A Finish Sketch that computed beside the frames: once it is done, a refusal it met (the
+        // sketch still open, the status line saying why) is said at the right hand too.
+        if let Some(before) = self.finish_watch.clone()
+            && !model_busy(app)
+        {
+            if let Some((why, _, true)) = app.status.clone().filter(|now| before.as_ref() != Some(now))
+                && solidcraft_ui_egui::vr_sketch_edit::open(app).is_some()
+            {
+                self.pointer.say(grab_sphere::HAND, why);
+                buzz(session, Hand::Right, confirm::REFUSED);
+            }
+            self.finish_watch = None;
+        }
+        // A finished sketch under the right ray with nothing open (`vr_sketch_draw::sketch_over`):
+        // on its curves or points the whole sketch is lit (as a Browser row lights it); held, the
+        // right A opens it for editing (below).
+        {
+            let r = grab_sphere::HAND;
+            let ours = self.design_pointer.hand == r && self.design_pointer.reach.is_some();
+            // The Select other ring's choice, where it shows one: a sketch or a region of one is
+            // the sketch held A edits; a face or a body is none.
+            self.sketch_hovered = match self.pick_ring.as_ref().and_then(PickRing::choice) {
+                Some(solidcraft_engine::Sel::Feature { id }) => Some((id, true)),
+                Some(solidcraft_engine::Sel::Profile { sketch, .. }) => Some((sketch, false)),
+                Some(_) => None,
+                None => ours.then(|| solidcraft_ui_egui::vr_sketch_draw::sketch_over(app)).flatten(),
+            };
+            // The grab sphere on a finished sketch's line or point: that whole sketch (lit, and
+            // what its grip takes; `sketch_grip`). Not while it holds something or the model.
+            self.sketch_sphere = self
+                .grab_sphere
+                .ball()
+                .zip(self.transform.as_ref())
+                .filter(|_| !self.buttons[r][GRAB].down || self.sketch_grip)
+                .and_then(|((centre, radius), t)| {
+                    solidcraft_ui_egui::vr_sketch_draw::sketch_touched(app, t.to_model(centre), radius / t.scale.max(1e-12))
+                });
+            let whole = self.sketch_sphere.or(self.sketch_hovered.filter(|(_, whole)| *whole).map(|(id, _)| id));
+            if whole != self.sketch_lit {
+                if let Some(was) = self.sketch_lit.take()
+                    && app.viewport.hover_feature == Some(was)
+                {
+                    app.viewport.hover_feature = None;
+                }
+                self.sketch_lit = whole;
+            }
+            // Lit again each frame: the hidden window's own panels put out a hovered feature they
+            // did not light themselves (as the Browser menu's light does).
+            if let Some(id) = self.sketch_lit {
+                app.viewport.hover_feature = Some(id);
+            }
+            // The hold: A still down, on toward editing; let go early, nothing.
+            if let Some((id, held)) = self.sketch_hold.as_mut() {
+                if self.buttons[r][CONFIRM].down && solidcraft_ui_egui::vr_sketch_edit::open(app).is_none() {
+                    *held += dt;
+                    if *held >= solidcraft_vr::tune!(SKETCH_EDIT_HOLD_SECONDS).max(0.0) {
+                        let id = *id;
+                        self.sketch_hold = None;
+                        if let Some(name) = solidcraft_ui_egui::vr_browser_menu::edit_feature(app, id) {
+                            self.pointer.say(r, name);
+                            buzz(session, Hand::Right, confirm::DID);
+                        }
+                    }
+                } else {
+                    self.sketch_hold = None;
+                }
+            }
+        }
         // Not in a sketch: the right grip pressed with the ray on a face of the model, then the
         // right trigger held for a moment, opens the feature that made the face for editing (its
         // dialog, as the Browser menu's Edit does). Let go earlier, nothing; a face of no such
@@ -2065,16 +2520,30 @@ impl Vr {
                 self.face_edit = None;
             } else if b[GRAB].pressed {
                 let reach = self.design_pointer.reach.filter(|_| self.design_pointer.hand == r);
-                let feature = reach.and_then(|_| solidcraft_ui_egui::vr_point::over(app)).and_then(|hit| solidcraft_ui_egui::vr_browser_menu::face_feature(app, hit));
-                self.face_edit = feature.zip(reach).and_then(|(id, reach)| {
-                    let aim = hands[r].aim?;
-                    let [_, _, back] = aim.axes()?;
-                    Some((id, [0, 1, 2].map(|k| aim.position[k] - back[k] * reach), 0.0))
-                });
+                // Past a finished sketch lying on the face, to the face behind it.
+                let feature =
+                    reach.and_then(|_| solidcraft_ui_egui::vr_point::face_under(app)).and_then(|hit| solidcraft_ui_egui::vr_browser_menu::face_feature(app, hit));
+                // Armed, not counting: a trigger already down as the grip went down counts for
+                // nothing until it is let go and pressed again.
+                self.face_edit = feature.zip(reach).map(|(id, _)| (id, false, 0.0));
             }
-            if let Some((id, _, held)) = self.face_edit.as_mut() {
-                *held = if b[SELECT].down { *held + dt } else { 0.0 };
-                if *held >= solidcraft_vr::tune!(FACE_EDIT_HOLD_SECONDS).max(0.0) {
+            // The trigger going down on an armed face (the grip first, then the trigger): a light
+            // tick, and its hold counts from here.
+            if let Some((_, counting, _)) = self.face_edit.as_mut() {
+                if b[SELECT].pressed {
+                    *counting = true;
+                    buzz(session, Hand::Right, Pulse::TICK);
+                } else if !b[SELECT].down {
+                    *counting = false;
+                }
+            }
+            if let Some((id, counting, held)) = self.face_edit.as_mut() {
+                let holds = *counting && b[SELECT].down;
+                // Let go early, the cursor's ring springs back quickly.
+                *held = if holds { *held + dt } else { (*held - dt * solidcraft_vr::tune!(FACE_EDIT_SPRING).max(0.1)).max(0.0) };
+                // The trigger must be down: a hold time of zero then opens on the press itself, and
+                // never on the grip alone.
+                if holds && *held >= solidcraft_vr::tune!(FACE_EDIT_HOLD_SECONDS).max(0.0) {
                     let id = *id;
                     self.face_edit = None;
                     if let Some(name) = solidcraft_ui_egui::vr_browser_menu::edit_feature(app, id) {
@@ -2083,6 +2552,31 @@ impl Vr {
                     }
                 }
             }
+            // While armed, the feature that would be edited is lit as a hovered Browser row lights
+            // its faces (`ViewportState::hover_feature`); put out again once disarmed.
+            let armed = self.face_edit.map(|(id, _, _)| id);
+            if armed != self.face_lit {
+                if let Some(was) = self.face_lit.take()
+                    && app.viewport.hover_feature == Some(was)
+                {
+                    app.viewport.hover_feature = None;
+                }
+                if let Some(id) = armed
+                    && app.viewport.hover_feature.is_none()
+                {
+                    app.viewport.hover_feature = Some(id);
+                    self.face_lit = Some(id);
+                }
+            }
+        }
+        // In a sketch (on a plane) the right A accepts and no tool arc opens: one open as the
+        // sketch is entered closes with nothing taken.
+        let sketching = solidcraft_ui_egui::vr_sketch_edit::in_sketch(app);
+        if sketching
+            && let Some(open) = self.arc.as_mut()
+            && open.arc.is_open()
+        {
+            open.arc.dismiss();
         }
         for hand in Hand::BOTH {
             let i = hand.index();
@@ -2135,37 +2629,78 @@ impl Vr {
             // (`vr_tools::arc_tools`, the tools window's own). Confirm comes first (`confirm`): while a dialog
             // with an OK is open its press asks for that OK and opens no arc, also where both are
             // on one input (the right A, out of the box).
-            // The right A keeps a dimension being placed in a sketch first (`sketch_edit`). While
-            // the carousel over the right stick lists the relations and is awake, it applies the
-            // one in its middle (`sketch_draw`) and opens no arc.
+            // In a sketch the right A is a plain press that accepts, the first that fits: an open
+            // dialog's OK; the dimension being placed kept (`sketch_edit`); the relation in front
+            // of the tool ring applied to the selection, whenever relations are on offer (the ring
+            // popping out; `sketch_draw`); else nothing, a soft buzz. No tool arc opens there.
             let right_a = i == grab_sphere::HAND && b[CONFIRM].pressed && !holding_arc(self.arc.as_ref(), i);
             // Asked for during a drag, the relation is applied once the drag ends.
             let dragging = self.sketch_edit.live();
             let queued = (i == grab_sphere::HAND && !dragging).then(|| self.sketch_draw.apply_queued(app)).flatten();
+            // Something under way in the sketch, which the right A must not finish it over.
+            let busy_drawing = dragging
+                || queued.is_some()
+                || self.sketch_draw.holding()
+                || self.sketch_draw.modifier().is_some()
+                || self.handles.pulling()
+                || self.scrub.hand().is_some();
             if let Some((said, applied)) = queued {
                 self.pointer.say(i, said);
                 if applied {
                     buzz(session, hand, Pulse::TICK);
                 }
             }
-            let related = right_a.then(|| self.sketch_draw.apply_relation(app, now, dragging)).flatten();
-            if let Some((said, applied)) = &related {
-                self.pointer.say(i, said.clone());
-                if *applied {
-                    buzz(session, hand, Pulse::TICK);
-                }
-            }
-            let kept = (right_a && related.is_none()).then(|| self.sketch_edit.confirm(app)).flatten();
-            let pressed = match kept {
-                Some(said) => {
-                    if !said.is_empty() {
+            let pressed = if sketching && i == grab_sphere::HAND {
+                if right_a {
+                    if solidcraft_ui_egui::vr_tools::confirmable(app) && self.confirm.ask(app, i) {
+                        buzz(session, hand, confirm::DID);
+                    } else if let Some(said) = (!dragging).then(|| self.sketch_edit.confirm(app)).flatten() {
+                        if !said.is_empty() {
+                            self.pointer.say(i, said);
+                        }
+                        buzz(session, hand, confirm::DID);
+                    } else if let Some((said, applied)) = self.sketch_draw.apply_relation(app, now, dragging) {
                         self.pointer.say(i, said);
+                        if applied {
+                            buzz(session, hand, Pulse::TICK);
+                        }
+                    } else if !busy_drawing && solidcraft_ui_egui::vr_sketch_edit::open(app).is_some() {
+                        // Else the sketch finished, as the left Y finishes it: never while a shape is
+                        // under way, a drag, a value's change or a trim's trail goes on, nor by the
+                        // press that applied a relation the drag had waiting.
+                        let (said, pulse) = finish_sketch(app, &mut self.finish_watch);
+                        self.pointer.say(i, said);
+                        buzz(session, hand, pulse);
+                    } else {
+                        buzz(session, hand, confirm::NOTHING);
                     }
-                    buzz(session, hand, confirm::DID);
-                    confirm::Press::Nothing
                 }
-                None if related.is_some() => confirm::Press::Nothing,
-                None => self.confirm.confirm_or_arc(app, i, &b, holding_arc(self.arc.as_ref(), i)),
+                confirm::Press::Nothing
+            } else if right_a
+                && !solidcraft_ui_egui::vr_tools::confirmable(app)
+                && !self.browser_menu.holds(browser_menu::HAND)
+                && let Some((id, _)) = self.sketch_hovered
+            {
+                // On a finished sketch: A held edits it (above); the press opens no tool arc, and
+                // let go early it does nothing.
+                self.sketch_hold = Some((id, 0.0));
+                buzz(session, hand, Pulse::TICK);
+                confirm::Press::Nothing
+            } else if right_a
+                && !solidcraft_ui_egui::vr_tools::confirmable(app)
+                && let Some(name) = origin_plane.and_then(|k| origin_widget::NAMES.get(k))
+            {
+                // The Origin widget's plane selected: A starts the sketch on it, nothing drawn.
+                let (said, pulse) = sketch_on_plane(app, name);
+                self.pointer.say(i, said);
+                buzz(session, hand, pulse);
+                confirm::Press::Nothing
+            } else {
+                match self.confirm.confirm_or_arc(app, i, &b, holding_arc(self.arc.as_ref(), i)) {
+                    // No tool arc from either hand in a sketch.
+                    confirm::Press::Arc if sketching => confirm::Press::Nothing,
+                    pressed => pressed,
+                }
             };
             if pressed == confirm::Press::Confirm {
                 buzz(session, hand, confirm::DID);
@@ -2214,7 +2749,17 @@ impl Vr {
             }
             if click && !holds && !holding_arc(self.arc.as_ref(), i) {
                 if let Some((spot, _)) = self.belt.hover[i] {
+                    let (unsaved, uid, before) = (app.session.path.is_none(), app.session.uid, app.status.clone());
                     let said = belt_act(app, &mut self.belt, spot, i, &belt_state, &mut self.put_back);
+                    // Save of a design with no file: watched until it lands, to say where it went
+                    // (or why not), as the close question's save is (`save_wait`, not closing).
+                    if unsaved
+                        && app.session.uid == uid
+                        && (solidcraft_ui_egui::toolbar::saving(app) || app.session.path.is_some())
+                        && self.save_wait.is_none()
+                    {
+                        self.save_wait = Some((app.docs.active, uid, before, String::new(), now, false));
+                    }
                     self.pointer.say(i, said);
                 } else if self.window_hover[i].is_some() || self.window_pressed[i] || self.options.on(i) || self.browser_frame.on(i) {
                     // The window took it as its pointer's click.
@@ -2235,6 +2780,8 @@ impl Vr {
                     // part, and a press on nothing clears; with parts asked for, the part
                     // pointed at, as before (`select`).
                     let part = self.pointer.pointed[i].as_ref().map(|p| &*p.part);
+                    // The Select other ring's choice, where it shows one.
+                    self.selecting.choice = self.pick_ring.as_ref().and_then(PickRing::choice);
                     self.selecting.press(
                         app,
                         &mut self.design_pointer,
@@ -2264,8 +2811,13 @@ impl Vr {
                                 self.pointer.say(i, said);
                             }
                             buzz(session, hand, confirm::DID);
+                        } else if let Some(name) = origin_plane.and_then(|k| origin_widget::NAMES.get(k)) {
+                            // The Origin widget's plane selected: the sketch started on it.
+                            let (said, pulse) = sketch_on_plane(app, name);
+                            self.pointer.say(i, said);
+                            buzz(session, hand, pulse);
                         } else if in_sketch {
-                            let (said, pulse) = finish_sketch(app);
+                            let (said, pulse) = finish_sketch(app, &mut self.finish_watch);
                             self.pointer.say(i, said);
                             buzz(session, hand, pulse);
                         } else {
@@ -2301,6 +2853,14 @@ impl Vr {
             {
                 self.pointer.say(i, said);
                 buzz(session, hand, did.pulse());
+            } else if right_b && sketching {
+                // Select in hand and nothing selected: nothing to go back from.
+                buzz(session, hand, confirm::NOTHING);
+            } else if right_b && !app.session.selection.is_empty() {
+                // Nothing open and nothing to cancel: the selection cleared (a whole sketch picked
+                // with the laser, a face…).
+                solidcraft_ui_egui::vr_sketch_draw::clear_selection(app);
+                buzz(session, hand, confirm::DID);
             }
         }
         // The Browser menu at the left hand (`browser_menu`): shown or hidden by its button (the
@@ -2406,8 +2966,13 @@ impl Vr {
         } else {
             for hand in Hand::BOTH {
                 let i = hand.index();
-                // The hand on the tool arc: its stick does nothing while it reaches along the row.
-                if holding_arc(self.arc.as_ref(), i) {
+                // The question about unsaved changes takes both sticks (its answers).
+                if self.save_question.is_some() {
+                    continue;
+                }
+                // The right hand on the tool arc: its stick does nothing while it reaches along the
+                // row. (The left stick undoes and redoes there as anywhere.)
+                if holding_arc(self.arc.as_ref(), i) && i != Hand::Left.index() {
                     continue;
                 }
                 // A hand changing a number: its stick does nothing (the other hand's is its
@@ -2450,7 +3015,9 @@ impl Vr {
                     stick_words[i] = Some(snap_words);
                     continue;
                 }
-                // On the Browser's window, the stick scrolls it.
+                // On the Browser's window, the stick's up and down scroll it; the left stick's left
+                // and right still undo and redo (below).
+                let mut scrolls = false;
                 if self.window_hover[i].is_some() && !self.buttons[i][GRAB].down {
                     let push = hands[i].stick[1];
                     if push.abs() > 0.15
@@ -2459,15 +3026,17 @@ impl Vr {
                         panel.scroll(push * WHEEL_SPEED * dt as f32);
                     }
                     stick_words[i] = Some(StickWords::vertical("vr.stick_scroll_up", "vr.stick_scroll_down"));
-                    continue;
-                }
-                // On the Options window, the stick scrolls that.
-                if self.options.hover[i].is_some() && !self.buttons[i][GRAB].down {
+                    scrolls = true;
+                } else if self.options.hover[i].is_some() && !self.buttons[i][GRAB].down {
+                    // On the Options window, the same with that.
                     let push = hands[i].stick[1];
                     if push.abs() > 0.15 {
                         self.options.scroll(push * WHEEL_SPEED * dt as f32);
                     }
                     stick_words[i] = Some(StickWords::vertical("vr.stick_scroll_up", "vr.stick_scroll_down"));
+                    scrolls = true;
+                }
+                if scrolls && i != Hand::Left.index() {
                     continue;
                 }
                 // The stick that sets the snapping (while a value is altered): its left and right
@@ -2509,12 +3078,11 @@ impl Vr {
                 }
                 // The left stick's left and right undo and redo, a step a push (the stick back
                 // near its middle before the next; held out, again after STICK_UNDO_REPEAT_DELAY
-                // where that is set). Not while its grip holds the model. The right stick does
-                // neither.
+                // where that is set): the norm, its grip holding the model or not. The right
+                // stick does neither.
                 if i != Hand::Left.index() {
                     continue;
                 }
-                let gripped = self.buttons[i][GRAB].down;
                 let mut act = match flicks[i] {
                     Some(Direction::Left) => Some(false),
                     Some(Direction::Right) => Some(true),
@@ -2524,7 +3092,7 @@ impl Vr {
                 let held_out = x.abs() >= solidcraft_vr::flick::OUT && x.abs() > y.abs();
                 match (act, self.undo_held) {
                     (Some(redo), _) => self.undo_held = Some((redo, now, false)),
-                    (None, Some((redo, at, again))) if held_out && (x > 0.0) == redo && !gripped => {
+                    (None, Some((redo, at, again))) if held_out && (x > 0.0) == redo => {
                         let delay = solidcraft_vr::tune!(STICK_UNDO_REPEAT_DELAY);
                         let wait = if again { solidcraft_vr::tune!(STICK_UNDO_REPEAT_EVERY).max(0.05) } else { delay };
                         if delay > 0.0 && now - at >= wait {
@@ -2535,12 +3103,14 @@ impl Vr {
                     (None, Some(_)) if !held_out => self.undo_held = None,
                     _ => {}
                 }
-                if let Some(redo) = act.filter(|_| !gripped) {
+                if let Some(redo) = act {
                     let said = act_on(app, if redo { Act::Redo } else { Act::Undo }, i, &mut self.section, &mut self.put_back);
                     self.pointer.say(i, said);
                     buzz(session, hand, Pulse::TICK);
                 }
-                stick_words[i] = Some(StickWords::across("vr.menu_undo", "vr.menu_redo"));
+                // On a window its up and down scroll it meanwhile.
+                let vertical = scrolls.then_some(["vr.stick_scroll_up", "vr.stick_scroll_down"]);
+                stick_words[i] = Some(StickWords { across: Some(["vr.menu_undo", "vr.menu_redo"]), vertical });
             }
         }
         // The level the snapping's stick holds now, for the number over it.
@@ -2676,6 +3246,9 @@ impl Vr {
         // the hand that last selected in the design is it (`vr_point`), unless that ray is on the
         // belt or the window; the rays light no parts meanwhile.
         let designing = vr_point::wanted(app);
+        // The Origin's planes picked at the size they are drawn this frame: the model as the
+        // hands have just moved and scaled it, so a square never lags its drawing.
+        app.viewport.headset_origin_half = origin_widget::half(self.transform.map_or(0.0, |t| t.scale));
         // The running tool's handles on the model (`handles`): stood in the room, pulled by the
         // hand that took one, and tried with each free hand's ray (where it is not on the belt or
         // a window) and grab ball: the right hand's sphere, and its mirror image at its starting
@@ -2773,6 +3346,77 @@ impl Vr {
         if touching.onto {
             pulses[grab_sphere::HAND] = Some(ONTO_PART);
         }
+        // Select other (`PickRing`): the right laser resting where finished sketches lie over each
+        // other or over a face shows what is there on a ring at the right controller; the right
+        // stick's left and right step through it, the one stepped to lit in the model at once and
+        // taken by the right hand's actions there. It goes once the laser moves away or leaves
+        // the model, and never shows while a press is under way.
+        {
+            use solidcraft_engine::Sel;
+            let r = grab_sphere::HAND;
+            let forward = hands[r].aim.and_then(|aim| aim.axes().map(|[_, _, back]| back.map(|v| -v)));
+            let on_model = self.design_pointer.hand == r && self.design_pointer.reach.is_some();
+            let busy = vr_point::wanted(app)
+                || solidcraft_ui_egui::vr_sketch_edit::open(app).is_some()
+                || solidcraft_ui_egui::vr_tools::dialog_open(app)
+                || !free[r]
+                || self.browser_menu.holds(browser_menu::HAND)
+                || self.arc.as_ref().is_some_and(|a| a.arc.is_open());
+            let pressing = [SELECT, GRAB, CONFIRM].iter().any(|b| self.buttons[r][*b].down);
+            match forward.filter(|_| on_model && !busy) {
+                Some(way) => match self.pick_ring.as_mut() {
+                    Some(ring) if degrees_between(way, ring.anchor) > solidcraft_vr::tune!(PICK_NEAR_DEGREES) => {
+                        self.pick_ring = None;
+                        self.pick_dwell = Some((way, now));
+                    }
+                    Some(ring) => {
+                        let step: i64 = match flicks[r] {
+                            Some(Direction::Right) => 1,
+                            Some(Direction::Left) => -1,
+                            _ => 0,
+                        };
+                        let to = (ring.at as i64 + step).clamp(0, ring.items.len().saturating_sub(1) as i64) as usize;
+                        if to != ring.at {
+                            ring.at = to;
+                            buzz(session, Hand::Right, Pulse::TICK);
+                        }
+                    }
+                    None => match self.pick_dwell {
+                        Some((from, since)) if degrees_between(way, from) <= solidcraft_vr::tune!(PICK_STILL_DEGREES) => {
+                            if now - since >= solidcraft_vr::tune!(PICK_DWELL_SECONDS).max(0.0)
+                                && !pressing
+                                && let Some(items) = pick_candidates(&self.design_pointer.picks)
+                            {
+                                self.pick_ring = Some(PickRing { items, at: 0, anchor: way, since: now });
+                                buzz(session, Hand::Right, Pulse::TICK);
+                            }
+                        }
+                        _ => self.pick_dwell = Some((way, now)),
+                    },
+                },
+                None => {
+                    self.pick_ring = None;
+                    self.pick_dwell = None;
+                }
+            }
+            // The one chosen, lit in the model as its hover lights it (a whole sketch is lit as
+            // `sketch_lit` lights it).
+            let mut body = false;
+            match self.pick_ring.as_ref().and_then(PickRing::choice) {
+                Some(Sel::Profile { sketch, index }) => app.viewport.hover = Some(solidcraft_ui_egui::viewport::Hit::Profile { sketch, index }),
+                Some(Sel::Face { body, index, point }) => app.viewport.hover = Some(solidcraft_ui_egui::viewport::Hit::Face { body, index, point }),
+                Some(Sel::Body { name }) => {
+                    app.viewport.hover = None;
+                    app.viewport.hover_bodies = vec![name];
+                    body = true;
+                }
+                _ => {}
+            }
+            if self.pick_lit_body && !body {
+                app.viewport.hover_bodies.clear();
+            }
+            self.pick_lit_body = body;
+        }
         self.selecting.see(app, &self.design_pointer, design_hand, &hands, self.transform.as_ref(), now);
         for (i, hit) in belt_hits.iter().enumerate() {
             if hit.is_some() && self.belt.hover[i].map(|h| h.0) != hit.map(|h| h.0) {
@@ -2786,6 +3430,56 @@ impl Vr {
         let pressing = (0..2).any(|i| belt_hits[i].is_some() && self.buttons[i][SELECT].down);
         self.belt.morph_step(on, pressing, dt);
         self.belt.hover = belt_hits;
+        // On the open bar a group's list opens once a ray has rested on its button for
+        // `BELT_DWELL_SECONDS`, moving less than `BELT_DWELL_DEGREES` meanwhile (a sweep across the
+        // bar opens nothing); a click opens it at once as ever. Opened so, it shuts once no ray has
+        // been on it or its list for `BELT_LIST_SHUT_SECONDS`, and with the bar.
+        {
+            let list_group = |g: usize| {
+                belt::GROUPS.get(g).is_some_and(|group| *group != belt::Group::Options && !group.is_window())
+            };
+            let on_group = (0..2).find_map(|i| match belt_hits[i] {
+                Some((belt::Spot::Group(g), _)) if list_group(g) => {
+                    hands[i].aim.and_then(|aim| aim.axes().map(|[_, _, back]| (g, back.map(|v| -v))))
+                }
+                _ => None,
+            });
+            match (on_group, self.belt_dwell) {
+                (Some((g, way)), Some((was, since, from)))
+                    if g == was && degrees_between(way, from) <= solidcraft_vr::tune!(BELT_DWELL_DEGREES) =>
+                {
+                    if now - since >= solidcraft_vr::tune!(BELT_DWELL_SECONDS).max(0.0) && self.belt.open != Some(g) && self.belt.morph() > 0.9 {
+                        self.belt.open = Some(g);
+                        self.belt.files = None;
+                        self.belt_dwell_opened = true;
+                        self.belt.dwelt = true;
+                        self.belt_list_seen = now;
+                        buzz(session, Hand::BOTH[(0..2).find(|i| matches!(belt_hits[*i], Some((belt::Spot::Group(_), _)))).unwrap_or(1)], Pulse::TICK);
+                    }
+                }
+                (Some((g, way)), _) => self.belt_dwell = Some((g, now, way)),
+                (None, _) => self.belt_dwell = None,
+            }
+            // A list the dwell opened: kept while a ray is on its button or its items.
+            if self.belt_dwell_opened {
+                let on_it = (0..2).any(|i| match belt_hits[i] {
+                    Some((belt::Spot::Group(g), _)) => Some(g) == self.belt.open,
+                    Some((belt::Spot::Item(_), _)) => true,
+                    _ => false,
+                });
+                if on_it {
+                    self.belt_list_seen = now;
+                } else if self.belt.open.is_none() {
+                    // Shut otherwise (a click, the bar shutting).
+                    self.belt_dwell_opened = false;
+                    self.belt.dwelt = false;
+                } else if now - self.belt_list_seen >= solidcraft_vr::tune!(BELT_LIST_SHUT_SECONDS).max(0.0) {
+                    self.belt.open = None;
+                    self.belt_dwell_opened = false;
+                    self.belt.dwelt = false;
+                }
+            }
+        }
         let (window_hits, window_handles) = window_frame::split(window_hits);
         for (i, hit) in window_hits.iter().enumerate() {
             if hit.is_some() && self.window_hover[i].is_none() {
@@ -2851,6 +3545,9 @@ impl Vr {
         }
         let to = if target.is_some() { solidcraft_vr::tune!(TINT_STRENGTH).clamp(0.0, 1.0) as f32 } else { 0.0 };
         *strength += (to - *strength) * k;
+        // The grab sphere takes the sketch's green with the controllers, eased the same.
+        let to = if sketching { 1.0 } else { 0.0 };
+        self.sphere_tint += (to - self.sphere_tint) * f64::from(k);
         // The scale, while both hands scale (and a moment after), or always.
         let readout = match (set.scale_readout, self.transform) {
             (settings::ScaleReadout::Never, _) | (_, None) => None,
@@ -2872,7 +3569,41 @@ impl Vr {
             }
         };
         let floor = session.floor_height(&frame);
+        // A grip going down with its ray on the model holds the point the ray was on: the ray
+        // ends there (on the model, which moves with the hand) until the grip lets go. The hand
+        // holding the model is not free, so nothing else stops its ray meanwhile.
+        let forward = |i: usize| hands[i].aim.and_then(|aim| aim.axes().map(|[_, _, back]| (aim.position, back.map(|v| -v))));
+        for i in 0..2 {
+            let grabbing = self.buttons[i][GRAB].down && on_belt != Some(i) && !holding_arc(self.arc.as_ref(), i) && self.section != Section::Held(i);
+            match (grabbing, self.transform.as_ref()) {
+                (true, Some(t)) => {
+                    if self.buttons[i][GRAB].pressed {
+                        // The hit was the last frame's ray's: taken onto this frame's ray (the pose
+                        // the grab starts from), as far along it, so a hand moving fast holds the
+                        // point at its laser's end, not beside it.
+                        self.grip_holds[i] = self.model_hits[i].map(|(at, normal)| {
+                            let at = forward(i)
+                                .map(|(from, way)| (from, way, vector::dot(vector::sub(at, from), way)))
+                                .filter(|(_, _, along)| along.is_finite() && *along > 0.0)
+                                .map_or(at, |(from, way, along)| vector::add(from, vector::scale(way, along)));
+                            (t.to_model(at), normal.and_then(|n| vector::unit(t.direction_to_model(n))))
+                        });
+                    }
+                }
+                _ => self.grip_holds[i] = None,
+            }
+        }
+        let held_at: [Option<([f64; 3], Option<[f64; 3]>)>; 2] = std::array::from_fn(|i| {
+            let (at, normal) = self.grip_holds[i]?;
+            let t = self.transform.as_ref()?;
+            Some((t.apply(at), normal.and_then(|n| room_direction(t, at, n))))
+        });
         let reach: [Option<f64>; 2] = std::array::from_fn(|i| {
+            // Held on the model: as far along the ray as the held point is.
+            if let Some((at, _)) = held_at[i] {
+                let (from, way) = forward(i)?;
+                return Some(vector::dot(vector::sub(at, from), way)).filter(|t| t.is_finite() && *t > 0.0);
+            }
             let on_belt = self.belt.hover[i]
                 .map(|(_, t)| t)
                 .or(self.window_hover[i].map(|(_, t)| t))
@@ -2884,6 +3615,109 @@ impl Vr {
             let in_design = self.handles.reach(i).or(in_design);
             in_design.or(self.pointer.pointed[i].as_ref().map(|p| p.reach)).or(on_belt).filter(|t| *t > 0.0)
         });
+        // The normal of what each ray stops on, in the order `reach` takes them (display only, from
+        // what the hit tests already found): on the model the face's (a sketch's plane, an origin
+        // plane), on the belt and the windows their surface's; on an edge, a corner, a handle or
+        // nothing, none (the ring faces the head).
+        let design_normal = design_hand.and_then(|h| {
+            let t = self.transform.as_ref()?;
+            let (from, way) = forward(h)?;
+            let at = vector::add(from, vector::scale(way, self.design_pointer.reach?));
+            let m = t.to_model(at);
+            // On the open sketch's plane: its normal.
+            if let Some((o, x, y)) = self.sketch_edit.plane()
+                && let Some(n) = vector::unit(vector::cross(x, y))
+                && vector::dot(vector::sub(m, o), n).abs() * t.scale <= solidcraft_vr::tune!(SKETCH_PLANE_NEAR)
+            {
+                return room_direction(t, m, n);
+            }
+            use solidcraft_ui_egui::viewport::Hit;
+            // The design's pointer has the view's hover while it stops on something.
+            match app.viewport.hover.as_ref() {
+                Some(Hit::Plane { name, .. }) => {
+                    let n = match name.as_str() {
+                        "XY" => [0.0, 0.0, 1.0],
+                        "XZ" => [0.0, 1.0, 0.0],
+                        "YZ" => [1.0, 0.0, 0.0],
+                        _ => return None,
+                    };
+                    room_direction(t, m, n)
+                }
+                // A face (or a finished sketch lying on one): its normal where the parts' ray (the
+                // same ray, when it runs) met it.
+                _ if solidcraft_ui_egui::vr_point::face_under(app).is_some() => {
+                    self.pointer.pointed[h].as_ref().filter(|p| vector::distance(p.at, at) <= solidcraft_vr::tune!(SKETCH_PLANE_NEAR)).and_then(|p| p.normal)
+                }
+                _ => None,
+            }
+        });
+        let interface_normal = |i: usize, at: [f64; 3]| -> Option<[f64; 3]> {
+            let bent = |bend: belt::Bend| {
+                let d = vector::sub(at, bend.axis);
+                vector::unit(vector::sub(d, vector::scale(bend.up, vector::dot(d, bend.up))))
+            };
+            let window = |surface: Option<window_frame::Surface>| match surface? {
+                window_frame::Surface::Flat(place) => Some(place.normal()),
+                window_frame::Surface::Bent { bend, .. } => bent(bend),
+            };
+            if self.belt.hover[i].is_some() {
+                self.belt_seen.as_ref().and_then(|l| bent(l.bend))
+            } else if self.window_hover[i].is_some() {
+                window(self.browser_frame.stands)
+            } else if self.options.hover[i].is_some() {
+                self.options.normal()
+            } else if self.browser_frame.reach(i).is_some() {
+                window(self.browser_frame.stands)
+            } else if self.options.frame.reach(i).is_some() {
+                window(self.options.frame.stands)
+            } else {
+                None
+            }
+        };
+        let surface: [Option<[f64; 3]>; 2] = std::array::from_fn(|i| {
+            if let Some((_, normal)) = held_at[i] {
+                return normal;
+            }
+            let (from, way) = forward(i)?;
+            let at = vector::add(from, vector::scale(way, reach[i]?));
+            if self.handles.reach(i).is_some() {
+                None
+            } else if design_hand == Some(i) && self.design_pointer.reach.is_some() {
+                design_normal
+            } else if let Some(p) = self.pointer.pointed[i].as_ref() {
+                p.normal
+            } else {
+                interface_normal(i, at)
+            }
+        });
+        // Where each ray stops on the model this frame, for a grip going down next frame.
+        self.model_hits = std::array::from_fn(|i| {
+            if self.handles.reach(i).is_some() {
+                return None;
+            }
+            let (from, way) = forward(i)?;
+            if design_hand == Some(i)
+                && let Some(r) = self.design_pointer.reach
+            {
+                return Some((vector::add(from, vector::scale(way, r)), surface[i]));
+            }
+            self.pointer.pointed[i].as_ref().map(|p| (p.at, p.normal))
+        });
+        // Each ring turns toward its surface's plane (facing the head where there is none),
+        // eased so it does not jitter across facets or snap at edges; held on the model it turns
+        // with it.
+        let turn = 1.0 - (-dt / solidcraft_vr::tune!(CURSOR_RING_TURN_SECONDS).max(1e-3)).exp();
+        for i in 0..2 {
+            let end = forward(i).and_then(|(from, way)| Some(vector::add(from, vector::scale(way, reach[i]?))));
+            let (Some(end), Some(head)) = (end, head) else {
+                self.ring_normals[i] = None;
+                continue;
+            };
+            let Some(toward) = vector::unit(vector::sub(head, end)) else { continue };
+            let target = surface[i].map_or(toward, |n| if vector::dot(n, toward) < 0.0 { vector::scale(n, -1.0) } else { n });
+            let was = self.ring_normals[i].filter(|n| held_at[i].is_none() && vector::dot(*n, target) > -0.5);
+            self.ring_normals[i] = Some(was.and_then(|n| vector::unit(vector::add(n, vector::scale(vector::sub(target, n), turn)))).unwrap_or(target));
+        }
         // A hand with its controller's own model drawn has no box drawn for it; its stick's
         // labels stand at the model's stick.
         let mut modelled = [false; 2];
@@ -3018,6 +3852,57 @@ impl Vr {
                 });
             }
             carousel_draws = shown.map(|s| s.draws).unwrap_or_default();
+        } else if let Some(pick) = self.pick_ring.as_ref().filter(|_| hand_free)
+            && let Some((ring, shape)) = ring
+        {
+            // The Select other ring, as the sketch tool ring is drawn: what is under the laser
+            // round it, the chosen one in front, its name on the ring's label.
+            use solidcraft_engine::Sel;
+            let icon_of = |sel: &Sel| match sel {
+                Sel::Feature { .. } | Sel::Profile { .. } => "sketch",
+                Sel::Face { .. } => "surface",
+                _ => "body",
+            };
+            let items = pick
+                .items
+                .iter()
+                .enumerate()
+                .map(|(k, sel)| sketch_draw::CarouselItem { cmd: icon_of(sel), across: k as f64 - pick.at as f64, down: 0.0, middle: k == pick.at })
+                .filter(|item| item.across.abs() <= 3.0)
+                .collect();
+            let spread = ((now - pick.since) / solidcraft_vr::tune!(PICK_POP_SECONDS).max(1e-3)).clamp(0.0, 1.0);
+            let carousel = sketch_draw::Carousel { items, awake: true, relating: false, appear: 1.0, picked: true, ways: 0, focus: 1.0, spread };
+            self.ring_focus = Some(1.0);
+            let shown = sketch_draw::carousel_models(&carousel, ring, shape, icon_models);
+            let chosen = pick.choice();
+            let name = match &chosen {
+                Some(Sel::Feature { id } | Sel::Profile { sketch: id, .. }) => app.session.doc.feature(*id).map(|f| f.name.clone()),
+                Some(Sel::Face { body, index, point }) => {
+                    let hit = solidcraft_ui_egui::viewport::Hit::Face { body: body.clone(), index: *index, point: *point };
+                    let feature = solidcraft_ui_egui::vr_browser_menu::face_feature(app, &hit).and_then(|id| app.session.doc.feature(id));
+                    Some(feature.map_or_else(|| solidcraft_ui_text::tr("vr.over_face").to_string(), |f| f.name.clone()))
+                }
+                Some(Sel::Body { name }) => Some(name.clone()),
+                _ => None,
+            };
+            if let Some(sel) = chosen.as_ref().filter(|_| !shown.as_ref().is_some_and(|s| s.modelled)) {
+                let t = solidcraft_theme::Tokens::get();
+                boards[STICK_SIGNS + 1] = Some(Board {
+                    text: name.clone().unwrap_or_default(),
+                    at: shown.as_ref().map_or(ring.0, |s| s.middle),
+                    height: Some(solidcraft_vr::tune!(TOOL_SIGN_HEIGHT)),
+                    factor: 1.0,
+                    look: sign::Look::Tool { icon: Some(icon_of(sel)) },
+                    fill: t.dialog_body,
+                    ink: t.form_ink,
+                    bend: None,
+                    axes: None,
+                });
+            }
+            if let Some(name) = name {
+                boards[ARC_LABEL] = ring_label_board(name, ring, shape);
+            }
+            carousel_draws = shown.map(|s| s.draws).unwrap_or_default();
         }
         if let Some(open) = &self.arc {
             let head_up = frame.eyes.as_ref().and_then(|e| e[0].pose.axes()).map(|[_, up, _]| up);
@@ -3043,6 +3928,17 @@ impl Vr {
             // right A applies).
             None => self.sketch_draw.relation_named(app, now).map(|cmd| solidcraft_ui_egui::vr_sketch_draw::name(app, cmd)),
         };
+        // The question about unsaved changes, at the right controller, the answer shown between
+        // the arrows.
+        if let Some(question) = &self.save_question {
+            let name = solidcraft_ui_egui::documents::tabs_info(app).into_iter().nth(question.doc).map(|(name, _)| name).unwrap_or_default();
+            let answer = ["vr.save_answer_save", "vr.save_answer_discard", "vr.save_answer_cancel"].get(question.focus).copied().unwrap_or("vr.save_answer_cancel");
+            let text = solidcraft_ui_text::format("vr.save_question", &[("name", &name), ("answer", solidcraft_ui_text::tr(answer))]);
+            let r = Hand::Right.index();
+            let head_up = frame.eyes.as_ref().and_then(|e| e[0].pose.axes()).map(|[_, up, _]| up);
+            let held = hands.get(r).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(r)?));
+            boards[ARC_LABEL] = held.zip(head.zip(head_up)).and_then(|(held, (eyes, up))| label_board(text, &held, eyes, up, true));
+        }
         let other_words = self.handles.readout().or_else(|| self.sketch_edit.controller());
         let from_drawing = other_words.is_none() && drawing.is_some();
         let controller_words = other_words.or_else(|| drawing.map(|words| (Hand::Right.index(), words)));
@@ -3077,22 +3973,282 @@ impl Vr {
             let room = arc_icons::MAX_SHOWN.saturating_sub(icon_draws.len());
             icon_draws.extend(picker_boards(&mut boards, open, icon_models, room));
         }
-        // The hold that edits a face's feature: its ring filling at the face.
-        if let Some((_, at, held)) = self.face_edit.filter(|f| f.2 > 0.0) {
+        // The standard view's name under the model where the view put it (`view_snap`): upright,
+        // facing the head, as big to the eye at any distance, over everything; for
+        // VIEW_LABEL_SECONDS, then fading out over VIEW_LABEL_FADE_SECONDS.
+        if let Some((text, centre, radius, since)) = self.view_label.clone() {
+            let age = now - since;
+            let (stay, fade) = (solidcraft_vr::tune!(VIEW_LABEL_SECONDS).max(0.0), solidcraft_vr::tune!(VIEW_LABEL_FADE_SECONDS).max(0.01));
+            if !(age <= stay + fade) {
+                self.view_label = None;
+            } else if let Some(head) = head {
+                let t = solidcraft_theme::Tokens::get();
+                // In tenths, so its picture is painted again only a few times as it fades.
+                let alpha = ((if age <= stay { 1.0 } else { 1.0 - (age - stay) / fade }) * 10.0).round().clamp(0.0, 10.0) as f32 / 10.0;
+                let away = between(head, centre).max(0.1);
+                let below = radius.max(0.0) + solidcraft_vr::tune!(VIEW_LABEL_GAP) * away;
+                boards[VIEW_LABEL] = Some(Board {
+                    text,
+                    at: [centre[0], centre[1] - below, centre[2]],
+                    height: None,
+                    factor: solidcraft_vr::tune!(VIEW_LABEL_SIZE).clamp(0.2, 5.0),
+                    look: sign::Look::Sign,
+                    fill: t.nav_tip.gamma_multiply(alpha),
+                    ink: t.nav_tip_ink.gamma_multiply(alpha),
+                    bend: None,
+                    axes: None,
+                });
+            }
+        }
+        // The standard views' centre, to tune them (`VrSettings::view_snap_debug`), while they are
+        // there to be used: a dot where the last view put the model's middle and the threshold's
+        // circle round it, and a dim dot where a view would put it now, while that is elsewhere.
+        if set.view_snap_debug && self.view_idle {
             let t = solidcraft_theme::Tokens::get();
-            let share = held / solidcraft_vr::tune!(FACE_EDIT_HOLD_SECONDS).max(1e-3);
-            let steps = (share.clamp(0.0, 1.0) * f64::from(sign::PROGRESS_STEPS)).round() as u8;
-            boards[FACE_HOLD] = Some(Board {
+            let board = |at: [f64; 3], height: f64, look: sign::Look| Board {
                 text: String::new(),
                 at,
-                height: Some(solidcraft_vr::tune!(FACE_EDIT_RING)),
+                height: Some(height),
                 factor: 1.0,
-                look: sign::Look::Progress { steps },
+                look,
                 fill: t.nav_tip,
                 ink: t.nav_tip_ink,
                 bend: None,
                 axes: None,
-            });
+            };
+            let dot = solidcraft_vr::tune!(VIEW_DEBUG_DOT);
+            if let Some(kept) = self.view_anchor {
+                boards[VIEW_DEBUG] = Some(board(kept, dot, sign::Look::RollbackDot { lit: true }));
+                let threshold = f64::from(set.view_snap_threshold);
+                if threshold > 0.0 {
+                    boards[VIEW_DEBUG + 1] = Some(board(kept, 2.0 * threshold, sign::Look::Progress { steps: sign::PROGRESS_STEPS }));
+                }
+            }
+            if let Some(candidate) = self.view_candidate.filter(|c| self.view_anchor.is_none_or(|kept| between(kept, *c) > 1e-3)) {
+                boards[VIEW_DEBUG + 2] = Some(board(candidate, dot * 0.7, sign::Look::RollbackDot { lit: false }));
+            }
+        }
+        // The origin planes' names, faint white, lying at each plane's middle as the design view
+        // shows the planes (`viewport::origin_planes`): Base (XY), Front (XZ), Side (YZ). Read
+        // from the head's side, never mirrored; Front's and Side's up the model's Z, Base's away
+        // from the head. Boards take no pick: the plane under one is picked as ever. With the
+        // corner widget (`origin_widget`) its own names instead, in its panels.
+        let corner = app.viewport.headset_origin;
+        // The widget's planes open with the right laser on its centre (`origin_widget::on_centre`),
+        // stay open while it is anywhere on the widget (the centre, a plane, an axis), and close a
+        // little while after it leaves, at once once a plane is picked, and never in a sketch;
+        // with `ORIGIN_OPEN_WHEN_EMPTY` they stay open in a design with nothing in it. Only open
+        // are they picked (`ViewportState::headset_origin_open`).
+        {
+            use solidcraft_ui_egui::viewport::Hit;
+            let r = Hand::Right.index();
+            let hovered = app.viewport.hover.clone();
+            let on_plane = matches!(&hovered, Some(Hit::Plane { name, .. }) if origin_widget::NAMES.contains(&name.as_str()));
+            let on_axis = matches!(&hovered, Some(Hit::Axis { name }) if matches!(name.as_str(), "X" | "Y" | "Z"));
+            let origin_room = self.transform.map(|t| t.apply([0.0; 3]));
+            let centre = hands[r]
+                .aim
+                .as_ref()
+                .zip(origin_room)
+                .and_then(|(aim, origin)| Some((aim.position, aim.axes()?, origin)))
+                .is_some_and(|(from, [_, _, back], origin)| origin_widget::on_centre(from, back.map(|v| -v), origin));
+            // The planes open with the laser near the origin: within `origin_widget::OPEN_REACH`
+            // of L of it (the laser's distance), a wider region than the centre's.
+            let half_room = self.transform.map_or(0.0, |t| origin_widget::half(t.scale) * t.scale);
+            let near = hands[r]
+                .aim
+                .as_ref()
+                .zip(origin_room)
+                .and_then(|(aim, origin)| Some((aim.position, aim.axes()?, origin)))
+                .is_some_and(|(from, [_, _, back], origin)| origin_widget::opens(from, back.map(|v| -v), origin, half_room))
+                || centre;
+            let sketching = solidcraft_ui_egui::vr_sketch_edit::in_sketch(app);
+            let empty = origin_widget::open_when_empty() && model_box(app).is_none();
+            if near || (self.origin_opened && (on_plane || on_axis)) {
+                self.origin_seen = now;
+            }
+            // A light tick as the laser comes onto the centre (not where the cursor snaps to the
+            // origin on a selected plane: that snap ticks already).
+            let snapping = self.origin_selected.is_some() && !self.origin_reopened;
+            if corner && !sketching && centre && !self.origin_on_centre && !snapping {
+                buzz(session, Hand::Right, Pulse::TICK);
+            }
+            self.origin_on_centre = centre;
+            // The right trigger as read, for the clicks at the centre with a plane selected.
+            let trigger = hands[r].trigger >= 0.5;
+            let (pressed, released) = (trigger && !self.origin_trigger, !trigger && self.origin_trigger);
+            self.origin_trigger = trigger;
+            if let Some(k) = self.origin_selected {
+                // A plane selected (a click on it picked it): it stays, the others folded away, and
+                // the widget does not close as the laser leaves. A click at the centre (let go
+                // without a drag opening a sketch) opens the others again; then a click on the
+                // selected one folds them again (on another, the selection changes to it).
+                if pressed && centre && !self.origin_reopened {
+                    self.origin_centre_press = true;
+                }
+                if released && std::mem::take(&mut self.origin_centre_press) && app.session.active_sketch.is_none() {
+                    self.origin_reopened = true;
+                    // The click that opens the three planes again: a firmer tick.
+                    buzz(session, Hand::Right, Pulse::GRAB);
+                }
+                let on_selected = matches!(&hovered, Some(Hit::Plane { name, .. }) if origin_widget::NAMES.get(k).is_some_and(|n| n == name));
+                if pressed && self.origin_reopened && on_selected {
+                    self.origin_reopened = false;
+                }
+                self.origin_opened = true;
+            } else {
+                self.origin_centre_press = false;
+                self.origin_opened = corner
+                    && !sketching
+                    && (near || empty || (self.origin_opened && now - self.origin_seen <= origin_widget::close_after_seconds()));
+            }
+            let goals: [bool; 3] = match self.origin_selected {
+                Some(k) => [0, 1, 2].map(|i| i == k || self.origin_reopened),
+                None => [self.origin_opened; 3],
+            };
+            app.viewport.headset_origin_open = goals;
+            let step = dt / origin_widget::open_seconds();
+            for (open, goal) in self.origin_open.iter_mut().zip(goals) {
+                let goal = if goal { 1.0 } else { 0.0 };
+                *open = if *open < goal { (*open + step).min(goal) } else { (*open - step).max(goal) };
+            }
+            // The dashed outlines by the widget's size to the eye.
+            let half_room = self.transform.map_or(0.0, |t| origin_widget::half(t.scale) * t.scale);
+            self.origin_near = head.zip(origin_room).is_some_and(|(head, origin)| origin_widget::near(head, origin, half_room, self.origin_near));
+            let step = dt / origin_widget::detail_seconds();
+            let goal = if self.origin_near { 1.0 } else { 0.0 };
+            self.origin_detail = if self.origin_detail < goal { (self.origin_detail + step).min(goal) } else { (self.origin_detail - step).max(goal) };
+        }
+        // The widget's plane the design's pointer is on (the one a press takes) eases in to the
+        // hover's look, the others out (`origin_widget::HOVER_SECONDS`).
+        {
+            let on = match &app.viewport.hover {
+                Some(solidcraft_ui_egui::viewport::Hit::Plane { name, .. }) => Some(name.as_str()),
+                _ => None,
+            };
+            let step = dt / origin_widget::hover_seconds();
+            for (k, name) in origin_widget::NAMES.iter().enumerate() {
+                if let Some(h) = self.origin_hover.get_mut(k) {
+                    let goal = if corner && on == Some(*name) { 1.0 } else { 0.0 };
+                    *h = if *h < goal { (*h + step).min(goal) } else { (*h - step).max(goal) };
+                }
+            }
+        }
+        // Each plane's name stands up along its panel's direction that looks most up to the user
+        // (`origin_widget::up_scores`): another only once it is clearly better
+        // (`origin_widget::up_switch_margin`), the name fading out and in again as it changes.
+        if let (Some(t), Some(head)) = (self.transform, head) {
+            let scores = origin_widget::up_scores(&t, head, origin_widget::half(t.scale));
+            let step = dt * 2.0 / origin_widget::up_fade_seconds();
+            for (k, scores) in scores.into_iter().enumerate() {
+                let (Some(scores), Some(up), Some(next), Some(fade)) =
+                    (scores, self.origin_up.get_mut(k), self.origin_up_next.get_mut(k), self.origin_up_fade.get_mut(k))
+                else {
+                    continue;
+                };
+                let best = (0..4).max_by(|a, b| scores[*a].total_cmp(&scores[*b])).unwrap_or(0);
+                let now_score = scores.get(*up).copied().unwrap_or(f64::NEG_INFINITY);
+                if best != *up && scores[best] > now_score + origin_widget::up_switch_margin() {
+                    *next = Some(best);
+                }
+                match *next {
+                    Some(to) => {
+                        *fade = (*fade - step).max(0.0);
+                        if *fade <= 0.0 {
+                            *up = to;
+                            *next = None;
+                        }
+                    }
+                    None => *fade = (*fade + step).min(1.0),
+                }
+            }
+        }
+        if corner && !solidcraft_ui_egui::vr_sketch_edit::in_sketch(app) && let (Some(t), Some(head)) = (self.transform, head) {
+            let look = OriginLook {
+                hover: self.origin_hover,
+                open: self.origin_open,
+                detail: self.origin_detail,
+                selected: self.origin_selected,
+                snap: self.origin_snap,
+                ups: std::array::from_fn(|k| (self.origin_up[k], self.origin_up_fade[k])),
+            };
+            let widget = origin_widget_of(app, &t, head, look);
+            let share = f64::from(sign::LABEL_FONT) / f64::from(sign::LABEL_PX[1]);
+            for (k, label) in origin_widget::labels(&widget, share).into_iter().enumerate() {
+                let Some(label) = label else { continue };
+                // In tenths, so its picture is painted again only a few times as it fades.
+                let fade = ((label.shows * 10.0).round().clamp(0.0, 10.0) * 10.0) as u8;
+                boards[PLANE_LABELS + k] = Some(Board {
+                    text: label.words,
+                    at: label.at,
+                    height: Some(label.height),
+                    factor: 1.0,
+                    look: sign::Look::FadedLabel { right: label.right_aligned, fade, ink: [255; 3] },
+                    fill: egui::Color32::TRANSPARENT,
+                    ink: egui::Color32::WHITE,
+                    bend: None,
+                    axes: Some([label.right, label.up]),
+                });
+            }
+            // The axes' letters, near enough (as the dashed outlines are).
+            for (k, letter) in origin_widget::axis_letters(&widget, share).into_iter().enumerate() {
+                let Some(letter) = letter else { continue };
+                let fade = ((letter.shows * 10.0).round().clamp(0.0, 10.0) * 10.0) as u8;
+                boards[AXIS_LETTERS + k] = Some(Board {
+                    text: letter.letter.to_string(),
+                    at: letter.at,
+                    height: Some(letter.height),
+                    factor: 1.0,
+                    look: sign::Look::FadedLabel { right: false, fade, ink: letter.colour },
+                    fill: egui::Color32::TRANSPARENT,
+                    ink: egui::Color32::WHITE,
+                    bend: None,
+                    axes: Some([letter.right, letter.up]),
+                });
+            }
+        }
+        if !corner && let (Some(t), Some(head)) = (self.transform, head) {
+            let sub = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|i| a[i] - b[i]);
+            let scale = |a: [f64; 3], s: f64| a.map(|v| v * s);
+            let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| a[i] * b[i]).sum::<f64>();
+            let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+            let unit = |a: [f64; 3]| {
+                let l = (0..3).map(|i| a[i] * a[i]).sum::<f64>().sqrt();
+                (l.is_finite() && l > 1e-12).then(|| a.map(|v| v / l))
+            };
+            let ink = egui::Color32::from_white_alpha((solidcraft_vr::tune!(PLANE_LABEL_OPACITY).clamp(0.0, 1.0) * 255.0).round() as u8);
+            let room_way = |at: [f64; 3], way: [f64; 3]| unit(sub(t.apply([0, 1, 2].map(|k| at[k] + way[k])), t.apply(at)));
+            for (k, (name, normal, quad)) in solidcraft_ui_egui::viewport::origin_planes(app).into_iter().take(3).enumerate() {
+                let words = match name {
+                    "XY" => "vr.plane_base",
+                    "XZ" => "vr.plane_front",
+                    "YZ" => "vr.plane_side",
+                    _ => continue,
+                };
+                let corners = quad.map(|p| [p.x, p.y, p.z]);
+                let middle = [0, 1, 2].map(|i| corners.iter().map(|c| c[i]).sum::<f64>() / 4.0);
+                let side = between(t.apply(corners[0]), t.apply(corners[1]));
+                let centre = t.apply(middle);
+                let Some(mut n) = room_way(middle, [normal.x, normal.y, normal.z]) else { continue };
+                if dot(n, sub(head, centre)) < 0.0 {
+                    n = scale(n, -1.0);
+                }
+                let up_wanted = if name == "XY" { sub(centre, head) } else { room_way(middle, [0.0, 0.0, 1.0]).unwrap_or([0.0, 1.0, 0.0]) };
+                let Some(up) = unit(sub(up_wanted, scale(n, dot(up_wanted, n)))) else { continue };
+                let right = cross(up, n);
+                boards[PLANE_LABELS + k] = Some(Board {
+                    text: solidcraft_ui_text::tr(words).to_string(),
+                    // A hair toward the head off the plane, so the plane does not cut it.
+                    at: [0, 1, 2].map(|i| centre[i] + n[i] * 0.001),
+                    height: Some(side * solidcraft_vr::tune!(PLANE_LABEL_SIZE).clamp(0.01, 1.0)),
+                    factor: 1.0,
+                    look: sign::Look::Sign,
+                    fill: egui::Color32::TRANSPARENT,
+                    ink,
+                    bend: None,
+                    axes: Some([right, up]),
+                });
+            }
         }
         // The laser pointers' setup aid: each controller's centre point as a bright dot over
         // everything, and a thin line along its ray to where the ray starts.
@@ -3244,6 +4400,36 @@ impl Vr {
             let accent = egui::Rgba::from(accent.color);
             self.sketch_edit.vertices(head, [accent.r(), accent.g(), accent.b()])
         };
+        // The design Origin as the corner widget (`origin_widget`), while it is the style.
+        // Not in a sketch: there the sketch's own origin arrows stand alone (`sketch_edit`).
+        let widget_shown = app.viewport.headset_origin && !solidcraft_ui_egui::vr_sketch_edit::in_sketch(app);
+        let (origin_marks, origin_fills) = match (widget_shown, self.transform, head) {
+            (true, Some(t), Some(head)) => {
+                let look = OriginLook {
+                    hover: self.origin_hover,
+                    open: self.origin_open,
+                    detail: self.origin_detail,
+                    selected: self.origin_selected,
+                    snap: self.origin_snap,
+                    ups: std::array::from_fn(|k| (self.origin_up[k], self.origin_up_fade[k])),
+                };
+                origin_widget::vertices(&origin_widget_of(app, &t, head, look))
+            }
+            _ => (Vec::new(), Vec::new()),
+        };
+        // Each cursor's ring (`cursor_ring`): at the point a grip holds on the model, solid for
+        // the whole hold (the right one's collapsing as the trigger's hold on an armed face goes);
+        // lying as the surface under it does.
+        let armed = self.face_edit.map(|(_, _, held)| held / solidcraft_vr::tune!(FACE_EDIT_HOLD_SECONDS).max(1e-3)).or(self
+            .sketch_hold
+            .map(|(_, held)| held / solidcraft_vr::tune!(SKETCH_EDIT_HOLD_SECONDS).max(1e-3)));
+        let cursors: [Cursor; 2] = std::array::from_fn(|i| {
+            let held = held_at[i].map(|(at, _)| at);
+            let armed = if i == Hand::Right.index() { armed.or(held.map(|_| 0.0)) } else { held.map(|_| 0.0) };
+            // Always at the laser's end (its reach along this frame's ray), never at the stored
+            // point, which a two-hand move can carry a little off the ray.
+            Cursor { at: None, normal: self.ring_normals[i], armed }
+        });
         // The blur round the tool arc (`arc_blur`) eases in while the model's box comes near the
         // arc's cards as either eye sees them (bodies drawn moved, on the renderer's moving layer,
         // may be off their box: near), and out while it is clear; at 0 nothing extra is drawn.
@@ -3327,10 +4513,22 @@ impl Vr {
             arc_workings: workings_marks.unwrap_or_default(),
             handles: handle_marks,
             sketch: sketch_marks,
+            origin: origin_marks,
+            origin_fills,
+            cursors,
             shells: self.shells,
             tint: self.tint,
             buttons: set.controller_buttons,
-            sphere: self.grab_sphere.look(),
+            // In a sketch the sphere's resting look is tinted green (`SPHERE_TINT_STRENGTH`); on
+            // something (its red) it stays as it is.
+            sphere: self.grab_sphere.look().map(|mut look| {
+                let share = (self.sphere_tint * solidcraft_vr::tune!(SPHERE_TINT_STRENGTH).clamp(0.0, 1.0)) as f32;
+                if share > 0.0 && !self.grab_sphere.touching() {
+                    let green = [solidcraft_vr::tune!(SKETCH_TINT_R), solidcraft_vr::tune!(SKETCH_TINT_G), solidcraft_vr::tune!(SKETCH_TINT_B)];
+                    look.colour = [0, 1, 2].map(|c| look.colour[c] + (green[c] as f32 - look.colour[c]) * share);
+                }
+                look
+            }),
             arc_band: if self.arc_fade > 0.0 { arc_cards } else { Vec::new() },
             arc_fade: self.arc_fade,
             blur_method: arc_blur::Method::of(set.arc_blur_method),
@@ -3384,9 +4582,13 @@ const SHELL_FADE: f64 = 0.35;
 /// a light blue while a feature's dialog is open.
 const TINT_STRENGTH: f64 = 0.35;
 const TINT_SECONDS: f64 = 0.25;
-const SKETCH_TINT_R: f64 = 0.55;
+const SKETCH_TINT_R: f64 = 0.25;
 const SKETCH_TINT_G: f64 = 1.0;
-const SKETCH_TINT_B: f64 = 0.55;
+const SKETCH_TINT_B: f64 = 0.25;
+
+/// How far the grab sphere's resting colour goes toward the sketch's green in a sketch (0 to 1):
+/// more than the controllers' [`TINT_STRENGTH`], since a thin ring needs more to read as green.
+const SPHERE_TINT_STRENGTH: f64 = 0.6;
 const EDIT_TINT_R: f64 = 0.55;
 const EDIT_TINT_G: f64 = 0.75;
 const EDIT_TINT_B: f64 = 1.0;
@@ -3397,21 +4599,335 @@ const EDIT_TINT_B: f64 = 1.0;
 const STICK_UNDO_REPEAT_DELAY: f64 = 0.0;
 const STICK_UNDO_REPEAT_EVERY: f64 = 0.25;
 
-/// The open sketch finished, keeping what is drawn (Finish Sketch): what to say at the hand and
-/// the buzz.
-fn finish_sketch(app: &mut SolveApp) -> (String, Pulse) {
-    match app.run("sketch.finish", serde_json::json!({})) {
-        Ok(_) => (solidcraft_ui_egui::vr_sketch_draw::name(app, "sketch.finish"), confirm::DID),
+/// The open sketch finished, keeping what is drawn (Finish Sketch), as the desktop finishes it
+/// (`SolveApp::finish_sketch`: where the history after the sketch is rebuilt, off the frame thread,
+/// the belt's ring showing it). Not while a feature's OK or a history command still computes: it
+/// waits for that. What to say at the hand and the buzz.
+///
+/// A sketch holding nothing the user drew (only a face's automatic border) is taken away again,
+/// as Cancel Sketch does, where that is clean (a sketch just made, with the undo history still
+/// leading back to where it opened); otherwise it is finished as ever. A Finish left computing
+/// beside the frames (a sketch edited back in the history) is watched (`watch`, the status line
+/// as it was), so a refusal it meets later is said at the hand too (`Vr::finish_watch`).
+fn finish_sketch(app: &mut SolveApp, watch: &mut Option<Option<(String, f64, bool)>>) -> (String, Pulse) {
+    if model_busy(app) {
+        return (solidcraft_ui_text::tr("vr.wait_computing").to_string(), confirm::NOTHING);
+    }
+    if solidcraft_ui_egui::vr_sketch_draw::untouched(app) && app.session.sketch_restore_marker().is_none() {
+        let status = app.status.clone();
+        app.cancel_sketch();
+        if solidcraft_ui_egui::vr_sketch_edit::open(app).is_none() {
+            return (solidcraft_ui_egui::vr_sketch_draw::name(app, "sketch.cancel"), confirm::DID);
+        }
+        // Refused (the history no longer leads back): finished as ever, the refusal unsaid.
+        app.status = status;
+    }
+    let before = app.status.clone();
+    app.finish_sketch();
+    if solidcraft_ui_egui::vr_sketch_edit::open(app).is_some() && model_busy(app) {
+        *watch = Some(before.clone());
+    }
+    // What it refused it said on the status line.
+    match app.status.clone().filter(|now| before.as_ref() != Some(now)) {
+        Some((why, _, true)) => (why, confirm::REFUSED),
+        _ => (solidcraft_ui_egui::vr_sketch_draw::name(app, "sketch.finish"), confirm::DID),
+    }
+}
+
+/// A sketch started on the origin plane `name` (`XY`, `XZ`, `YZ`), as New Sketch starts one on it:
+/// what to say at the hand and the buzz.
+fn sketch_on_plane(app: &mut SolveApp, name: &str) -> (String, Pulse) {
+    match solidcraft_ui_egui::vr_sketch_draw::sketch_on(app, &solidcraft_engine::Sel::Plane { name: name.to_string() }) {
+        Ok(()) => (solidcraft_ui_egui::vr_sketch_draw::name(app, "sketch.create"), confirm::DID),
         Err(why) => (why, confirm::REFUSED),
     }
 }
 
+/// The Select tool's pick round where the right ray meets the sketch's plane (room metres).
+const SELECT_REACH_METRES: f64 = 0.01;
+
+/// The Select tool's pointer in a sketch: where the right ray (`aim`) meets the open sketch's
+/// plane (the room, the design placed by `transform`), and how far round it it picks (metres).
+fn sketch_ray_ball(app: &SolveApp, transform: Option<&solidcraft_vr::room::Transform>, aim: Option<&Pose>) -> Option<([f64; 3], f64)> {
+    let t = transform?;
+    let (origin, direction) = model_ray(t, aim?)?;
+    let at = solidcraft_ui_egui::vr_sketch_draw::on_plane(app, origin, direction)?;
+    Some((t.apply(at), solidcraft_vr::tune!(SELECT_REACH_METRES).max(1e-4)))
+}
+
+/// Whether a change of the design still computes beside the frames: a feature's OK
+/// (`dialogs::Applying`), or a history command, a delete's check or a feature edit being prepared
+/// (`deferred`). Another change asked for from the headset waits for it rather than start on top.
+fn model_busy(app: &SolveApp) -> bool {
+    app.applying.is_some() || app.computing_since().is_some()
+}
+
 /// Not in a sketch, the right grip pressed with the ray on a face of the model and then the right
 /// trigger held this long (seconds) opens the feature that made the face for editing.
-const FACE_EDIT_HOLD_SECONDS: f64 = 0.25;
+const FACE_EDIT_HOLD_SECONDS: f64 = 0.15;
 
-/// How tall the hold's ring stands at the face (metres).
-const FACE_EDIT_RING: f64 = 0.03;
+/// Not in a sketch, the right A held this long (seconds) with the right ray on a finished sketch
+/// (a curve, a point or a closed region of it) opens that sketch for editing.
+const SKETCH_EDIT_HOLD_SECONDS: f64 = 0.15;
+
+/// The hold let go early: how much faster the cursor's ring springs back than it collapsed.
+const FACE_EDIT_SPRING: f64 = 4.0;
+
+/// The cursor's ring at a laser's end (`cursor_ring`): its outer diameter, and the clear gap each
+/// side of the laser where the laser crosses it, in laser thicknesses (the laser's own drawn
+/// width, `marks::RAY_HALF_WIDTH`); and how much of it covers what is behind while it only hovers
+/// (armed to edit a face's feature, it is solid).
+const CURSOR_RING_DIAMETER: f64 = 5.0;
+const CURSOR_RING_GAP: f64 = 1.0;
+const CURSOR_RING_OPACITY: f64 = 0.5;
+
+/// The most vertices [`cursor_ring`] makes.
+const CURSOR_RING_VERTICES: usize = 48 * 12 + 16 * 6;
+
+/// How quickly a cursor's ring turns to lie on the surface under it (seconds to come most of the
+/// way), and how far it stands off that surface (a share of its outer radius; the depth bias does
+/// the rest).
+const CURSOR_RING_TURN_SECONDS: f64 = 0.06;
+const CURSOR_RING_LIFT: f64 = 0.1;
+
+/// How near the open sketch's plane (metres in the room) a ray's stop counts as on it, and how near
+/// the parts' ray's stop it must be to lend that ray's face normal.
+const SKETCH_PLANE_NEAR: f64 = 0.002;
+
+/// Select other: with nothing open, the right laser resting on one spot this long (seconds),
+/// moving less than this angle meanwhile (degrees), where finished sketches lie over each other
+/// or over a face, shows the ring of what is there at the right controller; the choice made holds
+/// while the laser stays within this angle of where it was made (degrees).
+const PICK_DWELL_SECONDS: f64 = 0.35;
+const PICK_STILL_DEGREES: f64 = 1.0;
+const PICK_NEAR_DEGREES: f64 = 2.5;
+
+/// How long the Select other ring takes to pop its items out (seconds).
+const PICK_POP_SECONDS: f64 = 0.1;
+
+/// The Select other ring, while it shows: what is under the right laser at its spot (top first:
+/// sketches, the newest first, then the face, then the body), the one chosen, which way the laser
+/// pointed when it showed (the room), and when it showed.
+struct PickRing {
+    items: Vec<solidcraft_engine::Sel>,
+    at: usize,
+    anchor: [f64; 3],
+    since: f64,
+}
+
+impl PickRing {
+    /// What the right hand's actions take at the spot: the chosen one.
+    fn choice(&self) -> Option<solidcraft_engine::Sel> {
+        self.items.get(self.at).cloned()
+    }
+}
+
+/// What the Select other ring offers under the right laser (`vr_point::under_ray`'s, top first):
+/// each sketch once (the whole sketch where the laser is on its curves, else the region it is
+/// in), then the face, then the body; and whether that is a real choice (a finished sketch among
+/// two or more), else `None`.
+fn pick_candidates(picks: &vr_point::RayPicker) -> Option<Vec<solidcraft_engine::Sel>> {
+    use solidcraft_engine::Sel;
+    let mut out: Vec<Sel> = Vec::new();
+    let mut sketches: Vec<u64> = Vec::new();
+    for sel in vr_point::under_ray(picks) {
+        let sketch = match &sel {
+            Sel::Feature { id } => Some(*id),
+            Sel::Profile { sketch, .. } => Some(*sketch),
+            _ => None,
+        };
+        match sketch {
+            Some(id) if sketches.contains(&id) => {}
+            Some(id) => {
+                sketches.push(id);
+                out.push(sel);
+            }
+            None => out.push(sel),
+        }
+    }
+    (!sketches.is_empty() && out.len() >= 2).then_some(out)
+}
+
+/// The angle between two directions (degrees).
+fn degrees_between(a: [f64; 3], b: [f64; 3]) -> f64 {
+    match (vector::unit(a), vector::unit(b)) {
+        (Some(a), Some(b)) => vector::dot(a, b).clamp(-1.0, 1.0).acos().to_degrees(),
+        _ => 180.0,
+    }
+}
+
+/// A design asked to close with unsaved changes, asked in the headset (the desktop's question
+/// cannot be seen there): which design (its place among the open ones), and the answer shown:
+/// 0 save and close, 1 close without saving, 2 cancel.
+struct SaveQuestion {
+    doc: usize,
+    focus: usize,
+}
+
+/// The belt's group buttons open their list on a ray resting on them this long (seconds), moving
+/// less than this angle meanwhile (degrees); opened so, the list shuts once no ray has been on it
+/// or its button this long (seconds).
+const BELT_DWELL_SECONDS: f64 = 0.2;
+const BELT_DWELL_DEGREES: f64 = 1.5;
+const BELT_LIST_SHUT_SECONDS: f64 = 0.6;
+
+/// How long a save the question asked for may stay unstarted (it asked something first, as moved
+/// parts' capture) before the question's Save is given up (seconds).
+const SAVE_WAIT_SECONDS: f64 = 10.0;
+
+/// A file name for a design never saved, saved from the headset with no keyboard: its own name
+/// (`base`; "Design" where it has none), else that name and the first number from 2 up that no
+/// design file in the designs folders (`belt::design_folders`) has yet.
+fn unused_design_name(base: &str) -> String {
+    let base = base.trim();
+    let base = if base.is_empty() { "Design" } else { base };
+    let folders = belt::design_folders();
+    let taken = |name: &str| folders.iter().any(|folder| ["sc", "solidcraft"].iter().any(|ext| folder.join(format!("{name}.{ext}")).exists()));
+    if !taken(base) {
+        return base.to_string();
+    }
+    (2..10_000).map(|k| format!("{base} {k}")).find(|name| !taken(name)).unwrap_or_else(|| format!("{base} {}", std::process::id()))
+}
+
+/// A hand's cursor ring as the frame draws it (`cursor_ring`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Cursor {
+    /// Where it stands when not at the ray's end: the point a grip holds on the model.
+    at: Option<[f64; 3]>,
+    /// Its plane's normal (the room, toward the head): `None` facing the head.
+    normal: Option<[f64; 3]>,
+    /// Solid, and how far the trigger's hold has collapsed it (0 to 1); `None` see-through.
+    armed: Option<f64>,
+}
+
+/// The model's direction `n` at its point `at` (the design's units) in the room, as a unit vector.
+fn room_direction(t: &Transform, at: [f64; 3], n: [f64; 3]) -> Option<[f64; 3]> {
+    vector::unit(vector::sub(t.apply(vector::add(at, n)), t.apply(at)))
+}
+
+/// Small sums on room vectors.
+mod vector {
+    pub fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+        [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+    }
+    pub fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+        [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+    }
+    pub fn scale(a: [f64; 3], s: f64) -> [f64; 3] {
+        a.map(|v| v * s)
+    }
+    pub fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    }
+    pub fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    }
+    pub fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+        dot(sub(a, b), sub(a, b)).sqrt()
+    }
+    /// `a` at length one; `None` for no length or no number.
+    pub fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
+        let l = dot(a, a).sqrt();
+        (l.is_finite() && l > 1e-12).then(|| a.map(|v| v / l))
+    }
+}
+
+/// The cursor at the end of a laser (`at`, the room; the laser coming from `from`) seen from
+/// `head`: a ring in the laser's `colour`, its stroke as thick as the laser, its outer diameter
+/// [`CURSOR_RING_DIAMETER`] laser thicknesses (growing with the distance as the ball at a ray's
+/// end did, `marks::end_radius`), facing the head, cut away [`CURSOR_RING_GAP`] laser thicknesses
+/// each side of where the laser crosses it as the head sees it; and the laser's round end cap at
+/// its middle. See-through ([`CURSOR_RING_OPACITY`]) unless `armed`: then solid, collapsing onto
+/// the end cap as the hold goes (the share given, eased). With a `normal` (the surface's under
+/// it, toward the head) it lies flat in that plane, [`CURSOR_RING_LIFT`] off it, its gap where the
+/// laser crosses it as the head sees it; with none it faces the head, standing toward it by its
+/// own size so a face under it never cuts it.
+fn cursor_ring(head: [f64; 3], at: [f64; 3], from: [f64; 3], colour: [f32; 3], armed: Option<f64>, normal: Option<[f64; 3]>) -> Vec<marks::Vertex> {
+    let mut out = Vec::new();
+    let Some(toward) = vector::unit(vector::sub(head, at)) else { return out };
+    let (cross, unit) = (vector::cross, vector::unit);
+    let basis = |n: [f64; 3]| {
+        let side = unit(cross(n, [0.0, 1.0, 0.0])).or_else(|| unit(cross(n, [1.0, 0.0, 0.0])))?;
+        Some((side, cross(side, n)))
+    };
+    // The ring's plane: the surface's (turned toward the head), else facing the head.
+    let flat = normal.and_then(unit).map(|n| if vector::dot(n, toward) < 0.0 { vector::scale(n, -1.0) } else { n });
+    let plane = flat.unwrap_or(toward);
+    let Some((side, up)) = basis(plane) else { return out };
+    let Some((cap_side, cap_up)) = basis(toward) else { return out };
+    // The laser's thickness at its end, and the ring's size there (grown with the distance as the
+    // ball at a ray's end did).
+    let half_width = marks::RAY_HALF_WIDTH;
+    let grow = (marks::end_radius(at, Some(head)) / (0.5 * marks::RAY_END_SIZE)).max(1.0);
+    let outer = solidcraft_vr::tune!(CURSOR_RING_DIAMETER).max(1.0) * half_width * grow;
+    let full = (outer - half_width).max(half_width);
+    let (alpha, radius) = match armed {
+        Some(share) => {
+            let p = share.clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - p) * (1.0 - p);
+            (1.0, full + (half_width - full) * eased)
+        }
+        None => (solidcraft_vr::tune!(CURSOR_RING_OPACITY).clamp(0.0, 1.0) as f32, full),
+    };
+    // Lying on the surface: lifted off it a little; facing the head: toward it by its size.
+    let lift = if flat.is_some() { solidcraft_vr::tune!(CURSOR_RING_LIFT).max(0.0) * outer } else { outer };
+    let c = vector::add(at, vector::scale(plane, lift));
+    let point = |r: f64, angle: f64| [0, 1, 2].map(|k| c[k] + side[k] * r * angle.cos() + up[k] * r * angle.sin());
+    // Where the laser comes in, as the head sees it: its way from the end to the controller as
+    // the head sees it (laid across the view), and the angle round the ring whose point the head
+    // sees that way from the middle (the ring seen tilted is an ellipse). `speed`: how long the
+    // ring looks there for its true length (1 face on, toward 0 edge on).
+    let back = vector::sub(from, at);
+    let seen = |d: [f64; 3]| vector::sub(d, vector::scale(toward, vector::dot(d, toward)));
+    let comes = unit(seen(back)).and_then(|e| {
+        let across = cross(toward, e);
+        let (a, b) = (vector::dot(across, side), vector::dot(across, up));
+        let angle = if a * a + b * b > 1e-12 {
+            // Of the two angles seen along the laser's line, the one on the controller's side.
+            let angle = (-a).atan2(b);
+            let p = vector::add(vector::scale(side, angle.cos()), vector::scale(up, angle.sin()));
+            if vector::dot(p, e) >= 0.0 { angle } else { angle + std::f64::consts::PI }
+        } else {
+            vector::dot(e, up).atan2(vector::dot(e, side))
+        };
+        let tangent = vector::add(vector::scale(side, -angle.sin()), vector::scale(up, angle.cos()));
+        let speed = vector::dot(seen(tangent), seen(tangent)).sqrt();
+        Some((angle, speed))
+    });
+    let gap = comes.map(|(_, speed)| {
+        let half_chord = half_width * (1.0 + 2.0 * solidcraft_vr::tune!(CURSOR_RING_GAP).max(0.0));
+        // Seen edge on the ring shrinks across: the gap widens, but no further than this, so it
+        // never jumps to nothing as the ring turns.
+        if half_chord >= radius { std::f64::consts::PI } else { (half_chord / (radius * speed.max(0.25))).min(0.95).asin() }
+    });
+    let comes = comes.map(|(angle, _)| angle);
+    const PIECES: usize = 48;
+    if radius > half_width * 1.01 {
+        let (start, sweep) = match (comes, gap) {
+            (Some(at), Some(gap)) => (at + gap, std::f64::consts::TAU - 2.0 * gap),
+            _ => (0.0, std::f64::consts::TAU),
+        };
+        if sweep > 1e-3 {
+            for k in 0..PIECES {
+                let (a0, a1) = (start + sweep * k as f64 / PIECES as f64, start + sweep * (k + 1) as f64 / PIECES as f64);
+                marks::line_rgba(&mut out, point(radius, a0), point(radius, a1), plane, half_width, [colour[0], colour[1], colour[2], alpha]);
+            }
+        }
+    }
+    // The laser's round end cap, at the ring's middle, facing the head as the laser does.
+    const CAP: usize = 16;
+    let cap = [colour[0], colour[1], colour[2], 1.0];
+    let middle = if flat.is_some() { vector::add(c, vector::scale(toward, half_width)) } else { c };
+    let disc = |angle: f64| vector::add(middle, vector::add(vector::scale(cap_side, half_width * angle.cos()), vector::scale(cap_up, half_width * angle.sin())));
+    for k in 0..CAP {
+        let (a0, a1) = (std::f64::consts::TAU * k as f64 / CAP as f64, std::f64::consts::TAU * (k + 1) as f64 / CAP as f64);
+        for p in [middle, disc(a0), disc(a1), middle, disc(a1), disc(a0)] {
+            out.push(marks::Vertex { position: p.map(|v| v as f32), colour: cap });
+        }
+    }
+    out.truncate(CURSOR_RING_VERTICES);
+    out
+}
 
 /// The right stick's standard views: how far it is pushed to turn the model to the left, right,
 /// top or bottom view (a share of its travel), and how long its click is held for the back view
@@ -3539,6 +5055,9 @@ fn act_on(app: &mut SolveApp, act: Act, i: usize, section: &mut Section, put_bac
             *put_back = true;
             tr("vr.did_put_back").to_string()
         }
+        // Not over a feature's OK still computing; behind a history command still computing it
+        // waits its turn (`run_heavy`).
+        Act::Undo | Act::Redo if app.applying.is_some() => tr("vr.wait_computing").to_string(),
         Act::Undo if app.session.undo.is_empty() => tr("vr.nothing_to_undo").to_string(),
         Act::Redo if app.session.redo.is_empty() => tr("vr.nothing_to_redo").to_string(),
         Act::Undo => {
@@ -3667,7 +5186,7 @@ const ARC_SLOTS: usize = READOUT + 1;
 fn board_depth(slot: usize) -> usize {
     if (BELT..JOINTS).contains(&slot) {
         0
-    } else if (ARC_SLOTS..ARC_LABEL).contains(&slot) {
+    } else if (ARC_SLOTS..ARC_LABEL).contains(&slot) || (PLANE_LABELS..AXIS_LETTERS + 3).contains(&slot) {
         1
     } else {
         2
@@ -3798,7 +5317,37 @@ const JOINT_MAX: f64 = 0.08;
 /// tool arc's cards, the belt and its window, the joints, the frame rate,
 /// the tool arc's workings, an open sketch's dimensions' values, the measurements standing at
 /// what they measure, the two signs over the sticks and the Browser menu's cards.
-const BOARDS: usize = FACE_HOLD + 1;
+const BOARDS: usize = VIEW_DEBUG + 3;
+
+/// Where the standard views' centre, its threshold's circle and where a view would put it are
+/// among the boards (`VrSettings::view_snap_debug`), over everything; and the dots' size (metres).
+const VIEW_DEBUG: usize = AXIS_LETTERS + 3;
+
+/// Where the Origin widget's axis letters are among the boards (X, Y, Z), drawn as the planes'
+/// names are.
+const AXIS_LETTERS: usize = PLANE_LABELS + 3;
+const VIEW_DEBUG_DOT: f64 = 0.012;
+
+/// Where the origin planes' names are among the boards (Base, Front, Side), in the room writing no
+/// depth, so the model hides them where it is in front.
+const PLANE_LABELS: usize = VIEW_LABEL + 1;
+
+/// The origin planes' names: how much of white they are (0 to 1), and how tall (a share of the
+/// plane's square's side as drawn).
+const PLANE_LABEL_OPACITY: f64 = 0.35;
+const PLANE_LABEL_SIZE: f64 = 0.07;
+
+/// Where the standard view's name under the model is among the boards (`view_snap`), over
+/// everything.
+const VIEW_LABEL: usize = FACE_HOLD + 1;
+
+/// The standard view's name under the model: how long it stays (seconds), how quickly it fades
+/// then (seconds), how far under the model's bounding sphere it stands (metres for each metre
+/// between it and the head), and its size (a factor on the size its distance asks for).
+const VIEW_LABEL_SECONDS: f64 = 2.0;
+const VIEW_LABEL_FADE_SECONDS: f64 = 0.25;
+const VIEW_LABEL_GAP: f64 = 0.04;
+const VIEW_LABEL_SIZE: f64 = 1.0;
 
 /// Where the ring of the hold that edits a face's feature is among the boards, over everything.
 const FACE_HOLD: usize = POINTER_AID + 4;
@@ -4532,7 +6081,8 @@ fn belt_act(app: &mut SolveApp, belt: &mut belt::Belt, spot: belt::Spot, hand: u
             return String::new();
         }
         belt::Spot::Group(g) => {
-            belt.open = if belt.open == Some(g) { None } else { Some(g) };
+            // Opened by resting on it a moment ago: the click (a habit) keeps it open.
+            belt.open = if belt.open == Some(g) && !std::mem::take(&mut belt.dwelt) { None } else { Some(g) };
             return String::new();
         }
         belt::Spot::Item(k) => {
@@ -4594,11 +6144,11 @@ fn belt_open_file(app: &mut SolveApp, belt: &mut belt::Belt, hand: usize, file: 
 /// whether to save them), Save while parts are moved and not captured (`moved`: it would ask
 /// whether to capture their positions). The catalogue entry the sign at the controller says;
 /// `None` where it can be done.
-fn belt_refusal(act: belt::Act, has_file: bool, dirty: bool, moved: bool) -> Option<&'static str> {
+fn belt_refusal(act: belt::Act, _has_file: bool, _dirty: bool, moved: bool) -> Option<&'static str> {
     match act {
-        belt::Act::Save if !has_file => Some("vr.belt_save_first"),
+        // Save with no file yet saves under an automatic name (`belt_do`).
         belt::Act::Save if moved => Some("vr.belt_save_moved"),
-        belt::Act::Close if dirty => Some("vr.belt_close_unsaved"),
+        // Close with changes asks in the headset (`SaveQuestion`).
         _ => None,
     }
 }
@@ -4620,6 +6170,13 @@ fn belt_do(app: &mut SolveApp, act: belt::Act, state: &belt::State, put_back: &m
             solidcraft_ui_egui::documents::new_tab(app);
             String::new()
         }
+        // A design with no file yet: saved into the designs folder under its own name, or the
+        // first free numbered one (`unused_design_name`); the frame says when it has landed.
+        belt::Act::Save if app.session.path.is_none() => {
+            let name = unused_design_name(&app.session.save_as_name());
+            solidcraft_ui_egui::toolbar::save_named(app, &name);
+            solidcraft_ui_text::format("vr.save_saving", &[("name", &name)])
+        }
         belt::Act::Save => {
             solidcraft_ui_egui::toolbar::save(app);
             tr("vr.belt_saving").to_string()
@@ -4640,6 +6197,9 @@ fn belt_do(app: &mut SolveApp, act: belt::Act, state: &belt::State, put_back: &m
         }
         belt::Act::Undo | belt::Act::Redo => {
             let undo = act == belt::Act::Undo;
+            if app.applying.is_some() {
+                return tr("vr.wait_computing").to_string();
+            }
             let none_left = if undo { app.session.undo.is_empty() } else { app.session.redo.is_empty() };
             if none_left {
                 return tr(if undo { "vr.nothing_to_undo" } else { "vr.nothing_to_redo" }).to_string();
@@ -4664,6 +6224,16 @@ fn model_direction(transform: &Transform, room: [f64; 3]) -> [f32; 3] {
     transform.axes.map(|axis| dot(axis) as f32)
 }
 
+/// The box the standard views turn the model about (model units): its shown bodies' (no origin
+/// planes, hidden bodies or sketches), else, with no body shown, the model's ([`model_box`]).
+fn view_box(app: &SolveApp) -> Option<[[f64; 3]; 2]> {
+    let bodies = solidcraft_ui_egui::viewport::shown_bodies_bounds(app);
+    if bodies.is_empty() {
+        return model_box(app);
+    }
+    Some([[bodies.min.x, bodies.min.y, bodies.min.z], [bodies.max.x, bodies.max.y, bodies.max.z]])
+}
+
 /// The model's box (least and greatest corner, model units), or `None` for an empty design.
 fn model_box(app: &SolveApp) -> Option<[[f64; 3]; 2]> {
     let model = solidcraft_ui_egui::viewport::model_bounds(app);
@@ -4672,16 +6242,18 @@ fn model_box(app: &SolveApp) -> Option<[[f64; 3]; 2]> {
 
 /// Where the model first appears: in front of the head, upright, the side the window's camera
 /// shows toward the user, `bounds` (the model's box, model units) across; `place` how far in
-/// front, how big and how far below the eyes (metres, the settings'). `None` while there is
-/// no model to go by (an empty design) or the head is not where a pose can be.
+/// front, how big and how far below the eyes (metres, the settings'). An empty design is placed
+/// too, its origin where the middle would be, at its real size (`room::first_transform_at`): left
+/// unplaced, the first shape drawn in it placed it then, fitted to that shape, and the model
+/// jumped and changed size under the user's hand. `None` while the head is not where a pose can
+/// be.
 fn first_placement(source: &Source, eyes: &[Eye; 2], bounds: Option<[[f64; 3]; 2]>, place: [f64; 3]) -> Option<Transform> {
-    let bounds = bounds?;
     let [left, right] = eyes;
     let position = [0, 1, 2].map(|k| (left.pose.position[k] + right.pose.position[k]) * 0.5);
     let head = Pose { position, orientation: left.pose.orientation };
     let up = source.camera.up_dir();
     let back = source.camera.back();
-    room::first_transform_at(Some(bounds), [up.x, up.y, up.z], [back.x, back.y, back.z], &head, place)
+    room::first_transform_at(bounds, [up.x, up.y, up.z], [back.x, back.y, back.z], &head, place)
 }
 
 /// What a frame shows in the headset.
@@ -4753,6 +6325,13 @@ struct Scene<'a> {
     /// picks (`sketch_edit`): drawn as the handles are, and again dimmed where something hides
     /// them.
     sketch: Vec<marks::Vertex>,
+    /// The design Origin as the corner widget (`origin_widget`): its lines (with the sign of the
+    /// hold that edits a face's feature), and its see-through fills.
+    origin: Vec<marks::Vertex>,
+    origin_fills: Vec<marks::Vertex>,
+    /// Each hand's cursor ring (left first): where it stands, which way it lies and whether it is
+    /// solid (`Cursor`).
+    cursors: [Cursor; 2],
     /// How opaque each hand's controller shell is (`Vr::shells`).
     shells: [f32; 2],
     /// Both controllers' tint by mode (`Vr::tint`).
@@ -4991,7 +6570,8 @@ fn vs_mark(@location(0) at: vec3<f32>, @location(1) colour: vec4<f32>) -> P {
 
 @fragment
 fn fs_mark(i: P) -> @location(0) vec4<f32> {
-    return i.colour;
+    // Premultiplied: a mark of alpha 1 covers what is behind, a see-through one blends.
+    return vec4<f32>(i.colour.rgb * i.colour.a, i.colour.a);
 }
 
 // A mark seen through what hides it (a handle on the model behind the model): dimmed, blended.
@@ -5109,7 +6689,10 @@ const MARK_VERTICES: usize = marks::MAX_VERTICES
     + PREVIEW_SEGMENTS * 12
     + select::MARK_VERTICES
     + solidcraft_vr::handles::MAX_VERTICES
-    + sketch_edit::MARK_VERTICES;
+    + sketch_edit::MARK_VERTICES
+    + origin_widget::MAX_LINES
+    + origin_widget::MAX_FILLS
+    + 2 * CURSOR_RING_VERTICES;
 
 /// A running tool's preview in the room: half its width, and how far toward the head it is lifted
 /// off the sketch (metres).
@@ -5158,6 +6741,10 @@ struct Gpu {
     /// The depth buffer of the controllers, rays and signs, and its size.
     depth: Option<(wgpu::TextureView, [u32; 2])>,
     marks: wgpu::RenderPipeline,
+    /// The Origin widget's lines and its fills (`origin_widget`): marks with a depth bias, the
+    /// fills writing no depth.
+    marks_widget_lines: wgpu::RenderPipeline,
+    marks_widget_fills: wgpu::RenderPipeline,
     /// Marks where something nearer hides them, dimmed and blended over it (the handles on the
     /// model, which are always to be found): tested the other way round, writing no depth.
     marks_through: wgpu::RenderPipeline,
@@ -5333,6 +6920,39 @@ impl Gpu {
         let eye_depth = eye_pipeline(&layout_depth, "fs_eye_depth", true);
         let eye_depth_ms = eye_pipeline(&layout_depth_ms, "fs_eye_depth_ms", true);
         const MARK_ATTRIBUTES: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
+        // The Origin widget's layers (`origin_widget`): marks pulled toward the eye by a depth bias
+        // (the depth is not reversed: less is nearer), so a model face, a sketch or a plane lying
+        // in an origin plane never fights them; its lines write depth, its see-through fills none,
+        // so the fills fight neither the lines nor the names on them.
+        let widget_pipeline = |label: &'static str, write: bool, bias: wgpu::DepthBiasState| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&marks_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_mark"),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: MARK_VERTEX,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &MARK_ATTRIBUTES,
+                    })],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_mark"),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Back), front_face: wgpu::FrontFace::Ccw, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState { bias, ..controllers::depth_state(write, wgpu::CompareFunction::LessEqual) }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let marks_widget_lines = widget_pipeline("sc_vr_origin_lines", true, wgpu::DepthBiasState { constant: -96, slope_scale: -2.0, clamp: 0.0 });
+        let marks_widget_fills = widget_pipeline("sc_vr_origin_fills", false, wgpu::DepthBiasState { constant: -64, slope_scale: -1.5, clamp: 0.0 });
         let marks = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sc_vr_marks"),
             layout: Some(&marks_layout),
@@ -5349,7 +6969,8 @@ impl Gpu {
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs_mark"),
-                targets: &target,
+                // Blended, for the few see-through marks (alpha below 1); the rest cover.
+                targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
                 compilation_options: Default::default(),
             }),
             // Each mark is a box wound counter-clockwise from outside. Depth-tested, so a ray goes
@@ -5508,6 +7129,8 @@ impl Gpu {
             icons: arc_icons::IconGpu::new(device, format, controllers::depth_state, &mark_uniform),
             depth: None,
             marks,
+            marks_widget_lines,
+            marks_widget_fills,
             marks_through,
             sphere: grab_sphere::SphereGpu::new(device, format),
             veil: sphere_veil::Veil::new(device, format, &sign_layout),
@@ -5614,6 +7237,25 @@ impl Gpu {
         if let Some(((aim, to), head)) = &menu_ray {
             marks::bent_ray(&mut vertices, aim, *to, *head, style.ray);
         }
+        // The design Origin's corner widget (`origin_widget`), drawn in its own layers with a
+        // depth bias: its lines, and with them the cursor's ring at each straight laser's end in
+        // place of the glass ball (`cursor_ring`; the hands on the tool arc and the Browser menu,
+        // whose bent rays end on their cards, keep the ball, drawn over them), then its
+        // see-through fills, the farthest first.
+        let origin_from = vertices.len().min(MARK_VERTICES);
+        vertices.extend(scene.origin.iter().take(origin_widget::MAX_LINES));
+        if let Some(head) = scene.head {
+            for (i, end) in ends.iter_mut().enumerate() {
+                let bent = scene.arc_pointer.is_some_and(|(hand, _)| hand == i) || (menu_ray.is_some() && i == browser_menu::HAND);
+                let (Some(look), Some(aim), false) = (end.as_ref(), hands[i].aim.as_ref(), bent) else { continue };
+                let cursor = scene.cursors[i];
+                let at = cursor.at.unwrap_or(look.centre);
+                vertices.extend(cursor_ring(head, at, aim.position, look.colour, cursor.armed, cursor.normal));
+                *end = None;
+            }
+        }
+        let fills_from = vertices.len().min(MARK_VERTICES);
+        vertices.extend(scene.origin_fills.iter().take(origin_widget::MAX_FILLS));
         let count = vertices.len().min(MARK_VERTICES);
         if count > 0 {
             rs.queue.write_buffer(&self.mark_vertices, 0, &mark_bytes(&vertices[..count]));
@@ -5838,6 +7480,21 @@ impl Gpu {
                     pass.set_vertex_buffer(0, self.mark_vertices.slice(..));
                     pass.draw(0..menu_from as u32, 0..1);
                 }
+                // The design Origin's corner widget (`origin_widget`): its lines writing depth, then
+                // its fills writing none, both pulled toward the eye by a depth bias, so nothing
+                // lying in an origin plane fights them and they never fight each other.
+                if fills_from > origin_from {
+                    pass.set_pipeline(&self.marks_widget_lines);
+                    pass.set_bind_group(0, &self.mark_bind, &[]);
+                    pass.set_vertex_buffer(0, self.mark_vertices.slice(..));
+                    pass.draw(origin_from as u32..fills_from as u32, 0..1);
+                }
+                if count > fills_from {
+                    pass.set_pipeline(&self.marks_widget_fills);
+                    pass.set_bind_group(0, &self.mark_bind, &[]);
+                    pass.set_vertex_buffer(0, self.mark_vertices.slice(..));
+                    pass.draw(fills_from as u32..count as u32, 0..1);
+                }
                 // The handles on the model again where the model (or anything else) hides them:
                 // dimmed over it, so they are found from any side (while the
                 // `SKETCH_MARKS_THROUGH` switch is on: `switches`).
@@ -5884,11 +7541,11 @@ impl Gpu {
                 }
                 // The Browser menu's pointer over its boards: its bent ray, then the ball at its
                 // end, both tested against the room's depth as the other rays are.
-                if count > menu_from {
+                if origin_from > menu_from {
                     pass.set_pipeline(&self.marks);
                     pass.set_bind_group(0, &self.mark_bind, &[]);
                     pass.set_vertex_buffer(0, self.mark_vertices.slice(..));
-                    pass.draw(menu_from as u32..count as u32, 0..1);
+                    pass.draw(menu_from as u32..origin_from as u32, 0..1);
                 }
                 if let Some(end) = self.ray_ends.get(browser_menu::HAND).filter(|_| menu_ray.is_some()) {
                     end.draw(&mut pass);
@@ -6586,10 +8243,12 @@ mod tests {
     /// with a reason; Save of a saved design and Close of an unchanged one are not.
     #[test]
     fn belt_save_without_a_file_and_close_with_changes_are_refused() {
-        assert_eq!(belt_refusal(belt::Act::Save, false, false, false), Some("vr.belt_save_first"));
+        // Save with no file saves under an automatic name in the headset, no longer refused.
+        assert_eq!(belt_refusal(belt::Act::Save, false, false, false), None);
         assert_eq!(belt_refusal(belt::Act::Save, true, true, false), None);
         assert_eq!(belt_refusal(belt::Act::Save, true, true, true), Some("vr.belt_save_moved"));
-        assert_eq!(belt_refusal(belt::Act::Close, true, true, false), Some("vr.belt_close_unsaved"));
+        // Close with changes is asked in the headset (`SaveQuestion`), no longer refused.
+        assert_eq!(belt_refusal(belt::Act::Close, true, true, false), None);
         assert_eq!(belt_refusal(belt::Act::Close, false, false, true), None);
         for act in [belt::Act::Undo, belt::Act::Redo, belt::Act::PutBack, belt::Act::NewDesign, belt::Act::Passthrough] {
             assert_eq!(belt_refusal(act, false, true, true), None, "{act:?}");
@@ -6623,11 +8282,14 @@ mod tests {
         };
         let (uid, revision) = (h.app.session.uid, h.app.session.revision);
         let mut put_back = false;
+        // Save with no file: saved under its own name (the designs folder's host picker decides
+        // where; this harness has none, so nothing is written).
         let said = belt_do(&mut h.app, belt::Act::Save, &state, &mut put_back);
-        assert_eq!(said, solidcraft_ui_text::tr("vr.belt_save_first"));
+        assert_ne!(said, solidcraft_ui_text::tr("vr.belt_save_first"));
+        // Close asks (the headset's own question answers it, `SaveQuestion`): nothing closed yet.
         let said = belt_do(&mut h.app, belt::Act::Close, &state, &mut put_back);
-        assert_eq!(said, solidcraft_ui_text::tr("vr.belt_close_unsaved"));
-        assert_eq!(h.app.docs.closing, None, "no question on the desktop");
+        assert_eq!(said, "");
+        assert_eq!(h.app.docs.closing, Some(0), "the question waits");
         assert!(h.app.session.path.is_none() && h.app.session.is_dirty());
         assert_eq!((h.app.session.uid, h.app.session.revision), (uid, revision), "the same design, unchanged");
     }
@@ -7037,7 +8699,7 @@ mod tests {
         );
         assert_eq!(centre_after(*solidcraft_vr::scrub::CENTRE_RANGE.end(), Some(Direction::Right)), None, "it stays at its end");
         const { assert!(labels::MAX_LABELS >= 2, "a rectangle's width and height at once") };
-        assert!((LABELS..BOARDS).all(|s| board_depth(s) == 2), "the measurements over everything");
+        assert!((LABELS..PLANE_LABELS).all(|s| board_depth(s) == 2), "the measurements over everything");
     }
 
     /// The snapping's step stands over its stick and ahead of it, near the controller's top end,

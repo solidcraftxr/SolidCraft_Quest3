@@ -176,6 +176,9 @@ pub struct Belt {
     pub held: Option<Held>,
     /// The group open, by its place in [`GROUPS`].
     pub open: Option<usize>,
+    /// The open group was opened by a ray resting on its button (`Vr`'s dwell): a click on that
+    /// button then keeps it open rather than shutting it.
+    pub dwelt: bool,
     /// The Browser's window is open.
     pub window: bool,
     /// What the window shows while it is open.

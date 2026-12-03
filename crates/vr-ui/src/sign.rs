@@ -81,6 +81,10 @@ pub enum Look {
     /// The name of what the hand is on, at the controller: white words outlined dark, no
     /// background, on one line ending at the picture's right edge (`right`) or starting at its left.
     Label { right: bool },
+    /// [`Look::Label`] at `fade` percent opacity (100: not faded): the Origin widget's plane names,
+    /// fading in as the planes open and out when too small to read; its letters in `ink` (sRGB;
+    /// white for the names, the axis's colour for the widget's X, Y and Z).
+    FadedLabel { right: bool, fade: u8, ink: [u8; 3] },
     /// The box around a group of slots (the belt): the dialog's body and border, `ratio` times as
     /// wide as tall (in tenths, so it can be compared and kept). The belt's box, handle and lock
     /// are its shape now ([`Look::BeltShape`]); these stay for what else may show them.
@@ -187,7 +191,7 @@ impl Look {
             Look::Sign => SIGN_PX,
             Look::Bubble { .. } => BUBBLE_PX,
             Look::ArcIcon { .. } => ARC_ICON_PX,
-            Look::Label { .. } => LABEL_PX,
+            Look::Label { .. } | Look::FadedLabel { .. } => LABEL_PX,
             Look::Panel { ratio_tenths } => [(ratio_tenths.clamp(10, 200) * 128 / 10).min(2048), 128],
             Look::Handle { .. } => [256, 48],
             Look::Lock { .. } => [128, 128],
@@ -651,6 +655,20 @@ impl Painter {
                     let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), LABEL_FONT, egui::Color32::WHITE, w as f32 - pad * 2.0, 1));
                     let x = if right { w as f32 - pad - galley.size().x } else { pad };
                     outlined(painter, egui::pos2(x, (h as f32 - galley.size().y) * 0.5), &galley, LABEL_FONT);
+                }
+                Look::FadedLabel { right, fade, ink } => {
+                    let a = f32::from(fade.min(100)) / 100.0;
+                    let pad = LABEL_FONT * 0.3;
+                    let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), LABEL_FONT, egui::Color32::WHITE, w as f32 - pad * 2.0, 1));
+                    let x = if right { w as f32 - pad - galley.size().x } else { pad };
+                    let at = egui::pos2(x, (h as f32 - galley.size().y) * 0.5);
+                    let r = LABEL_FONT * OUTLINE_SHARE;
+                    for k in 0..12 {
+                        let (s, c) = (k as f32 * std::f32::consts::TAU / 12.0).sin_cos();
+                        let reach = if k % 2 == 0 { r } else { r * 0.6 };
+                        painter.galley_with_override_text_color(at + egui::vec2(c, s) * reach, galley.clone(), OUTLINE_INK.gamma_multiply(a));
+                    }
+                    painter.galley_with_override_text_color(at, galley, egui::Color32::from_rgb(ink[0], ink[1], ink[2]).gamma_multiply(a));
                 }
             }
         });

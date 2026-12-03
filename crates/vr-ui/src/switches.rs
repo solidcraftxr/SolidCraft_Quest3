@@ -74,6 +74,17 @@ pub(crate) const GPU_TIMES: f64 = 0.0;
 /// the app, not from the hidden window's.
 pub(crate) const HIDDEN_PAINT_ALWAYS: f64 = 0.0;
 
+/// A finished sketch's projected curves (the automatic border a sketch on a face starts with)
+/// drawn in the standalone headset while that sketch is not open, as the desktop draws them. Off
+/// (the default): they show only while their sketch is open; the sketch's own curves show as ever.
+pub(crate) const SKETCH_BORDER_OUTSIDE: f64 = 0.0;
+
+/// Whether a finished sketch's automatic border is drawn outside it ([`SKETCH_BORDER_OUTSIDE`]),
+/// as live tuning has it now.
+pub(crate) fn sketch_border_outside() -> bool {
+    on(solidcraft_vr::tune!(SKETCH_BORDER_OUTSIDE))
+}
+
 /// Whether the hidden window is painted every frame ([`HIDDEN_PAINT_ALWAYS`]), as live tuning has
 /// it now: read once a frame by the headset app.
 pub fn hidden_paint_always() -> bool {

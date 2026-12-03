@@ -31,6 +31,8 @@ pub struct RayHit {
     pub depth: f64,
     /// Where it stops (model units).
     pub point: [f64; 3],
+    /// The surface's normal there (a unit vector in the model; from the mesh, for display only).
+    pub normal: [f64; 3],
 }
 
 /// A part as VR names, lights and selects it: an occurrence as the Browser shows it, or a body
@@ -69,8 +71,8 @@ pub fn hit(app: &SolveApp, origin: [f64; 3], direction: [f64; 3], section: &[Cut
         }
         planes.push(solidcraft_engine::SectionPlane { id: i as u64 + 1, origin: v(*at), normal: v(*toward).normalized()? });
     }
-    let (body, depth, point) = crate::view_pick::nearest_body(app, o, d, &planes)?;
-    Some(RayHit { body, depth, point: [point.x, point.y, point.z] })
+    let (body, depth, point, normal) = crate::view_pick::nearest_body(app, o, d, &planes)?;
+    Some(RayHit { body, depth, point: [point.x, point.y, point.z], normal: [normal.x, normal.y, normal.z] })
 }
 
 /// The design view's own section, as [`hit`] takes it: the open Section dialog's planes, a

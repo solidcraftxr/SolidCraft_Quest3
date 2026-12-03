@@ -349,6 +349,10 @@ impl Control {
 /// Open a channel where `listen` says: its listener on loopback, its token file and the
 /// discovery file, and its requests routed through the host.
 fn open(listen: Listen, shared: &Arc<Mutex<Shared>>, hub: &Arc<Hub>) -> Result<Started, StartError> {
+    // The store package has none: its manifest asks for no network either.
+    if cfg!(feature = "store") {
+        return Err(StartError::Failed("this build has no control channel".into()));
+    }
     let token = HEADSET.env_token().or_else(server::new_token).ok_or_else(|| StartError::Failed("no random token available".into()))?;
     let listener = match listen {
         Listen::Exact(port) => TcpListener::bind(("127.0.0.1", port)),

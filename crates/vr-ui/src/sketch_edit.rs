@@ -97,10 +97,16 @@ const MAX_CENTRES: usize = 64;
 
 /// The sketch's origin: its X and Y arrows' length in the room whatever the model's scale, their
 /// heads' length and how far off the shaft they spread (radians), and half their width (metres).
-const ORIGIN_ARROW: f64 = 0.015;
-const ORIGIN_HEAD: f64 = 0.004;
+const ORIGIN_ARROW: f64 = 0.025;
+const ORIGIN_HEAD: f64 = 0.005;
 const ORIGIN_SPREAD: f64 = 0.45;
-const ORIGIN_HALF_WIDTH: f64 = 0.0007;
+const ORIGIN_HALF_WIDTH: f64 = 0.0008;
+
+/// The sketch's third arrow, along its plane's normal, in the third axis's colour: how much of it
+/// covers what is behind (0 to 1), and its length as a share of the other two's (its head and
+/// width are theirs).
+const ORIGIN_NORMAL_OPACITY: f64 = 0.6;
+const ORIGIN_NORMAL_SHARE: f64 = 1.0 / 3.0;
 
 /// A relation's glyph: its side in the room (metres) whatever the model's scale, how far past the
 /// sphere it is reached (a share of its side, as the window's pointer reaches its glyphs), at
@@ -140,7 +146,7 @@ pub(crate) const SLOTS: usize = MAX_DIMS + MAX_GLYPHS;
 
 /// The most vertices [`SketchEdit::vertices`] makes: the dimensions' lines, three curves (the one
 /// the sphere is on and two picks), three dots, the centres (a square and a ring each), the
-/// origin's two arrows (three lines each), a relation's glyphs' leaders and what the one the
+/// origin's three arrows (three lines each), a relation's glyphs' leaders and what the one the
 /// sphere is on ties (its curves and points), where a body's edge or corner lands on the
 /// sketch's plane, and the grab sphere's contact with the plane (a ring, a dot and a line), a
 /// [`marks::line`] a piece.
@@ -150,7 +156,7 @@ pub(crate) const MARK_VERTICES: usize = (CONTACT_SEGMENTS
     + (3 + MAX_LIT) * CURVE_SEGMENTS
     + 3 * 2
     + MAX_CENTRES * (1 + RING_SEGMENTS)
-    + 2 * 3
+    + 3 * 3
     + MAX_GLYPHS
     + MAX_TIES * (CURVE_SEGMENTS + 2)
     + MAX_PROJECTED * (CURVE_SEGMENTS + 2)
@@ -328,6 +334,10 @@ const DOT_HALF: std::ops::RangeInclusive<f64> = 0.003..=0.02;
 pub(crate) struct Step<'a> {
     /// The grab sphere: its middle in the room and its radius (metres), while tracked.
     pub ball: Option<([f64; 3], f64)>,
+    /// With the Select tool in hand (`sketch_draw`), where the right ray meets the sketch's plane
+    /// (the room) and how far round it it picks (metres): the trigger's pointer, as the sphere is
+    /// the grip's ([`SketchEdit::take_right_trigger`]).
+    pub ray: Option<([f64; 3], f64)>,
     pub transform: Option<&'a Transform>,
     pub hands: &'a [HandInput; 2],
     /// The right hand is free to touch the design: not on the belt or a window, not holding the
@@ -552,6 +562,13 @@ pub(crate) struct SketchEdit {
     readout_at: f64,
     /// What the last press did, for `vr.state`.
     last: Option<&'static str>,
+    /// What [`SketchEdit::on`] is was found by the Select tool's ray, not the sphere (nothing of
+    /// the sketch under the sphere): the trigger presses on it, the grip does not. Where the ray
+    /// was (the design's units) when last asked.
+    on_by_ray: bool,
+    ray_asked: Option<([f64; 3], f64)>,
+    /// The press going on is the right trigger's (the Select tool), not the grip's.
+    by_trigger: bool,
 }
 
 /// A value's quantity as the hand's maths takes it.
@@ -567,6 +584,11 @@ fn tr(id: &str) -> String {
 }
 
 impl SketchEdit {
+    /// The open sketch's origin and its X and Y directions (the design's units), as last seen.
+    pub(crate) fn plane(&self) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
+        self.origin
+    }
+
     /// Arm the Dimension tool and keep it armed (a latch, where the left trigger is a button held):
     /// each right grip press on a point or a curve then picks it, until B disarms it (or the left
     /// trigger is held for it and let go). For the tool arc's Sketch context to start the headset's Dimension tool
@@ -623,7 +645,7 @@ impl SketchEdit {
     /// Whether the grab sphere is on something of the open sketch, or the right grip holds what it
     /// pressed: the sphere is red, and the right grip is no other gesture's.
     pub(crate) fn touching(&self) -> bool {
-        self.on.is_some() || self.press.is_some()
+        (self.on.is_some() && !self.on_by_ray) || (self.press.is_some() && !self.by_trigger)
     }
 
     /// The left hand's Select this frame, as read: while a drag or a value's change is live its
@@ -635,7 +657,7 @@ impl SketchEdit {
     /// window or Options (`on_panel`), theirs until let go: the left trigger is the Dimension
     /// tool's or the snap there, and the left ray points at nothing in the design.
     pub(crate) fn take_left_select(&mut self, select: &mut Button, open: bool, on_panel: bool) {
-        let ours = self.touching() || self.held;
+        let ours = self.on.is_some() || self.press.is_some() || self.held;
         self.own_left = if select.pressed || !select.down { ours || (open && !on_panel) } else { ours || self.own_left };
         if self.own_left {
             *select = Button::default();
@@ -682,25 +704,53 @@ impl SketchEdit {
     /// ([`SketchEdit::release`]); a drag ends, having selected what it took; a value is written
     /// once more. Pressed on nothing, it is left as read: the model's grab.
     pub(crate) fn take_right_grip(&mut self, app: &mut SolveApp, grab: &mut Button, ball: Option<[f64; 3]>, add: bool, free: bool) {
-        if self.press.is_some() && !grab.down {
+        if self.press.is_some() && !self.by_trigger && !grab.down {
             self.release(app, add);
         }
-        if grab.pressed
-            && self.press.is_none()
-            && free
-            && edit::open(app).is_some()
-            && let Some((on, all)) = self.pressed()
-        {
-            if self.picking() && matches!(on, On::Point { .. } | On::Curve { .. } | On::Model { .. }) {
-                let at = ball.zip(self.transform).map(|(b, t)| t.to_model(b));
-                self.pick(app, on, at);
-                self.press = Some(Press::Held { on: None });
-            } else {
-                self.press = Some(Press::Waiting { on, from: ball, add, all });
-            }
+        if grab.pressed && !self.on_by_ray {
+            self.begin_press(app, ball, add, free, false);
         }
-        if self.press.is_some() {
+        if self.press.is_some() && !self.by_trigger {
             *grab = Button::default();
+        }
+    }
+
+    /// The right hand's Select (its trigger) this frame, as read, with the Select tool in hand
+    /// (`tool`) and the ray on the sketch's plane at `ray` (the room): the grip's press, taken by
+    /// the trigger on what the ray is on ([`SketchEdit::take_right_grip`], the same press: a tap
+    /// selects or takes out, the left grip adds, the left trigger's hold picks for a dimension, a
+    /// drag moves, places or changes a value). A closed shape the ray is over is left to the
+    /// trigger's click and its pull into Extrude (`sketch_draw`), as is a press on nothing. Whether
+    /// the trigger is this module's now (read let go by everything else).
+    pub(crate) fn take_right_trigger(&mut self, app: &mut SolveApp, select: &mut Button, ray: Option<[f64; 3]>, add: bool, free: bool, tool: bool) -> bool {
+        if self.press.is_some() && self.by_trigger && !select.down {
+            self.release(app, add);
+        }
+        if select.pressed && tool && self.on_by_ray && !matches!(self.on, None | Some(On::Profile { .. })) {
+            self.begin_press(app, ray, add, free, true);
+        }
+        let ours = self.press.is_some() && self.by_trigger;
+        if ours {
+            *select = Button::default();
+        }
+        ours
+    }
+
+    /// A press of the grip, or of the trigger (`by_trigger`), on what is under its pointer (at
+    /// `ball`, the room): a pick for the Dimension tool while it picks, else waiting to see whether
+    /// the hand moves.
+    fn begin_press(&mut self, app: &mut SolveApp, ball: Option<[f64; 3]>, add: bool, free: bool, by_trigger: bool) {
+        if self.press.is_some() || !free || edit::open(app).is_none() {
+            return;
+        }
+        let Some((on, all)) = self.pressed() else { return };
+        self.by_trigger = by_trigger;
+        if self.picking() && matches!(on, On::Point { .. } | On::Curve { .. } | On::Model { .. }) {
+            let at = ball.zip(self.transform).map(|(b, t)| t.to_model(b));
+            self.pick(app, on, at);
+            self.press = Some(Press::Held { on: None });
+        } else {
+            self.press = Some(Press::Waiting { on, from: ball, add, all });
         }
     }
 
@@ -1016,6 +1066,8 @@ impl SketchEdit {
             self.sketch_on = None;
             self.sketch_all.clear();
             self.fresh_model = false;
+            self.on_by_ray = false;
+            self.ray_asked = None;
             return;
         };
         self.contact = s.ball.filter(|_| s.free);
@@ -1127,7 +1179,14 @@ impl SketchEdit {
                 }
                 _ => false,
             };
-            if !same {
+            // The Select tool's ray on the sketch's plane, asked again as the ball is.
+            let ray = s.ray.filter(|_| s.free).map(|(centre, radius)| (transform.to_model(centre), radius / transform.scale));
+            let ray_same = match (ray, self.ray_asked) {
+                (Some((c, r)), Some((c0, r0))) => crate::between(c, c0) <= ASK_AGAIN * r0 && (r - r0).abs() <= ASK_AGAIN * r0,
+                (None, None) => true,
+                _ => false,
+            };
+            if !same || !ray_same {
                 let standing: Vec<edit::ShownGlyph> = self.near_glyphs.iter().filter_map(|k| self.glyphs.get(*k).cloned()).collect();
                 let signs = edit::Signs {
                     dims: &self.dims,
@@ -1145,12 +1204,23 @@ impl SketchEdit {
                     None | Some(On::Profile { .. }) => model_on.or_else(|| sketch_on.clone()),
                     Some(_) => sketch_on.clone(),
                 };
+                // With nothing of the sketch under the sphere (or only a closed shape), what the
+                // Select tool's ray is on: one thing a press (no sizes), and nothing of a body.
+                let by_ray = ray
+                    .filter(|_| matches!(on, None | Some(On::Profile { .. })))
+                    .and_then(|(centre, radius)| edit::touched(app, centre, radius, &signs, self.on.as_ref()).map(|o| (o, (centre, radius))))
+                    .filter(|(o, _)| on.is_none() || !matches!(o, On::Profile { .. }));
+                self.on_by_ray = by_ray.is_some();
+                let (on, ball, choice) = match by_ray {
+                    Some((o, at)) => (Some(o), Some(at), edit::Choice::One),
+                    None => (on, ball, s.choice),
+                };
                 // On the sketch's geometry, at the sphere's larger sizes: what a press takes with it
                 // (not while the Dimension tool picks, which takes one thing a press).
                 let picking = self.picking();
                 let all_of = |on: &Option<On>| match (on, ball) {
                     (Some(On::Point { .. } | On::Curve { .. } | On::Profile { .. }), Some((centre, radius))) if !picking => {
-                        edit::within(app, centre, radius, s.choice)
+                        edit::within(app, centre, radius, choice)
                     }
                     _ => Vec::new(),
                 };
@@ -1165,9 +1235,11 @@ impl SketchEdit {
                 self.sketch_all = if model { all_of(&sketch_on) } else { Vec::new() };
                 self.sketch_on = if model { among(sketch_on, &self.sketch_all) } else { None };
                 self.asked = key;
+                self.ray_asked = ray;
             }
         } else {
             self.asked = None;
+            self.ray_asked = None;
         }
         // Where the selected body edges and corners land on the sketch's plane, for a relation
         // with the sketch: asked again only when the selection or the design changes. Touched
@@ -1230,7 +1302,8 @@ impl SketchEdit {
 
     /// The press goes on this frame.
     fn advance(&mut self, app: &mut SolveApp, s: &Step<'_>, transform: &Transform) {
-        let ball = s.ball.map(|(centre, _)| centre);
+        // The press's own pointer: the Select tool's ray for the trigger's, the sphere for the grip's.
+        let ball = if self.by_trigger { s.ray.map(|(centre, _)| centre) } else { s.ball.map(|(centre, _)| centre) };
         let stick = s.hands.get(OTHER).map_or(0.0, |h| h.stick[1]);
         // The right hand's right, up and back in the room, while its grip is tracked.
         let right_axes = s.hands.get(HAND).and_then(|h| h.grip).and_then(|g| g.axes());
@@ -1318,7 +1391,8 @@ impl SketchEdit {
                     twist.filter(Twist::started).map_or(0.0, |t| if now_snap { (t.turn() / angle_step).round() * angle_step } else { t.turn() });
                 let turned = (now_turn - turn).abs() > 1e-9;
                 // The right trigger held: the drag snaps onto other geometry, seen from the head.
-                let geometry_on = self.geometry.down;
+                // (Not for the trigger's own drag: the trigger is the press itself.)
+                let geometry_on = self.geometry.down && !self.by_trigger;
                 let changed = now_level != level || now_snap != snap || now_step != step || turned || self.geometry.pressed || self.geometry.released;
                 if now_level != level || now_snap != snap {
                     self.pulse = Some(LEVEL);
@@ -1686,7 +1760,13 @@ impl SketchEdit {
             }
         }
         if let Some((o, x, y)) = self.origin {
-            origin(&mut out, t, head, (o, x, y), [linear(tokens.axis_x), linear(tokens.axis_y)]);
+            // Coloured as the window colours the axes: by the design's axis an arrow lies along
+            // (the front plane's sketch y runs down −Z: blue), else the sketch's own X, Y and
+            // normal colours (a sketch on a slanted face).
+            let world = [linear(tokens.axis_x), linear(tokens.axis_y), linear(tokens.axis_z)];
+            let along = |d: [f64; 3], own: [f32; 3]| (0..3).find(|k| d.get(*k).is_some_and(|v| v.abs() > 0.999)).and_then(|k| world.get(k).copied()).unwrap_or(own);
+            let colours = [along(x, world[0]), along(y, world[1]), along(cross(x, y), world[2])];
+            origin(&mut out, t, head, (o, x, y), colours);
             // Where the grab sphere meets the plane, in the sphere's own colour.
             if let Some((centre, radius)) = self.contact {
                 contact(&mut out, t, head, (o, x, y), (centre, radius), linear(tokens.figure_shadow));
@@ -2017,8 +2097,11 @@ fn ring(out: &mut Vec<Vertex>, at: [f64; 3], head: [f64; 3], radius: f64, colour
 
 /// The sketch's origin at `o` with its X and Y directions `x` and `y` (the design's units): an
 /// arrow along each, [`ORIGIN_ARROW`] long in the room, lying in the sketch's plane, lifted toward
-/// `head` off it, in `colours` (X's, then Y's).
-fn origin(out: &mut Vec<Vertex>, t: &Transform, head: [f64; 3], (o, x, y): ([f64; 3], [f64; 3], [f64; 3]), colours: [[f32; 3]; 2]) {
+/// `head` off it, in `colours` (X's, then Y's, then the normal's); and a third along the plane's
+/// normal (X × Y), see-through ([`ORIGIN_NORMAL_OPACITY`]), turned to face the head.
+fn origin(out: &mut Vec<Vertex>, t: &Transform, head: [f64; 3], (o, x, y): ([f64; 3], [f64; 3], [f64; 3]), colours: [[f32; 3]; 3]) {
+    let (length, head_length, half_width) =
+        (solidcraft_vr::tune!(ORIGIN_ARROW), solidcraft_vr::tune!(ORIGIN_HEAD), solidcraft_vr::tune!(ORIGIN_HALF_WIDTH));
     let start = t.apply(o);
     let room_way = |d: [f64; 3]| {
         let tip = t.apply([0, 1, 2].map(|k| o[k] + d[k]));
@@ -2030,14 +2113,31 @@ fn origin(out: &mut Vec<Vertex>, t: &Transform, head: [f64; 3], (o, x, y): ([f64
     let normal = cross(x, y);
     let at = |from: [f64; 3], way: [f64; 3], by: f64| lifted([0, 1, 2].map(|k| from[k] + way[k] * by), head);
     for (way, colour) in [x, y].into_iter().zip(colours) {
-        let tip = [0, 1, 2].map(|k| start[k] + way[k] * ORIGIN_ARROW);
-        marks::line(out, lifted(start, head), lifted(tip, head), normal, ORIGIN_HALF_WIDTH, colour);
+        let tip = [0, 1, 2].map(|k| start[k] + way[k] * length);
+        marks::line(out, lifted(start, head), lifted(tip, head), normal, half_width, colour);
         let side = cross(normal, way);
         for turn in [ORIGIN_SPREAD, -ORIGIN_SPREAD] {
             let (s, c) = turn.sin_cos();
             let back = [0, 1, 2].map(|k| -way[k] * c + side[k] * s);
-            marks::line(out, lifted(tip, head), at(tip, back, ORIGIN_HEAD), normal, ORIGIN_HALF_WIDTH, colour);
+            marks::line(out, lifted(tip, head), at(tip, back, head_length), normal, half_width, colour);
         }
+    }
+    // The normal's arrow, see-through, lying across the way to the head (its head opening in the
+    // plane the arrow and the head make).
+    let Some(way) = unit_vector(normal) else { return };
+    let [r, g, b] = colours[2];
+    let colour = [r, g, b, solidcraft_vr::tune!(ORIGIN_NORMAL_OPACITY).clamp(0.0, 1.0) as f32];
+    // Shorter than the other two (`ORIGIN_NORMAL_SHARE`), with their head and width.
+    let length = length * solidcraft_vr::tune!(ORIGIN_NORMAL_SHARE).clamp(0.05, 1.0);
+    let tip = [0, 1, 2].map(|k| start[k] + way[k] * length);
+    let toward = [0, 1, 2].map(|k| head[k] - start[k]);
+    let Some(side) = unit_vector(cross(toward, way)) else { return };
+    let face = cross(way, side);
+    marks::line_rgba(out, start, tip, face, half_width, colour);
+    for turn in [ORIGIN_SPREAD, -ORIGIN_SPREAD] {
+        let (s, c) = turn.sin_cos();
+        let back = [0, 1, 2].map(|k| tip[k] + (-way[k] * c + side[k] * s) * head_length);
+        marks::line_rgba(out, tip, back, face, half_width, colour);
     }
 }
 
@@ -2197,6 +2297,7 @@ mod tests {
         let head = room([10.0, 0.0, 400.0]);
         let step = Step {
             ball: Some((at, RADIUS)),
+            ray: None,
             transform: Some(&PLACED),
             hands,
             free: true,

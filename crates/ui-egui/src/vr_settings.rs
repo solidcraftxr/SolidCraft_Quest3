@@ -126,7 +126,7 @@ impl Binding {
 
 /// The layout of the buttons the defaults are for: saved settings of an older layout get the
 /// buttons (and the stick) of this one once, the rest kept.
-pub const LAYOUT: u32 = 10;
+pub const LAYOUT: u32 = 11;
 
 /// One hand's controller moved by hand on top of where the VR software puts it (its grip): its
 /// model, and what stands around it (the grab sphere, the tool arc's hovered name) with it, about
@@ -333,6 +333,18 @@ pub enum StickAction {
     UndoRedo,
 }
 
+/// How the standalone headset draws the design Origin's planes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OriginStyle {
+    /// As the window draws them: three squares out from the origin, faintly named.
+    Original,
+    /// The corner widget (`vr-ui`'s `origin_widget`): a square round the origin for each plane,
+    /// one quarter of each filled into the inside corner of a room, named in it.
+    #[default]
+    Corner,
+}
+
 /// What the ray lights and Select takes with no tool running (docs/vr.md, "Selecting").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -506,44 +518,48 @@ impl VrAccent {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Resolution {
-    /// The size the VR software recommends for the headset.
+    /// The size the VR software recommends for the headset (a point on the same scale: its share
+    /// of the headset's panel).
     #[default]
     Recommended,
-    /// This percent of the recommended size on each side ([`RESOLUTION_SCALES`] are offered),
-    /// within the headset's largest and the graphics card's.
+    /// This percent of the render resolution's 100 % on each side ([`RESOLUTION_SCALES`] are
+    /// offered): the headset's own panel where it is known (Quest 3: 2064 × 2208 an eye), else the
+    /// recommended size; within the headset's largest and the graphics card's. At most 100.
     Scale(u16),
     /// Lowered while frames take too long, raised again when there is time (from
-    /// [`DYNAMIC_FLOOR`] percent to the recommended size).
+    /// [`DYNAMIC_FLOOR`] percent of the recommended size to the recommended size).
     Dynamic,
 }
 
-/// The fixed scales the page offers besides the recommended size (percent of it, each side).
-pub const RESOLUTION_SCALES: [u16; 4] = [70, 85, 115, 130];
+/// The fixed scales the page offers besides the recommended size (percent of the 100 %, each
+/// side; 100 the headset's panel).
+pub const RESOLUTION_SCALES: [u16; 5] = [100, 90, 80, 70, 60];
 
 /// The least dynamic resolution draws at (percent of the recommended size, each side).
 pub const DYNAMIC_FLOOR: u16 = 60;
 
-/// The scales a saved [`Resolution::Scale`] is kept within (percent).
-const SCALE_PERCENT: std::ops::RangeInclusive<u16> = 25..=200;
+/// The scales a saved [`Resolution::Scale`] is kept within (percent of the 100 %).
+const SCALE_PERCENT: std::ops::RangeInclusive<u16> = 25..=100;
 
 /// The display rates a saved setting is kept within (Hz; 0 is the headset's own).
 const REFRESH_RATE: std::ops::RangeInclusive<f32> = 0.0..=500.0;
 
 impl Resolution {
-    /// The scale to draw at (a share of the recommended size, each side) when it is fixed; `None`
-    /// when dynamic.
-    pub fn fixed(self) -> Option<f32> {
+    /// The scale to draw at (a share of the render resolution's 100 %, each side) when it is
+    /// fixed, the recommended size being `recommended` of it; `None` when dynamic.
+    pub fn fixed(self, recommended: f32) -> Option<f32> {
         match self {
-            Resolution::Recommended => Some(1.0),
+            Resolution::Recommended => Some(recommended),
             Resolution::Scale(percent) => Some(f32::from(percent.clamp(*SCALE_PERCENT.start(), *SCALE_PERCENT.end())) / 100.0),
             Resolution::Dynamic => None,
         }
     }
 
-    /// The most this setting draws at: the eyes' pictures are made this big (at least the
-    /// recommended size), so a change within it needs no new pictures.
-    pub fn most(self) -> f32 {
-        self.fixed().unwrap_or(1.0).max(1.0)
+    /// The most this setting draws at (a share of the 100 %): the eyes' pictures are made this big
+    /// (at least the recommended size, `recommended` of it), so a change within it needs no new
+    /// pictures.
+    pub fn most(self, recommended: f32) -> f32 {
+        self.fixed(recommended).unwrap_or(recommended).max(recommended)
     }
 
     /// Its name in `vr.state`.
@@ -560,9 +576,12 @@ impl Resolution {
 /// while a VR session is open (`Services::vr_display`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VrDisplay {
-    /// The pixels of an eye at each scale the page offers (percent, 100 the recommended size),
-    /// within the headset's and the graphics card's limits.
+    /// The pixels of an eye at each scale the page offers (percent of the 100 %: the headset's
+    /// panel where known, else the recommended size), within the headset's and the graphics card's
+    /// limits.
     pub sizes: Vec<(u16, [u32; 2])>,
+    /// The recommended size as a percent of the 100 % (by width), and its pixels.
+    pub recommended: Option<(u16, [u32; 2])>,
     /// The pixels an eye is drawn at now.
     pub eye: [u32; 2],
     /// The display rates the headset offers (Hz); empty where it offers no choice.
@@ -683,6 +702,10 @@ pub struct VrSettings {
     pub arc_workings: bool,
     /// What resolution the eyes are drawn at.
     pub resolution: Resolution,
+    /// A [`Resolution::Scale`] saved as a percent of the recommended size (before layout 11),
+    /// still to be put on the headset's panel's scale once a headset says what its recommended
+    /// size is of its panel (`resolution_on_panel`).
+    pub resolution_of_recommended: bool,
     /// The display rate asked of the headset (Hz, one it offers); 0: the headset's own.
     pub refresh_rate: f32,
     /// A small sign low in view shows the frames a second, the frame work and the late frames.
@@ -720,6 +743,8 @@ pub struct VrSettings {
     /// What the ray lights and Select takes with no tool running ([`SelectFilter`]); missing in
     /// settings saved before it: all.
     pub select_filter: SelectFilter,
+    /// How the standalone headset draws the design Origin's planes ([`OriginStyle`]).
+    pub origin_style: OriginStyle,
     /// How far off the ray it still takes a corner or an edge, as a factor on the ray's own reach
     /// (docs/vr.md, "Selecting": 1 is 0.92° for an edge and 1.07° for a corner); missing in
     /// settings saved before it: 1.
@@ -768,11 +793,25 @@ pub struct VrSettings {
     /// How far from the face the model's near side lands when the right stick turns it to a
     /// standard view (metres, [`VIEW_SNAP_DISTANCE`]).
     pub view_snap_distance: f32,
+    /// How far below the gaze a standard view puts the model's middle (degrees,
+    /// [`VIEW_SNAP_BELOW`]).
+    pub view_snap_below: f32,
+    /// How far the head may have moved the view's centre before a standard view moves the model
+    /// there, instead of turning it about the centre it has (metres, [`VIEW_SNAP_THRESHOLD`]; 0:
+    /// always moves).
+    pub view_snap_threshold: f32,
+    /// The standard views' centre, where the next one would go and the threshold drawn in the
+    /// room, to tune them.
+    pub view_snap_debug: bool,
 }
 
 /// The range of the standard views' distance (metres), and its default.
 pub const VIEW_SNAP_DISTANCE: std::ops::RangeInclusive<f32> = 0.2..=2.0;
 pub const VIEW_SNAP_DISTANCE_DEFAULT: f32 = 0.6;
+pub const VIEW_SNAP_BELOW: std::ops::RangeInclusive<f32> = 0.0..=40.0;
+pub const VIEW_SNAP_BELOW_DEFAULT: f32 = 10.0;
+pub const VIEW_SNAP_THRESHOLD: std::ops::RangeInclusive<f32> = 0.0..=0.6;
+pub const VIEW_SNAP_THRESHOLD_DEFAULT: f32 = 0.15;
 
 /// The range of each of the centre point's offsets (millimetres).
 pub const POINTER_CENTRE: std::ops::RangeInclusive<f32> = -100.0..=100.0;
@@ -944,6 +983,7 @@ impl Default for VrSettings {
             arc_tuning: ArcTuning::STOCK,
             arc_workings: false,
             resolution: Resolution::Recommended,
+            resolution_of_recommended: false,
             refresh_rate: 0.0,
             show_frame_rate: false,
             narrow_fov: false,
@@ -957,6 +997,7 @@ impl Default for VrSettings {
             number_scrub: true,
             handles: true,
             select_filter: SelectFilter::All,
+            origin_style: OriginStyle::Corner,
             select_reach: 1.0,
             tangent_chain: TangentChain::Automatic,
             tool_in_hand: true,
@@ -976,6 +1017,9 @@ impl Default for VrSettings {
             ring_unfocused: RING_UNFOCUSED_DEFAULT,
             ring_scale: RING_SCALE_DEFAULT,
             view_snap_distance: VIEW_SNAP_DISTANCE_DEFAULT,
+            view_snap_below: VIEW_SNAP_BELOW_DEFAULT,
+            view_snap_threshold: VIEW_SNAP_THRESHOLD_DEFAULT,
+            view_snap_debug: true,
         }
     }
 }
@@ -1090,7 +1134,29 @@ impl VrSettings {
                 self.undo.left.push(Input::Secondary);
             }
         }
+        // Layout 11: the render resolution's 100 % is the headset's panel (the recommended size
+        // was). A scale saved before is a percent of the recommended size: it is put on the new
+        // scale once a headset says what its recommended size is of its panel
+        // ([`VrSettings::resolution_on_panel`]), so the pixels drawn do not jump.
+        if self.layout < 11 && matches!(self.resolution, Resolution::Scale(_)) {
+            self.resolution_of_recommended = true;
+        }
         self.layout = self.layout.max(LAYOUT);
+    }
+
+    /// A scale saved as a percent of the recommended size ([`VrSettings::resolution_of_recommended`])
+    /// put on the panel's scale, the recommended size being `recommended` of the panel (1 where
+    /// the panel is not known): the same pixels, at most 100 %. Whether it changed.
+    pub fn resolution_on_panel(&mut self, recommended: f32) -> bool {
+        if !self.resolution_of_recommended || !(recommended.is_finite() && recommended > 0.0) {
+            return false;
+        }
+        self.resolution_of_recommended = false;
+        if let Resolution::Scale(p) = self.resolution {
+            let on_panel = (f32::from(p) * recommended).round().clamp(f32::from(*SCALE_PERCENT.start()), f32::from(*SCALE_PERCENT.end()));
+            self.resolution = Resolution::Scale(on_panel as u16);
+        }
+        true
     }
 
     /// Every list cut to what the settings can hold, in place: each input at most once on each
@@ -1203,6 +1269,8 @@ impl VrSettings {
             ring_unfocused: within(self.ring_unfocused, RING_UNFOCUSED, d.ring_unfocused),
             ring_scale: within(self.ring_scale, RING_SCALE, d.ring_scale),
             view_snap_distance: within(self.view_snap_distance, VIEW_SNAP_DISTANCE, d.view_snap_distance),
+            view_snap_below: within(self.view_snap_below, VIEW_SNAP_BELOW, d.view_snap_below),
+            view_snap_threshold: within(self.view_snap_threshold, VIEW_SNAP_THRESHOLD, d.view_snap_threshold),
             ..out
         }
     }
@@ -1235,12 +1303,21 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         );
         ui_kit::checkbox(ui, &tr("prefs.vr.snap_real_size"), &mut s.snap_real_size);
         number(ui, "prefs.vr.push_speed", &mut s.push_speed, PUSH_SPEED, 0.05);
-        // The right stick's standard views (nothing selected): how far from the face the model's
-        // near side lands.
+        // The right stick's standard views (nothing selected): how far from the face the model
+        // clears, how far below the gaze its middle sits, how far the head may move before a view
+        // moves it, and the centre drawn to tune them.
         let metres: fn(f64) -> String = |v| format!("{v:.2} m");
         ui_kit::row(ui, &tr("prefs.vr.view_snap_distance"), |ui| {
             ui_kit::slider(ui, &mut s.view_snap_distance, VIEW_SNAP_DISTANCE, ui_kit::Slider { step: Some(0.05), format: metres, ..Default::default() })
         });
+        let degrees: fn(f64) -> String = |v| format!("{v:.0}°");
+        ui_kit::row(ui, &tr("prefs.vr.view_snap_below"), |ui| {
+            ui_kit::slider(ui, &mut s.view_snap_below, VIEW_SNAP_BELOW, ui_kit::Slider { step: Some(1.0), format: degrees, ..Default::default() })
+        });
+        ui_kit::row(ui, &tr("prefs.vr.view_snap_threshold"), |ui| {
+            ui_kit::slider(ui, &mut s.view_snap_threshold, VIEW_SNAP_THRESHOLD, ui_kit::Slider { step: Some(0.01), format: metres, ..Default::default() })
+        });
+        ui_kit::checkbox(ui, &tr("prefs.vr.view_snap_debug"), &mut s.view_snap_debug);
         // A running tool's values as handles on the model, pulled by hand (docs/vr.md).
         ui_kit::checkbox(ui, &tr("prefs.vr.handles"), &mut s.handles);
         ui_kit::text(ui, &tr("prefs.vr.handles_hint"), ui_kit::Text::Hint("vr_handles"));
@@ -1450,18 +1527,30 @@ fn display_settings(app: &mut SolveApp, ui: &mut egui::Ui) {
         let size = shown.as_ref().and_then(|d| d.sizes.iter().find(|(p, _)| *p == percent).map(|(_, size)| *size));
         size.map_or(String::new(), |[w, h]| format!(" ({w} × {h})"))
     };
-    let mut values = vec![Resolution::Recommended];
-    values.extend(RESOLUTION_SCALES.map(Resolution::Scale));
+    // 100 % is the headset's panel; the recommended size stands among the scales where its share
+    // of the panel is known (with a headset on), else first.
+    let recommended = shown.as_ref().and_then(|d| d.recommended);
+    let mut values: Vec<Resolution> = RESOLUTION_SCALES.map(Resolution::Scale).to_vec();
     if let Resolution::Scale(p) = s.resolution
         && !RESOLUTION_SCALES.contains(&p)
     {
         values.push(s.resolution);
     }
+    let percent_of = |v: &Resolution| match v {
+        Resolution::Scale(p) => u32::from(*p),
+        Resolution::Recommended => recommended.map_or(1000, |(p, _)| u32::from(p)),
+        Resolution::Dynamic => 0,
+    };
+    values.push(Resolution::Recommended);
+    values.sort_by_key(|v| std::cmp::Reverse(percent_of(v)));
     values.push(Resolution::Dynamic);
     let names: Vec<String> = values
         .iter()
         .map(|v| match v {
-            Resolution::Recommended => format!("{}{}", tr("prefs.vr.resolution_recommended"), pixels(100)),
+            Resolution::Recommended => match recommended {
+                Some((p, [w, h])) => format!("{p}% – {} ({w} × {h})", tr("prefs.vr.resolution_recommended")),
+                None => tr("prefs.vr.resolution_recommended"),
+            },
             Resolution::Scale(p) => format!("{p}%{}", pixels(*p)),
             Resolution::Dynamic => format!("{} ({DYNAMIC_FLOOR}–100%)", tr("prefs.vr.resolution_dynamic")),
         })
@@ -1653,6 +1742,14 @@ fn select_settings(s: &mut VrSettings, ui: &mut egui::Ui) {
     );
     ui_kit::row(ui, &tr("prefs.vr.select_reach"), |ui| ui_kit::settings_number(ui, &mut s.select_reach, SELECT_REACH, 0.1));
     ui_kit::text(ui, &tr("prefs.vr.select_hint"), ui_kit::Text::Hint("vr_select"));
+    // How the standalone headset draws the design Origin's planes (picked as drawn).
+    segments(
+        ui,
+        &tr("prefs.vr.origin_style"),
+        &[tr("prefs.vr.origin_original"), tr("prefs.vr.origin_corner")],
+        &mut s.origin_style,
+        &[OriginStyle::Original, OriginStyle::Corner],
+    );
 }
 
 /// A row of segments choosing `value` among `values`, named by `names`.

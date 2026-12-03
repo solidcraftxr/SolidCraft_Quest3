@@ -153,6 +153,10 @@ pub fn rollback_gap(app: &SolveApp, entries: &[Entry]) -> usize {
 /// the first one where it is at the top, to the end where it is at the bottom. One command
 /// (`timeline.roll_to`), one undo step. What to say at the controller.
 pub fn roll_back_at(app: &mut SolveApp, entries: &[Entry], bar: usize) -> Done {
+    // Not over a feature's OK still computing.
+    if app.applying.is_some() {
+        return Done::Refused(solidcraft_ui_text::tr("vr.wait_computing").to_string());
+    }
     let id = |e: &Entry| match e.what {
         What::Feature { id, .. } => Some(id),
         _ => None,
@@ -167,7 +171,9 @@ pub fn roll_back_at(app: &mut SolveApp, entries: &[Entry], bar: usize) -> Done {
             None => return Done::Refused(solidcraft_ui_text::tr("cmd.timeline_roll_to").to_string()),
         },
     };
-    match app.run("timeline.roll_to", params) {
+    // As the desktop's marker rolls (`run_heavy`): off the frame thread when it takes a while,
+    // behind what still computes, a later roll replacing one still waiting.
+    match app.run_heavy("timeline.roll_to", params) {
         Ok(_) => Done::Did(solidcraft_ui_text::tr("cmd.timeline_roll_to").to_string()),
         Err(why) => Done::Refused(why),
     }

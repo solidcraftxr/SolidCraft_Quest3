@@ -273,6 +273,14 @@ inherits = "release"
 lto = false
 incremental = true
 
+# The headset app's store package (`cargo xtask headset build --store`): release, with no debug
+# information and its symbols stripped, so the package stays small (the line tables alone are
+# most of the library). Its crash reports name no file:line.
+[profile.headset-store]
+inherits = "release"
+debug = false
+strip = true
+
 # The browser build's release profile (apps/solidcraft-web/index.html picks it): every visit
 # downloads the wasm, so most crates are built for size. The crates below do the geometry, solve
 # sketches and draw the view and the interface, so they stay built for speed. Native builds use

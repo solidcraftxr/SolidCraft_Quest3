@@ -1,0 +1,7 @@
+{
+  "en": {
+    "prefs.vr.view_snap_below": "Standard views: angle below the gaze",
+    "prefs.vr.view_snap_threshold": "Standard views: move the model when the head has moved more than",
+    "prefs.vr.view_snap_debug": "Standard views: show the view centre and threshold"
+  }
+}

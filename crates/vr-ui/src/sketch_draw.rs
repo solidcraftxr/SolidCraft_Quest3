@@ -5,7 +5,7 @@
 //!
 //! - **On a face.** With nothing open the trigger pressed with the right ray on a flat face (or a
 //!   plane) selects it as ever (`select`). Held and dragged past
-//!   [`solidcraft_vr::sketch_draw::DRAG_DEGREES`] it opens a new sketch there (New Sketch's own,
+//!   [`OPEN_SKETCH_DEGREES`] it opens a new sketch there (New Sketch's own,
 //!   one undo step) and draws on as a drag: the first point where the trigger went down, the
 //!   shape following the ray, made where it is let go. The sketch stays open.
 //! - **In a sketch.** With no tool open, or a drawing tool (`vr_sketch_draw::draws`), the right
@@ -91,6 +91,11 @@ const RIGHT: usize = 1;
 /// The readout at the controller is written again at most this often (seconds): its picture is
 /// painted anew each time its words change.
 const READOUT_EVERY: f64 = 0.1;
+
+/// How far (degrees) the ray must sweep off where the trigger went down on a face or a plane,
+/// with nothing open, before the drag opens a sketch there: wider than a click's
+/// (`solidcraft_vr::sketch_draw::DRAG_DEGREES`), so a trigger pull's twitch opens none.
+const OPEN_SKETCH_DEGREES: f64 = 2.5;
 
 /// How far off the right ray (degrees, seen from the controller) the drawn point snaps onto a
 /// point (an end, a centre, the origin, a middle, a model corner): more than the window's reach
@@ -189,20 +194,54 @@ fn shape_of(cmd: &str) -> Option<Shape> {
 #[derive(Clone, Debug, PartialEq)]
 enum Stage {
     /// Pressed on `on` (a flat face or a plane, at `at` in the design) with nothing open: it
-    /// selected as ever; a drag opens a sketch there.
-    Watching { on: Sel, at: [f64; 3] },
+    /// selected as ever; a drag opens a sketch there. `widget`: pressed on the Origin widget's
+    /// selected plane (`origin_widget`): the press is this one's (it selects nothing), and a drag
+    /// opens the sketch there (from the origin where the press snapped to it).
+    Watching { on: Sel, at: [f64; 3], widget: bool },
     /// The sketch on it was asked for: drawing starts once it is open in the view.
     Opening,
     /// Drawing in the open sketch: `first`, the press put the shape's first point down (else it
     /// is a further point of a shape under way, put down where the trigger is let go).
     Drawing { first: bool },
-    /// Pressed with nothing open on `under`, a closed shape of a shown sketch: it selected as
-    /// ever; the hand moved across the sketch's plane pulls it out into an Extrude.
-    Profile { under: Sel },
+    /// Pressed with nothing open on `under`, a closed shape of a shown sketch (or a curve of one:
+    /// the whole sketch, `Sel::Feature`): it selected as ever. What the press does is decided by
+    /// what passes its threshold first ([`decide`]): the hand moved across the sketch's plane
+    /// pulls it out into an Extrude; the ray swept along the surface opens a new sketch on
+    /// `behind` (the face or plane the sketch lies on) and draws there, as on a bare face.
+    Profile { under: Sel, behind: Option<Sel> },
     /// Pressed in the open sketch with no tool picked: it selected as ever; in a closed region the
     /// hand moved across the sketch's plane pulls it out into an Extrude.
     Region,
+    /// Pressed in the open sketch with Trim in hand ([`Trimming`]).
+    Trim,
 }
+
+/// The right trigger held with Trim in hand: where it went down on the sketch's plane and where
+/// the ray was there last frame, whether it has been dragged (past [`TRIM_DRAG_METRES`]), the
+/// trail so far (the design's units), the history's length at the press (the drag's trims fold
+/// into one undo step from there), how many pieces it trimmed and why the last refused one was.
+#[derive(Clone, Debug)]
+struct Trimming {
+    start: [f64; 2],
+    last: [f64; 2],
+    dragged: bool,
+    trail: Vec<[f64; 3]>,
+    depth: usize,
+    cut: usize,
+    refused: Option<String>,
+}
+
+/// Trim in hand: the ray's way on the sketch's plane past which a press is a drag (room metres),
+/// and how far round the pointer a click looks for the piece to trim (room metres).
+const TRIM_DRAG_METRES: f64 = 0.01;
+const TRIM_PICK_METRES: f64 = 0.012;
+
+/// The trim's trail: its dashes' length and the gap between them (room metres), how long it takes
+/// to draw back to nothing once let go (seconds), and the most points it keeps.
+const TRIM_DOT_METRES: f64 = 0.004;
+const TRIM_GAP_METRES: f64 = 0.004;
+const TRIM_FADE_SECONDS: f64 = 0.35;
+const TRIM_TRAIL_POINTS: usize = 600;
 
 impl Stage {
     fn name(&self) -> &'static str {
@@ -213,6 +252,7 @@ impl Stage {
             Stage::Drawing { first: false } => "next",
             Stage::Profile { .. } => "profile",
             Stage::Region => "region",
+            Stage::Trim => "trim",
         }
     }
 }
@@ -232,6 +272,30 @@ struct Gesture {
     /// Pressed in a closed region of the sketch: watched for the hand going along its aim, a
     /// pull that starts Extrude ([`PULL_METRES`]), until the ray sweeps into a drawing first.
     pull: Option<PullWatch>,
+    /// A press on a finished sketch: not decided yet (`None`, no pull starts), a pull (`true`)
+    /// or a drawing (`false`), for good once decided.
+    decided: Option<bool>,
+}
+
+/// A press on a finished sketch decides between a pull and a drawing: whichever passes its own
+/// threshold first ([`PULL_METRES`] of the hand along the plane's normal, [`OPEN_SKETCH_DEGREES`]
+/// of the ray's sweep along the surface), the other then at least this share of its own threshold
+/// behind it (a diagonal start waits until one leads clearly).
+const DECIDE_LEAD: f64 = 0.3;
+
+/// What a press on a finished sketch is, from how far the hand has gone along the plane's normal
+/// and the ray has swept, each as a share of its threshold: `Some(true)` a pull, `Some(false)` a
+/// drawing (only where there is a surface to draw on, `can_draw`), `None` not yet.
+fn decide(pull: f64, sweep: f64, can_draw: bool) -> Option<bool> {
+    let lead = solidcraft_vr::tune!(DECIDE_LEAD).max(0.0);
+    let sweep = if can_draw { sweep } else { 0.0 };
+    if pull >= 1.0 && sweep <= pull - lead {
+        Some(true)
+    } else if sweep >= 1.0 && pull <= sweep - lead {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 /// A press in closed regions of the sketch, watched for a pull.
@@ -256,19 +320,22 @@ struct PullWatch {
 
 impl Gesture {
     fn new(stage: Stage) -> Gesture {
-        Gesture { stage, new: true, released: false, drag: None, from: None, pull: None }
+        Gesture { stage, new: true, released: false, drag: None, from: None, pull: None, decided: None }
     }
 
     /// Whether the trigger is this gesture's: nothing else reads it (not while it only watches a
     /// press that selected).
     fn owns(&self) -> bool {
-        !matches!(self.stage, Stage::Watching { .. } | Stage::Profile { .. } | Stage::Region)
+        !matches!(self.stage, Stage::Watching { widget: false, .. } | Stage::Profile { .. } | Stage::Region)
     }
 }
 
 /// What a frame tells the drawing as its buttons are read ([`SketchDraw::take`]).
 pub(crate) struct Take<'a> {
     pub app: &'a SolveApp,
+    /// What the Select other ring has chosen at the ray's spot (`Vr`'s): a press there is on that
+    /// (a sketch or a region: pulled or drawn past; a face: drawn on), not on the top one.
+    pub choice: Option<Sel>,
     /// The hand's ray may start a drawing: it is on no belt, window or handle, and the hand holds
     /// nothing (the tool arc, the section), as the last frame found it.
     pub free: bool,
@@ -282,6 +349,10 @@ pub(crate) struct Take<'a> {
     /// drawing keeps its own reading of them, which taking them from the others does not reset.
     pub select: f32,
     pub back: f32,
+    /// The Origin widget's selected plane under the right ray, outside a sketch
+    /// (`origin_widget`): the plane, where the ray is on it (the design; the origin where it
+    /// snapped there), and the ray a sketch's first point is put down with.
+    pub widget: Option<(Sel, [f64; 3], ([f64; 3], [f64; 3]))>,
 }
 
 /// What the frame gives the drawing ([`SketchDraw::step`]).
@@ -317,6 +388,9 @@ pub(crate) struct SketchDraw {
     ours: Option<&'static str>,
     /// A shape the right trigger began is under way (its tool has points).
     shape: bool,
+    /// The undo history's length before the sketch a drag on a face opened: its steps and those of
+    /// the first shape drawn in it fold into one, until that shape is made.
+    fold: Option<usize>,
     /// Where the polyline the Line tool's presses draw began (the sketch's plane).
     polyline: Option<[f64; 2]>,
     /// The way of drawing last chosen for each kind of shape (its place in its family,
@@ -400,6 +474,15 @@ pub(crate) struct SketchDraw {
     readout_at: f64,
     /// What the last gesture did, for `vr.state`.
     last: Option<&'static str>,
+    /// The right trigger held with Trim in hand, and the trail of the last drag drawing back since
+    /// it was let go (the design's units, and when).
+    trim: Option<Trimming>,
+    fading: Option<(Vec<[f64; 3]>, f64)>,
+    /// The Origin widget has a plane selected outside a sketch (`origin_widget`): the tool ring
+    /// shows as in a sketch, the tool in hand the one a drag on the plane draws with. And whether
+    /// a drawing tool was used this session (else the plane starts on the corner rectangle).
+    plane: bool,
+    used: bool,
 }
 
 impl Default for SketchDraw {
@@ -409,6 +492,7 @@ impl Default for SketchDraw {
             gesture: None,
             ours: None,
             shape: false,
+            fold: None,
             polyline: None,
             variants: [0; bridge::FAMILIES.len()],
             picked_at: f64::NEG_INFINITY,
@@ -447,6 +531,10 @@ impl Default for SketchDraw {
             readout: None,
             readout_at: f64::NEG_INFINITY,
             last: None,
+            trim: None,
+            fading: None,
+            plane: false,
+            used: false,
         }
     }
 }
@@ -459,10 +547,10 @@ impl SketchDraw {
         self.gesture.as_ref().is_some_and(Gesture::owns)
     }
 
-    /// Whether the left hand is the drawing's: the right trigger holds a drawing, or a shape it
-    /// began is under way.
+    /// Whether the left hand is the drawing's: the right trigger holds a drawing (not a trim,
+    /// which snaps nothing and leaves the left hand alone), or a shape it began is under way.
     fn active(&self) -> bool {
-        self.holding() || self.shape
+        self.gesture.as_ref().is_some_and(|g| g.owns() && !matches!(g.stage, Stage::Trim | Stage::Watching { .. })) || self.shape
     }
 
     /// The hand whose stick picks the level now (the left, while the drawing has it): it moves,
@@ -474,7 +562,21 @@ impl SketchDraw {
     /// Whether the right stick picks the drawing tool now: a sketch is open that the trigger draws
     /// in (`vr_sketch_draw::can_draw`). Its left and right then go through the kinds of shape.
     pub(crate) fn picks_tools(&self, app: &SolveApp) -> bool {
-        bridge::can_draw(app)
+        bridge::can_draw(app) || (self.plane && app.tool.is_none() && !solidcraft_ui_egui::vr_tools::dialog_open(app))
+    }
+
+    /// The Origin widget has a plane selected outside a sketch (`ready`), or no longer: the tool
+    /// ring shows as in a sketch, starting on the drawing tool last used this session, else the
+    /// corner rectangle, a tool in hand.
+    pub(crate) fn plane_ready(&mut self, ready: bool) {
+        if ready && !self.plane {
+            if !self.used {
+                self.current = "sketch.rectangle.two_point";
+                self.remember("sketch.rectangle.two_point");
+            }
+            self.none = false;
+        }
+        self.plane = ready;
     }
 
     /// Whether the right stick's up and down go through the ways of drawing the current kind of
@@ -637,23 +739,24 @@ impl SketchDraw {
         }
     }
 
-    /// The right A (Confirm) pressed at the frame's time `now`: while the carousel lists the
-    /// relations and is awake (the stick picked one less than [`CAROUSEL_AWAKE_SECONDS`] ago), the
-    /// one in its middle is applied to the selection (`vr_sketch_draw::relate`: one undo step, the
-    /// selection kept), leaves the list while the selection stays (the next one in the middle), and
-    /// the list stays awake for another. What to say at the hand and whether it was applied (a
-    /// refusal changes nothing); `None` where the press is not the list's (asleep, or no
-    /// relations), so it does what it does otherwise (the A-menu). While the right grip drags
+    /// The right A (Confirm) pressed at the frame's time `now`: while the ring lists the relations
+    /// (awake or drawn back in, which pops it out again), the one in its middle is applied to the
+    /// selection (`vr_sketch_draw::relate`: one undo step, the selection kept), leaves the list
+    /// while the selection stays (the next one in the middle), and the list stays out for another.
+    /// What to say at the hand and whether it was applied (a refusal changes nothing); `None`
+    /// where there are no relations on offer. While the right grip drags
     /// (`dragging`) it is applied once the drag ends ([`SketchDraw::apply_queued`]): the drag folds
     /// its frames into one undo step, which would take it in.
     pub(crate) fn apply_relation(&mut self, app: &mut SolveApp, now: f64, dragging: bool) -> Option<(String, bool)> {
-        if !self.picks_tools(app) || !self.awake(true, now) {
+        if !self.picks_tools(app) {
             return None;
         }
         self.refresh_relations(app);
         let list = self.fitting(app);
         let id = self.shown_relation(&list)?;
-        self.picked_at = now;
+        // At any time: drawn back in, the relations pop out again, to show what was applied and
+        // what comes next.
+        self.pick_at(true, now);
         if dragging {
             self.queued = Some(id);
             return Some((bridge::name(app, id), false));
@@ -726,7 +829,23 @@ impl SketchDraw {
     /// press would start (the construction line for the Line with the sketch's construction mode
     /// on, from the stick or elsewhere); `None` while the stick picks no tool.
     pub(crate) fn tool_shown(&self, app: &SolveApp) -> Option<&'static str> {
-        self.picks_tools(app).then(|| shown_as(app, bridge::running(app).unwrap_or(self.current)))
+        let none = self.none && bridge::running(app).is_none();
+        self.picks_tools(app).then(|| if none { bridge::SELECT } else { shown_as(app, bridge::running(app).unwrap_or(self.current)) })
+    }
+
+    /// Whether the Select tool is in hand: a sketch is open that the trigger draws in, and no
+    /// drawing tool is (B put it down, or the ring picked Select). The right trigger then does with
+    /// the ray what the right grip does with the grab sphere (`sketch_edit`).
+    pub(crate) fn selecting(&self, app: &SolveApp) -> bool {
+        self.none && self.picks_tools(app) && bridge::running(app).is_none()
+    }
+
+    /// The trigger's press was taken by the Select tool's pick (`sketch_edit`): it is no click
+    /// watched for a pull into Extrude.
+    pub(crate) fn drop_region(&mut self) {
+        if self.gesture.as_ref().is_some_and(|g| g.stage == Stage::Region) {
+            self.gesture = None;
+        }
     }
 
     /// The sketch's construction mode on (the construction line picked) or off (another tool), as
@@ -772,7 +891,7 @@ impl SketchDraw {
                 awake,
                 relating,
                 appear,
-                picked: !self.none,
+                picked: true,
                 ways: 0,
                 focus,
                 spread: self.spread(false, now),
@@ -809,7 +928,7 @@ impl SketchDraw {
                 items.push(CarouselItem { cmd: shown, across: dx, down: if dy < 0.0 { dy + 1.0 } else { dy - 1.0 }, middle: false });
             }
         }
-        Some(Carousel { items, awake, relating, appear, picked: !self.none, ways: m, focus, spread: self.spread(false, now) })
+        Some(Carousel { items, awake, relating, appear, picked: true, ways: m, focus, spread: self.spread(false, now) })
     }
 
     /// The tool `cmd` (a carousel entry: the construction line too) is the current one: its kind of
@@ -873,16 +992,59 @@ impl SketchDraw {
             }
             _ => return None,
         };
+        // Trim only once a sketch is there to trim: passed over outside one (the Origin widget's
+        // plane).
+        let family = if families.get(family).is_some_and(|ways| ways.contains(&bridge::TRIM)) && !bridge::can_draw(app) {
+            match direction {
+                Direction::Left => (family + n - 1) % n,
+                _ => (family + 1) % n,
+            }
+        } else {
+            family
+        };
         let variants = families.get(family)?;
         let variant = variant.unwrap_or_else(|| self.variants.get(family).copied().unwrap_or(0)).min(variants.len().saturating_sub(1));
         let next = *variants.get(variant)?;
         if next == cmd {
             return None;
         }
+        self.used = true;
         // The construction line draws with the Line (a line under way stays and becomes
         // construction), the sketch's construction mode on; any other tool turns it off.
         let tool = bridge::tool_of(next);
-        if !(app.tool.is_none() || bridge::running(app) == Some(tool) || bridge::switch(app, tool)) {
+        if tool == bridge::SELECT {
+            // Select: the drawing tool put down (one with a shape under way keeps it).
+            if !bridge::points(app).is_empty() {
+                return None;
+            }
+            bridge::stop(app);
+            if app.tool.is_some() {
+                return None;
+            }
+            self.ours = None;
+            self.set_construction(app, false);
+            self.none = true;
+            if let Some(kept) = self.variants.get_mut(family) {
+                *kept = 0;
+            }
+            self.fine = None;
+            self.snapped_at = None;
+            self.pick_at(false, now);
+            self.slid = Some((direction, now));
+            return Some(next);
+        }
+        if tool == bridge::TRIM {
+            // Trim is the headset's own: a drawing tool running with no shape under way stops (one
+            // with a shape under way keeps it).
+            if !bridge::points(app).is_empty() {
+                return None;
+            }
+            bridge::stop(app);
+            if app.tool.is_some() {
+                return None;
+            }
+            self.ours = None;
+        } else if !(app.tool.is_none() || bridge::running(app) == Some(tool) || bridge::switch(app, tool)) {
             return None;
         }
         self.set_construction(app, next == bridge::CONSTRUCTION_LINE);
@@ -941,15 +1103,36 @@ impl SketchDraw {
         if let Some(gesture) = self.gesture.as_mut() {
             gesture.released |= !select.down;
         } else if select.pressed && t.free && !buttons[GRAB].down && !self.own_right {
-            if bridge::can_draw(t.app) {
+            if let Some((on, at, from)) = t.widget.clone().filter(|_| !bridge::can_draw(t.app)) {
+                // On the Origin widget's selected plane: the press is this one's; a drag opens the
+                // sketch there and draws from where it went down.
+                let mut gesture = Gesture::new(Stage::Watching { on, at, widget: true });
+                gesture.from = Some(from);
+                self.gesture = Some(gesture);
+            } else if bridge::can_draw(t.app) {
                 // With no tool picked the press draws nothing: it selects as ever, watched for a
-                // pull out of a closed region.
-                self.gesture = Some(Gesture::new(if self.none { Stage::Region } else { Stage::Drawing { first: false } }));
+                // pull out of a closed region. With Trim in hand it trims.
+                let stage = if self.none {
+                    Stage::Region
+                } else if self.current == bridge::TRIM {
+                    Stage::Trim
+                } else {
+                    Stage::Drawing { first: false }
+                };
+                self.gesture = Some(Gesture::new(stage));
             } else if t.design_hand == RIGHT && vr_point::touched(t.app).is_none() {
-                if let Some((on, at)) = bridge::face_at(t.app) {
-                    self.gesture = Some(Gesture::new(Stage::Watching { on, at }));
+                let chosen = match t.choice.clone() {
+                    Some(under @ (Sel::Profile { .. } | Sel::Feature { .. })) => Some(Stage::Profile { behind: bridge::surface_of(t.app, &under), under }),
+                    Some(on @ Sel::Face { point, .. }) => Some(Stage::Watching { at: [point.x, point.y, point.z], on, widget: false }),
+                    _ => None,
+                };
+                if let Some(stage) = chosen {
+                    self.gesture = Some(Gesture::new(stage));
+                } else if let Some((on, at)) = bridge::face_at(t.app) {
+                    self.gesture = Some(Gesture::new(Stage::Watching { on, at, widget: false }));
                 } else if let Some(under) = bridge::profile_over(t.app) {
-                    self.gesture = Some(Gesture::new(Stage::Profile { under }));
+                    let behind = bridge::surface_of(t.app, &under);
+                    self.gesture = Some(Gesture::new(Stage::Profile { under, behind }));
                 }
             }
         }
@@ -981,7 +1164,8 @@ impl SketchDraw {
         let sketch = app.session.active_sketch;
         if self.left_over.as_ref().map(|(s, _)| *s) != sketch {
             self.left_over = sketch.map(|s| (s, app.session.selection.clone()));
-            self.none = false;
+            // A sketch starts on Select, unless a drawing tool already runs in it.
+            self.none = bridge::running(app).is_none();
         } else if let Some((_, selection)) = self.left_over.as_mut()
             && *selection != app.session.selection
         {
@@ -1033,6 +1217,18 @@ impl SketchDraw {
         if self.shape && bridge::points(app).is_empty() && !self.holding() {
             self.shape_done(app);
         }
+        // A sketch a drag opened and the first shape drawn in it are one undo step, as a Trim
+        // drag's trims are (back to before the sketch: Undo takes the sketch, and with it its
+        // automatic border, away with that shape; Redo brings both back). Folded until the shape
+        // is made or given up.
+        if let Some(depth) = self.fold {
+            if app.session.undo.len() > depth + 1 {
+                app.session.undo.truncate(depth + 1);
+            }
+            if !self.shape && self.gesture.is_none() {
+                self.fold = None;
+            }
+        }
         if let Some(mut gesture) = self.gesture.take()
             && self.started(app, design, &mut gesture, ray, &s, &mut out)
         {
@@ -1045,6 +1241,10 @@ impl SketchDraw {
                 g.pull = None;
             }
             let watch = g.pull.as_ref()?;
+            // On a finished sketch only once the press was decided a pull ([`decide`]).
+            if matches!(g.stage, Stage::Profile { .. }) && g.decided != Some(true) {
+                return None;
+            }
             let aim = s.hands[RIGHT].aim?;
             let travel: f64 = (0..3).map(|k| (aim.position[k] - watch.from[k]) * watch.normal[k]).sum();
             (travel.is_finite() && travel.abs() > solidcraft_vr::tune!(PULL_METRES)).then(|| watch.clone())
@@ -1055,6 +1255,7 @@ impl SketchDraw {
         // X and Y while the trigger holds a drawing: the next tool, or the one before (with no
         // tool yet, a sketch still opening on a face, the one it starts with).
         if (x || y)
+            && self.active()
             && self.holding()
             && let Some(next) = maths::next_tool(&CYCLE, self.current, x)
             && (app.tool.is_none() || bridge::switch(app, next))
@@ -1076,13 +1277,16 @@ impl SketchDraw {
             self.snapped_at = None;
             // Where a press would put the first point: shown before the press (none with no tool
             // picked: a press draws nothing).
-            self.snapped = if self.none { None } else { self.geometry_snap(app, ray, s.pointing) };
+            // Trim snaps nothing.
+            self.snapped = if self.none || self.current == bridge::TRIM { None } else { self.geometry_snap(app, ray, s.pointing) };
             if let Some(snap) = self.snapped.as_ref().filter(|_| bridge::running(app).is_some()) {
                 bridge::set_snap(app, snap);
             }
         }
         if let Some(gesture) = self.gesture.take() {
-            if gesture.released {
+            if gesture.released && gesture.stage == Stage::Trim {
+                self.trim_released(app, &s, &mut out);
+            } else if gesture.released {
                 self.let_go(app, &gesture, s.pointing, &mut out);
             } else {
                 self.gesture = Some(gesture);
@@ -1107,6 +1311,26 @@ impl SketchDraw {
         if let (Some(snap), Some(t), Some(head)) = (self.snapped.as_ref(), s.transform, s.head) {
             let mark = maths::snap_mark(t.apply(snap.world), head, snap.kind.is_point(), MARK_PER_METRE, MARK_HALF);
             design.preview.splice(0..0, mark);
+        }
+        // The trim's trail, dashed, while it is dragged, and drawing back from its start once let
+        // go.
+        if let Some(t) = s.transform {
+            let fade = solidcraft_vr::tune!(TRIM_FADE_SECONDS).max(0.01);
+            if self.fading.as_ref().is_some_and(|(_, at)| s.now - at >= fade) {
+                self.fading = None;
+            }
+            let shown = match (&self.trim, &self.fading) {
+                (Some(trim), _) if trim.dragged => Some((trim.trail.as_slice(), 0.0)),
+                (_, Some((trail, at))) => Some((trail.as_slice(), ((s.now - at) / fade).clamp(0.0, 1.0))),
+                _ => None,
+            };
+            if let Some((trail, gone)) = shown {
+                let room: Vec<[f64; 3]> = trail.iter().map(|p| t.apply(*p)).collect();
+                let skip = (room.len() as f64 * gone) as usize;
+                let room = room.get(skip..).unwrap_or(&[]);
+                let room_left = crate::PREVIEW_SEGMENTS.saturating_sub(design.preview.len());
+                design.preview.extend(dashes(room, solidcraft_vr::tune!(TRIM_DOT_METRES), solidcraft_vr::tune!(TRIM_GAP_METRES)).into_iter().take(room_left));
+            }
         }
         let shown = self.active() || self.snapped.is_some();
         if !shown {
@@ -1143,16 +1367,25 @@ impl SketchDraw {
         s: &Step<'_>,
         out: &mut Stepped,
     ) -> bool {
-        if g.new {
+        // (The Origin widget's press comes with its own: the origin where it snapped there.)
+        if g.new && g.from.is_none() {
             g.from = ray;
+        }
+        if g.stage == Stage::Trim {
+            return self.trimming(app, design, g, ray, s, out);
         }
         // On a shown sketch's closed shape, nothing open: only watched for a pull across its plane
         // while the trigger is held (the press selected it as ever).
-        if let Stage::Profile { under } = &g.stage {
+        if let Stage::Profile { under, behind } = &g.stage {
+            let behind = behind.clone();
             if std::mem::take(&mut g.new) {
-                let Sel::Profile { sketch, .. } = under else { return false };
+                let sketch = match under {
+                    Sel::Profile { sketch, .. } => *sketch,
+                    Sel::Feature { id } => *id,
+                    _ => return false,
+                };
                 g.pull = ray.zip(s.transform).zip(s.hands[RIGHT].aim).zip(s.ball).and_then(|((((origin, direction), t), aim), ball)| {
-                    let (at, normal) = bridge::on_sketch_plane(app, *sketch, origin, direction)?;
+                    let (at, normal) = bridge::on_sketch_plane(app, sketch, origin, direction)?;
                     Some(PullWatch {
                         profiles: Vec::new(),
                         under: Some(under.clone()),
@@ -1163,7 +1396,29 @@ impl SketchDraw {
                     })
                 });
             }
-            return !g.released && g.pull.is_some();
+            if g.released {
+                return false;
+            }
+            let Some(watch) = g.pull.clone() else { return false };
+            // Pull or draw: whichever the hand does first, then for good.
+            if g.decided.is_none() {
+                let pull = s.hands[RIGHT].aim.map_or(0.0, |aim| {
+                    let travel: f64 = (0..3).map(|k| (aim.position[k] - watch.from[k]) * watch.normal[k]).sum();
+                    travel.abs() / solidcraft_vr::tune!(PULL_METRES).max(1e-4)
+                });
+                let sweep = ray.and_then(|(origin, direction)| maths::swept(watch.at, origin, direction)).unwrap_or(0.0)
+                    / solidcraft_vr::tune!(OPEN_SKETCH_DEGREES).max(0.1);
+                g.decided = decide(if pull.is_finite() { pull } else { 0.0 }, sweep, behind.is_some());
+            }
+            match (g.decided, behind) {
+                // A drawing: a new sketch on the face or plane under this one, from the press.
+                (Some(false), Some(on)) => {
+                    g.pull = None;
+                    g.drag = None;
+                    g.stage = Stage::Watching { on, at: watch.at, widget: false };
+                }
+                _ => return true,
+            }
         }
         // In the open sketch with no tool picked: only watched for a pull out of a closed region
         // while the trigger is held (the press selected as ever).
@@ -1177,7 +1432,7 @@ impl SketchDraw {
             }
             return !g.released && g.pull.is_some();
         }
-        if let Stage::Watching { on, at } = &g.stage {
+        if let Stage::Watching { on, at, widget } = &g.stage {
             g.new = false;
             if g.released {
                 return false;
@@ -1185,17 +1440,28 @@ impl SketchDraw {
             if g.drag.is_none() {
                 g.drag = Drag::new(*at);
             }
-            let Some(drag) = g.drag.as_mut() else { return false };
+            if g.drag.is_none() {
+                return false;
+            }
             let Some((origin, direction)) = ray else { return true };
-            if !drag.update(origin, direction) {
+            // Past its own sweep ([`OPEN_SKETCH_DEGREES`], wider than a click's): a trigger
+            // pull's twitch opens no sketch.
+            if !maths::swept(*at, origin, direction).is_some_and(|a| a > solidcraft_vr::tune!(OPEN_SKETCH_DEGREES)) {
                 return true;
             }
+            // From the Origin widget with Select in hand, a drag draws nothing.
+            if *widget && self.none {
+                return false;
+            }
             let on = on.clone();
+            let depth = app.session.undo.len();
             if let Err(why) = bridge::sketch_on(app, &on) {
                 out.said[RIGHT] = Some(why);
                 self.last = Some("refused");
                 return false;
             }
+            // The sketch this opens and the first shape drawn in it are one undo step.
+            self.fold = Some(depth);
             out.pulses[RIGHT] = Some(STARTED);
             g.stage = Stage::Opening;
             // Under way from here: B ends it (the sketch stays, nothing is undone).
@@ -1253,6 +1519,100 @@ impl SketchDraw {
         true
     }
 
+    /// A frame of the right trigger held with Trim in hand: the press noted where the ray meets the
+    /// sketch's plane; once the ray has gone [`TRIM_DRAG_METRES`] from there it is a drag, its way
+    /// a dashed trail, and every piece of the sketch its way crosses between this frame and the
+    /// last is trimmed as it is crossed (`vr_sketch_draw::trim_across`: on the exact geometry, in
+    /// order along the way, the sketch read again after each), all of the drag's trims one undo
+    /// step. Whether it goes on.
+    fn trimming(
+        &mut self,
+        app: &mut SolveApp,
+        design: &mut DesignPointer,
+        g: &mut Gesture,
+        ray: Option<([f64; 3], [f64; 3])>,
+        s: &Step<'_>,
+        out: &mut Stepped,
+    ) -> bool {
+        let at = ray.and_then(|(origin, direction)| bridge::on_sketch(app, origin, direction));
+        if std::mem::take(&mut g.new) {
+            design.hand = RIGHT;
+            let Some(at) = at.filter(|_| bridge::can_draw(app)) else { return false };
+            self.fading = None;
+            self.trim = Some(Trimming { start: at, last: at, dragged: false, trail: Vec::new(), depth: app.session.undo.len(), cut: 0, refused: None });
+            return true;
+        }
+        if g.released {
+            return true;
+        }
+        if !bridge::can_draw(app) {
+            self.trim = None;
+            return false;
+        }
+        let scale = s.transform.map_or(1.0, |t| t.scale);
+        let (Some(at), Some(trim)) = (at, self.trim.as_mut()) else { return true };
+        if !trim.dragged {
+            let moved = (at[0] - trim.start[0]).hypot(at[1] - trim.start[1]) * scale;
+            if !(moved >= solidcraft_vr::tune!(TRIM_DRAG_METRES)) {
+                return true;
+            }
+            trim.dragged = true;
+            trim.trail.extend(bridge::plane_point(app, trim.start));
+        }
+        let from = std::mem::replace(&mut trim.last, at);
+        if trim.trail.len() < TRIM_TRAIL_POINTS {
+            trim.trail.extend(bridge::plane_point(app, at));
+        }
+        let (cut, refused) = bridge::trim_across(app, from, at);
+        // The drag's trims are one undo step: back to before the first.
+        if app.session.undo.len() > trim.depth + 1 {
+            app.session.undo.truncate(trim.depth + 1);
+        }
+        if cut > 0 {
+            trim.cut += cut;
+            out.pulses[RIGHT] = Some(STEPPED);
+        }
+        if refused.is_some() {
+            trim.refused = refused;
+        }
+        true
+    }
+
+    /// The right trigger let go with Trim in hand: a press that was no drag trims the piece the
+    /// pointer is on (the curve nearest it within [`TRIM_PICK_METRES`], as Trim's click there);
+    /// a drag's trail draws back. What it did is felt (and a refusal said).
+    fn trim_released(&mut self, app: &mut SolveApp, s: &Step<'_>, out: &mut Stepped) {
+        let Some(trim) = self.trim.take() else { return };
+        if trim.dragged {
+            self.fading = Some((trim.trail, s.now));
+            self.last = Some(if trim.cut > 0 { "trimmed" } else { "trim_crossed_nothing" });
+            if trim.cut == 0
+                && let Some(why) = trim.refused
+            {
+                out.said[RIGHT] = Some(why);
+            }
+            return;
+        }
+        let reach = solidcraft_vr::tune!(TRIM_PICK_METRES) / s.transform.map_or(1.0, |t| t.scale).max(1e-9);
+        match bridge::trim_nearest(app, trim.start, reach) {
+            Some((id, at)) => match bridge::trim(app, &id, at) {
+                Ok(()) => {
+                    self.last = Some("trimmed");
+                    out.pulses[RIGHT] = Some(Pulse::TICK);
+                }
+                Err(why) => {
+                    self.last = Some("refused");
+                    out.pulses[RIGHT] = Some(crate::confirm::REFUSED);
+                    out.said[RIGHT] = Some(why);
+                }
+            },
+            None => {
+                self.last = Some("trim_missed");
+                out.pulses[RIGHT] = Some(crate::confirm::NOTHING);
+            }
+        }
+    }
+
     /// The current tool's first point where the ray from `origin` along `direction` is, the tool
     /// started first when none runs: the tool's own point there (its inference, as a click of the
     /// window's), snapped as every point drawn is ([`SketchDraw::geometry_snap`]), put down as a
@@ -1279,6 +1639,7 @@ impl SketchDraw {
             return false;
         }
         self.shape = true;
+        self.used = true;
         self.polyline = None;
         self.fine = None;
         out.pulses[RIGHT] = Some(Pulse::TICK);
@@ -1343,8 +1704,15 @@ impl SketchDraw {
             Some(under) => bridge::with_selected(app, under),
             None => watch.profiles,
         };
+        let before = app.status.clone();
         if !bridge::extrude(app, &profiles) {
             self.last = Some("refused");
+            // Why (a whole sketch with no closed region, open or crossing curves): the reason the
+            // status line was given, at the hand.
+            if let Some((why, _, true)) = app.status.clone().filter(|now| before.as_ref() != Some(now)) {
+                out.said[RIGHT] = Some(why);
+            }
+            out.pulses[RIGHT] = Some(crate::confirm::REFUSED);
             return;
         }
         handles.begin_held(RIGHT, solidcraft_ui_egui::vr_handles::Field::Primary, watch.at, watch.ball);
@@ -1621,7 +1989,10 @@ pub(crate) fn carousel_models(
             continue;
         }
         let across = if outer { item.across * spread } else { item.across };
-        let (Some((spot, axes)), Some(icon)) = (maths::ring_spot(ring, shape, across, item.down), icons.and_then(|i| i.of(bridge::icon(item.cmd)?)))
+        // A command's icon; an item that is no command names its icon itself (the Select other
+        // ring's sketch, face and body).
+        let (Some((spot, axes)), Some(icon)) =
+            (maths::ring_spot(ring, shape, across, item.down), icons.and_then(|i| i.of(bridge::icon(item.cmd).unwrap_or(item.cmd))))
         else {
             continue;
         };
@@ -1654,7 +2025,8 @@ pub(crate) fn carousel_models(
         }
     }
     // The mark that the right A applies the relation in front: beside the front icon.
-    let hint = (carousel.relating && carousel.awake && modelled).then(|| {
+    // Whenever relations are on offer: the right A applies the one in front at any time.
+    let hint = (carousel.relating && modelled).then(|| {
         let [right, _, out] = front_axes;
         let side = front.size * scale;
         ([0, 1, 2].map(|k| middle[k] + right[k] * side * HINT_AT[0] * 1.3 + out[k] * side * 0.4), solidcraft_vr::tune!(HINT_HEIGHT))
@@ -1669,6 +2041,35 @@ fn room_way(transform: &Transform, at: [f64; 3], way: [f64; 3]) -> Option<[f64; 
     let v = [0, 1, 2].map(|k| to[k] - from[k]);
     let length = v.iter().map(|x| x * x).sum::<f64>().sqrt();
     (length.is_finite() && length > 1e-12).then(|| v.map(|x| x / length))
+}
+
+/// The path through `points` (the room) as dashes `dash` long with `gap` between them (metres),
+/// for the trim's dotted trail.
+fn dashes(points: &[[f64; 3]], dash: f64, gap: f64) -> Vec<[[f64; 3]; 2]> {
+    let (dash, gap) = (dash.max(1e-4), gap.max(0.0));
+    let mut out = Vec::new();
+    // How far into the current dash (below `dash`) or gap (from `dash` up) the walk is.
+    let mut phase = 0.0;
+    for w in points.windows(2) {
+        let [a, b] = [w[0], w[1]];
+        let length = crate::between(a, b);
+        if !(length.is_finite() && length > 1e-12) {
+            continue;
+        }
+        let at = |d: f64| [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * (d / length));
+        let mut d = 0.0;
+        while d < length {
+            let period = dash + gap;
+            let left = if phase < dash { dash - phase } else { period - phase };
+            let step = left.min(length - d);
+            if phase < dash {
+                out.push([at(d), at(d + step)]);
+            }
+            d += step;
+            phase = (phase + step) % period;
+        }
+    }
+    out
 }
 
 /// The running tool's preview in the room (`transform` places the design), as the design's
@@ -1825,12 +2226,14 @@ mod tests {
                 (self.buttons[i][SELECT], self.buttons[i][GRAB]) = (select, grab);
                 let take = Take {
                     app: &self.h.app,
+                    choice: None,
                     free: true,
                     on_arc: false,
                     xy: self.xy[i],
                     design_hand: self.design.hand,
                     select: on(hand.trigger > 0.5),
                     back: on(hand.secondary),
+                    widget: None,
                 };
                 self.draw.take(i, &mut self.buttons[i], hand, take);
             }
@@ -2071,7 +2474,6 @@ mod tests {
         let middle = |rig: &Rig, now: f64| rig.draw.carousel(&rig.h.app, now).and_then(|c| c.items.iter().find(|i| i.middle).map(|i| i.cmd));
         assert!(!rig.draw.picks_variants(&rig.h.app, rig.now));
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now), None, "up and down are the sphere's");
-        assert_eq!(rig.draw.apply_relation(&mut rig.h.app, switched + CAROUSEL_AWAKE_SECONDS + 0.1, false), None, "asleep: A opens the A-menu");
         // Right picks, applying nothing, until Parallel is in the middle; awake, the A mark shows.
         let undo = rig.h.app.session.undo.len();
         let mut picked = None;
@@ -2103,7 +2505,7 @@ mod tests {
         let (said, applied) = rig.draw.apply_relation(&mut rig.h.app, rig.now + 2.5, false).unwrap();
         assert!(!applied && said.contains("Perpendicular"), "{said}");
         assert_eq!(rig.h.app.session.undo.len(), undo + 1, "refused: nothing changed");
-        assert_eq!(rig.draw.apply_relation(&mut rig.h.app, rig.now + 2.5 + CAROUSEL_AWAKE_SECONDS + 0.1, false), None, "asleep again");
+        assert!(rig.draw.apply_relation(&mut rig.h.app, rig.now + 2.5 + CAROUSEL_AWAKE_SECONDS + 0.1, false).is_some(), "drawn back in: A still applies");
         rig.h.app.session.selection.clear();
         rig.frame(at(50.0, 50.0, 0.0));
         assert!(!rig.draw.carousel(&rig.h.app, rig.now).unwrap().relating, "nothing selected: the drawing tools again");

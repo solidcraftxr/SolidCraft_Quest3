@@ -1008,6 +1008,18 @@ pub fn save(app: &mut SolveApp) {
     }
 }
 
+/// Save the active design as `name` (Save As with that name, the host's own picker deciding the
+/// folder: in the headset, its designs folder, asking nothing). For the headset's question about
+/// unsaved changes.
+pub fn save_named(app: &mut SolveApp, name: &str) {
+    save_as_named(app, name, solidcraft_engine::io::DESIGN_EXT);
+}
+
+/// Whether a save of the active design is still under way.
+pub fn saving(app: &SolveApp) -> bool {
+    crate::save_job::host_pending(app, app.session.uid)
+}
+
 pub(crate) fn save_as(app: &mut SolveApp) {
     save_as_with_extension(app, solidcraft_engine::io::DESIGN_EXT);
 }

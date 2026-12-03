@@ -25,6 +25,14 @@
 //! forwards the port over USB (`adb forward`), reads the port and the token from the headset, and
 //! says, and writes to `target/headset/control.json`, what a client needs. `--off`: the app no
 //! longer opens it by itself.
+//!
+//! `--store` makes the package for a store instead ([`Store`]), beside the everyday one and
+//! installable with it: `target/headset/solidcraft-headset-store.apk`, built with the
+//! `headset-store` profile (release, no debug information, stripped) and the `store` feature (no
+//! control channel), its manifest made from the everyday one (its own package name and label,
+//! target SDK [`STORE_TARGET_API`], no network permission, not profileable), signed with a release
+//! key the environment names. `inspect [--store | APK]` says what a package is: its name, version,
+//! SDKs, whether it is debuggable or profileable, its signatures, ABIs and size.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
@@ -59,7 +67,9 @@ const ICONS_MANIFEST: &str = "icons.json";
 
 /// The Cargo profile `args` ask for, and the folder its build goes in.
 fn profile(args: &[&str]) -> (&'static str, &'static str) {
-    if args.contains(&"--release") {
+    if args.contains(&"--store") {
+        ("headset-store", "headset-store")
+    } else if args.contains(&"--release") {
         ("release", "release")
     } else if args.contains(&"--profiling") {
         ("profiling", "profiling")
@@ -72,18 +82,39 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let release = profile(args);
     let step = step(args);
     let tools = Tools::find()?;
+    // The store package's identity and key, read (and refused) before anything is built.
+    let store = match (args.contains(&"--store"), step) {
+        (true, "build" | "install" | "run") => Some(Store::from_env(root)?),
+        (true, "control") => return Err("headset: the store package has no control channel".into()),
+        _ => None,
+    };
     match step {
         "build" => {
-            let apk = build(root, &tools, release)?;
+            let apk = build(root, &tools, release, store.as_ref())?;
             println!("headset: {}", apk.display());
+            if store.is_some() {
+                inspect(&tools, &apk)?;
+            }
             Ok(())
         }
-        "install" => install(&tools, &build(root, &tools, release)?),
+        "install" => install(&tools, &build(root, &tools, release, store.as_ref())?),
         "run" => {
-            install(&tools, &build(root, &tools, release)?)?;
+            install(&tools, &build(root, &tools, release, store.as_ref())?)?;
+            let package = store.as_ref().map_or(PACKAGE, |s| s.package.as_str());
             let mut c = Command::new(&tools.adb);
-            c.args(["shell", "am", "start", "-S", "-n", &format!("{PACKAGE}/{ACTIVITY}")]);
+            c.args(["shell", "am", "start", "-S", "-n", &format!("{package}/{ACTIVITY}")]);
             crate::run(c, "adb shell am start (the app on the headset)")
+        }
+        "inspect" => {
+            // A package named after the step, else the store's or the everyday one.
+            let named = args.iter().skip_while(|a| **a != "inspect").skip(1).find(|a| !a.starts_with("--"));
+            let out = target_dir(root).join("headset");
+            let apk = match named {
+                Some(path) => PathBuf::from(path),
+                None if args.contains(&"--store") => out.join(STORE_APK),
+                None => out.join("solidcraft-headset.apk"),
+            };
+            inspect(&tools, &apk)
         }
         "log" => {
             let mut c = Command::new(&tools.adb);
@@ -92,7 +123,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             crate::run(c, "adb logcat (the app's log; Ctrl+C ends it)")
         }
         "control" => control(root, &tools, args),
-        other => Err(format!("headset: no step `{other}` (build, install, run, log or control)")),
+        other => Err(format!("headset: no step `{other}` (build, install, run, log, control or inspect)")),
     }
 }
 
@@ -344,32 +375,52 @@ impl Tools {
     }
 }
 
-/// Build the app with `(profile, folder)` ([`profile`]) and pack it: the signed package's path.
-fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str)) -> Result<PathBuf, String> {
+/// Build the app with `(profile, folder)` ([`profile`]) and pack it, the store's package when
+/// `store` says: the signed package's path.
+fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str), store: Option<&Store>) -> Result<PathBuf, String> {
     let target = target_dir(root);
     let out = target.join("headset");
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    // The store package's steps in a folder of their own, so neither package's files are the other's.
+    let work = if store.is_some() { out.join("store") } else { out.clone() };
+    std::fs::create_dir_all(&work).map_err(|e| at(&work, e))?;
 
     let mut c = crate::cargo();
     c.args(["ndk", "-t", "arm64-v8a", "-P", API, "build", "-p", "solidcraft-headset", "--lib", "--profile", profile]);
+    if store.is_some() {
+        c.args(["--features", "store"]);
+    }
     c.env("ANDROID_NDK_HOME", &tools.ndk).env("ANDROID_HOME", &tools.sdk);
     crate::run(c, "cargo ndk build -p solidcraft-headset (arm64 Android; `cargo install cargo-ndk` if it is missing)")?;
     let library = target.join("aarch64-linux-android").join(folder).join(LIBRARY);
     let loader = loader(&out)?;
 
-    let base = out.join("base.apk");
+    let base = work.join("base.apk");
+    let manifest = root.join("apps/solidcraft-headset/android/AndroidManifest.xml");
+    let manifest = match store {
+        None => manifest,
+        Some(store) => {
+            let everyday = std::fs::read_to_string(&manifest).map_err(|e| at(&manifest, e))?;
+            let made = work.join("AndroidManifest.xml");
+            std::fs::write(&made, store.manifest(&everyday)?).map_err(|e| at(&made, e))?;
+            made
+        }
+    };
     let mut c = Command::new(tools.tool("aapt2"));
     c.arg("link").arg("-o").arg(&base).arg("-I").arg(&tools.android_jar);
-    c.arg("--manifest").arg(root.join("apps/solidcraft-headset/android/AndroidManifest.xml"));
+    c.arg("--manifest").arg(manifest);
     let name = env!("CARGO_PKG_VERSION");
-    let code = version_code(name).ok_or_else(|| format!("headset: the version {name} is not major.minor.patch"))?;
+    let code = match store {
+        Some(store) => store.version_code,
+        None => version_code(name).ok_or_else(|| format!("headset: the version {name} is not major.minor.patch"))?,
+    };
     c.args(["--version-code", &code.to_string(), "--version-name", name]);
     crate::run(c, "aapt2 link (the manifest)")?;
 
-    let unaligned = out.join("unaligned.apk");
+    let unaligned = work.join("unaligned.apk");
     let libraries: [(&str, &Path); 2] = [(&format!("lib/arm64-v8a/{LIBRARY}"), &library), ("lib/arm64-v8a/libopenxr_loader.so", &loader)];
     pack(&base, &unaligned, &libraries, &icon_assets(root)?)?;
-    let aligned = out.join("aligned.apk");
+    let aligned = work.join("aligned.apk");
     let mut c = Command::new(tools.tool("zipalign"));
     // The libraries on page boundaries, so Android maps them where they are (extractNativeLibs="false").
     if tools.page_size_flag {
@@ -380,6 +431,9 @@ fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str)) -> Result<
     c.arg(&unaligned).arg(&aligned);
     crate::run(c, "zipalign")?;
 
+    if let Some(store) = store {
+        return store.sign(tools, &aligned, &out.join(STORE_APK));
+    }
     let keystore = debug_keystore(tools)?;
     let apk = out.join("solidcraft-headset.apk");
     let mut c = tools.java(tools.tool("apksigner"));
@@ -395,6 +449,237 @@ fn install(tools: &Tools, apk: &Path) -> Result<(), String> {
     let mut c = Command::new(&tools.adb);
     c.args(["install", "-r"]).arg(apk);
     crate::run(c, "adb install (the headset over USB, in developer mode)")
+}
+
+/// The store package's file, beside the everyday one in `target/headset`.
+const STORE_APK: &str = "solidcraft-headset-store.apk";
+
+/// The Android API level the store package targets (Meta's store asks it of new apps); its
+/// lowest stays [`API`].
+const STORE_TARGET_API: &str = "34";
+
+/// The store package's label when the environment names none.
+const STORE_LABEL: &str = "VR CAD (alpha)";
+
+/// Android's largest version code.
+const MAX_VERSION_CODE: u32 = 2_100_000_000;
+
+/// The environment that names the store package: nothing of it is in the repository, and the
+/// passwords reach `apksigner` by their variables' names, never their values.
+const ENV_PACKAGE: &str = "HEADSET_STORE_PACKAGE";
+const ENV_LABEL: &str = "HEADSET_STORE_LABEL";
+const ENV_VERSION_CODE: &str = "HEADSET_STORE_VERSION_CODE";
+const ENV_KEYSTORE: &str = "HEADSET_STORE_KEYSTORE";
+const ENV_KEY_ALIAS: &str = "HEADSET_STORE_KEY_ALIAS";
+const ENV_KEYSTORE_PASS: &str = "HEADSET_STORE_KEYSTORE_PASS";
+const ENV_KEY_PASS: &str = "HEADSET_STORE_KEY_PASS";
+
+/// How to make a release key, said when the environment names none.
+const MAKE_A_KEY: &str = "make one once, outside the repository, with `keytool -genkeypair -v -storetype PKCS12 -keystore <path>.p12 \
+     -alias <alias> -keyalg RSA -keysize 4096 -validity 10000` (it asks for the password), and keep it and its password safe: \
+     every update must be signed with it";
+
+/// The store package's identity and release key, from the environment.
+struct Store {
+    package: String,
+    label: String,
+    version_code: u32,
+    keystore: PathBuf,
+    alias: String,
+    /// The variable holding the key's password: its own, else the keystore's.
+    key_pass_env: &'static str,
+}
+
+impl Store {
+    /// The store package the environment names, refused with what is missing or wrong.
+    fn from_env(root: &Path) -> Result<Store, String> {
+        let var = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        let need = |name: &str, what: &str| var(name).ok_or_else(|| format!("headset: --store needs {name}: {what}"));
+        let package = store_package(&need(ENV_PACKAGE, "the package name, a reverse domain you own (`com.yourname.vrcad`)")?)?;
+        let label = var(ENV_LABEL).unwrap_or_else(|| STORE_LABEL.to_string());
+        if label.chars().any(char::is_control) || label.chars().count() > 50 {
+            return Err(format!("headset: {ENV_LABEL} is no app name (one line, at most 50 characters)"));
+        }
+        let code = need(ENV_VERSION_CODE, "the version code, a whole number above every one uploaded before")?;
+        let version_code = code
+            .parse::<u32>()
+            .ok()
+            .filter(|c| (1..=MAX_VERSION_CODE).contains(c))
+            .ok_or_else(|| format!("headset: {ENV_VERSION_CODE} is {code:?}, not a whole number from 1 to {MAX_VERSION_CODE}"))?;
+        let keystore = PathBuf::from(need(ENV_KEYSTORE, &format!("the release keystore's path; {MAKE_A_KEY}"))?);
+        if !keystore.is_file() {
+            return Err(format!("headset: {ENV_KEYSTORE} names no file; {MAKE_A_KEY}"));
+        }
+        let inside = |dir: &Path| keystore.canonicalize().ok().zip(dir.canonicalize().ok()).is_some_and(|(k, d)| k.starts_with(d));
+        if inside(root) {
+            return Err(format!("headset: {ENV_KEYSTORE} is inside the repository: keep the release key outside it"));
+        }
+        let alias = need(ENV_KEY_ALIAS, "the key's alias in the keystore")?;
+        // Only whether they are set: apksigner reads them from the environment itself.
+        let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+        if !set(ENV_KEYSTORE_PASS) {
+            return Err(format!("headset: --store needs {ENV_KEYSTORE_PASS}: the keystore's password ({ENV_KEY_PASS} too when the key's differs)"));
+        }
+        let key_pass_env = if set(ENV_KEY_PASS) { ENV_KEY_PASS } else { ENV_KEYSTORE_PASS };
+        Ok(Store { package, label, version_code, keystore, alias, key_pass_env })
+    }
+
+    /// The store's manifest, made from the everyday one: its package name, label and target SDK,
+    /// without the network permission (the control channel's, which the store build has not) and
+    /// without being profileable. Each change must find its line exactly once.
+    fn manifest(&self, everyday: &str) -> Result<String, String> {
+        let changes = [
+            (format!("package=\"{PACKAGE}\""), format!("package=\"{}\"", self.package), "the package name"),
+            (format!("android:targetSdkVersion=\"{API}\""), format!("android:targetSdkVersion=\"{STORE_TARGET_API}\""), "the target SDK"),
+            ("android:label=\"SolidCraft\"".to_string(), format!("android:label=\"{}\"", xml_escape(&self.label)), "the label"),
+            ("<uses-permission android:name=\"android.permission.INTERNET\" />".to_string(), String::new(), "the network permission"),
+            ("<profileable android:shell=\"true\" />".to_string(), String::new(), "profileable"),
+        ];
+        let mut text = everyday.to_string();
+        for (from, to, what) in changes {
+            if text.matches(from.as_str()).count() != 1 {
+                return Err(format!(
+                    "headset: the store's manifest is made from apps/solidcraft-headset/android/AndroidManifest.xml, \
+                     where `{from}` ({what}) is not there exactly once: change Store::manifest to match it"
+                ));
+            }
+            text = text.replacen(from.as_str(), &to, 1);
+        }
+        Ok(text)
+    }
+
+    /// Sign `aligned` with the release key into `apk`, and check that a v2 signature verifies.
+    fn sign(&self, tools: &Tools, aligned: &Path, apk: &Path) -> Result<PathBuf, String> {
+        let _ = std::fs::remove_file(apk);
+        let mut c = tools.java(tools.tool("apksigner"));
+        c.arg("sign").arg("--ks").arg(&self.keystore).arg("--ks-key-alias").arg(&self.alias);
+        // The passwords by their variables' names: their values are on no command line.
+        c.arg("--ks-pass").arg(format!("env:{ENV_KEYSTORE_PASS}"));
+        c.arg("--key-pass").arg(format!("env:{}", self.key_pass_env));
+        c.args(["--v2-signing-enabled", "true", "--out"]).arg(apk).arg(aligned);
+        crate::run(c, "apksigner sign (the release key the environment names)")?;
+        let (schemes, _) = signatures(tools, apk)?;
+        if !schemes.iter().any(|s| s == "v2") {
+            return Err(format!("headset: {} has no verified v2 signature (verified: {})", apk.display(), schemes.join(", ")));
+        }
+        Ok(apk.to_path_buf())
+    }
+}
+
+/// `id` as the store package's name: Android's form (two or more parts, each a letter then
+/// letters, digits or `_`), and not upstream's namespace.
+fn store_package(id: &str) -> Result<String, String> {
+    let parts: Vec<&str> = id.split('.').collect();
+    let part = |p: &&str| p.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if parts.len() < 2 || !parts.iter().all(part) {
+        return Err(format!("headset: {ENV_PACKAGE} is {id:?}, not a package name (`com.yourname.vrcad`)"));
+    }
+    if parts.first().zip(parts.get(1)).is_some_and(|(a, b)| a.eq_ignore_ascii_case("io") && b.eq_ignore_ascii_case("tangencylabs")) {
+        return Err(format!("headset: {ENV_PACKAGE} is {id:?}, in upstream's namespace: name it in one you own"));
+    }
+    if parts.first().is_some_and(|a| a.eq_ignore_ascii_case("com")) && parts.get(1).is_some_and(|b| b.eq_ignore_ascii_case("example")) {
+        eprintln!("headset: warning: {id} is a placeholder name; a store refuses com.example packages");
+    }
+    Ok(id.to_string())
+}
+
+/// `text` for an XML attribute in double quotes.
+fn xml_escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+}
+
+/// The signature schemes that verify on `apk` (`v2`, `v3`, ...) and its signers' certificates'
+/// SHA-256 digests.
+fn signatures(tools: &Tools, apk: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    // apksigner checks only the newest scheme the package's Android versions read (v3 from
+    // Android 9), so v2 is checked again as Android 7 to 8.1 read it, which have no v3.
+    let mut c = tools.java(tools.tool("apksigner"));
+    c.args(["verify", "--verbose", "--print-certs"]).arg(apk);
+    let report = output(c, "apksigner verify")?;
+    let mut c = tools.java(tools.tool("apksigner"));
+    c.args(["verify", "--verbose", "--min-sdk-version", "24", "--max-sdk-version", "27"]).arg(apk);
+    let as_v2 = output(c, "apksigner verify (as Android 7 to 8.1)").unwrap_or_default();
+    let mut schemes: Vec<String> = report
+        .lines()
+        .chain(as_v2.lines())
+        .filter_map(|l| {
+            let (scheme, verified) = l.strip_prefix("Verified using ")?.rsplit_once(": ")?;
+            (verified.trim() == "true").then(|| scheme.split(' ').next().unwrap_or(scheme).to_string())
+        })
+        .collect();
+    schemes.sort();
+    schemes.dedup();
+    let certificates =
+        report.lines().filter_map(|l| l.split_once("certificate SHA-256 digest: ").map(|(_, digest)| digest.trim().to_string())).collect();
+    Ok((schemes, certificates))
+}
+
+/// Run `c`, which must succeed: its standard output.
+fn output(mut c: Command, what: &str) -> Result<String, String> {
+    let out = c.output().map_err(|e| format!("{what}: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("{what}: {} {}", text(&out.stdout), text(&out.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The value of `key='...'` in a line of `aapt2 dump badging`.
+fn quoted<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let rest = &line[line.find(&format!("{key}='"))? + key.len() + 2..];
+    rest.split('\'').next()
+}
+
+/// `cargo xtask headset inspect`: what a package is, as a store reads it.
+fn inspect(tools: &Tools, apk: &Path) -> Result<(), String> {
+    if !apk.is_file() {
+        return Err(format!("headset: no package at {} (build it first)", apk.display()));
+    }
+    let mut c = Command::new(tools.tool("aapt2"));
+    c.args(["dump", "badging"]).arg(apk);
+    let badging = output(c, "aapt2 dump badging")?;
+    let mut c = Command::new(tools.tool("aapt2"));
+    c.args(["dump", "xmltree", "--file", "AndroidManifest.xml"]).arg(apk);
+    let tree = output(c, "aapt2 dump xmltree")?;
+    let (schemes, certificates) = signatures(tools, apk)?;
+    let size = std::fs::metadata(apk).map_err(|e| at(apk, e))?.len();
+    let mut archive = zip::ZipArchive::new(File::open(apk).map_err(|e| at(apk, e))?).map_err(|e| at(apk, e))?;
+    let (mut abis, mut entries) = (Vec::<String>::new(), Vec::new());
+    for i in 0..archive.len() {
+        let entry = archive.by_index_raw(i).map_err(|e| at(apk, e))?;
+        let name = entry.name().map_err(|e| at(apk, e))?.to_string();
+        if let Some((abi, _)) = name.strip_prefix("lib/").and_then(|rest| rest.split_once('/'))
+            && !abis.iter().any(|a| a == abi)
+        {
+            abis.push(abi.to_string());
+        }
+        entries.push((entry.compressed_size(), name));
+    }
+    entries.sort_by(|a, b| b.cmp(a));
+    let line = |start: &str| badging.lines().find(|l| l.starts_with(start)).unwrap_or("");
+    let package = line("package:");
+    let get = |l: &str, key: &str| quoted(l, key).unwrap_or("?").to_string();
+    let min = badging.lines().find_map(|l| l.strip_prefix("minSdkVersion:").or_else(|| l.strip_prefix("sdkVersion:"))).unwrap_or("?");
+    let target = badging.lines().find_map(|l| l.strip_prefix("targetSdkVersion:")).unwrap_or("?");
+    let permissions: Vec<String> = badging.lines().filter(|l| l.starts_with("uses-permission:")).map(|l| get(l, "name")).collect();
+    let yes = |b: bool| if b { "yes" } else { "no" };
+    let mb = |bytes: u64| format!("{:.1} MB", bytes as f64 / 1e6);
+    println!("headset: {}", apk.display());
+    println!("  package:      {} (label '{}')", get(package, "name"), get(line("application:"), "label"));
+    println!("  version:      code {}, name {}", get(package, "versionCode"), get(package, "versionName"));
+    println!("  SDK:          min {}, target {}", min.trim_matches('\''), target.trim_matches('\''));
+    println!("  debuggable:   {}", yes(badging.lines().any(|l| l.starts_with("application-debuggable"))));
+    println!("  profileable:  {}", yes(tree.contains("profileable")));
+    println!("  permissions:  {}", if permissions.is_empty() { "none".to_string() } else { permissions.join(", ") });
+    println!("  signatures:   {} (verified)", if schemes.is_empty() { "none".to_string() } else { schemes.join(", ") });
+    for digest in &certificates {
+        println!("  certificate:  SHA-256 {digest}");
+    }
+    let only_64 = !abis.is_empty() && abis.iter().all(|a| a == "arm64-v8a" || a == "x86_64");
+    println!("  ABIs:         {}{}", abis.join(", "), if only_64 { " (64-bit only)" } else { " (NOT 64-bit only)" });
+    let largest: Vec<String> = entries.iter().take(3).map(|(bytes, name)| format!("{name} {}", mb(*bytes))).collect();
+    println!("  size:         {} ({size} bytes){}", mb(size), if size >= 1 << 30 { ", OVER 1 GB" } else { "" });
+    println!("  largest:      {}", largest.join(", "));
+    Ok(())
 }
 
 /// The OpenXR loader's arm64 library, from its archive in `out` (fetched when missing or not the

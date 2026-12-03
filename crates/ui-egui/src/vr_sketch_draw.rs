@@ -29,6 +29,12 @@ pub const LINE: &str = "sketch.line";
 /// geometry (`sketch_palette::apply_mode`). A name for the carousel only.
 pub const CONSTRUCTION_LINE: &str = "vr.construction_line";
 
+/// Select, first on the tool ring ([`FAMILIES`]): no drawing tool in hand. The right trigger then
+/// selects, adds, picks for a dimension, moves and changes values with the ray as the right grip
+/// does with the grab sphere. A name for the ring only, shown as the selection's own ("Select",
+/// its icon).
+pub const SELECT: &str = "vr.select";
+
 /// The tool a carousel entry draws with: the Line for the [`CONSTRUCTION_LINE`].
 pub fn tool_of(cmd: &'static str) -> &'static str {
     if cmd == CONSTRUCTION_LINE { LINE } else { cmd }
@@ -70,7 +76,9 @@ pub const CYCLE: [&str; 7] = [
 /// centre, by three points, from an edge's middle, rounded; a circle from its centre, through
 /// three points, across two; ...). The tools that draw by the trigger's gestures ([`draws`]):
 /// every one of a family's that does; and with the Line, the [`CONSTRUCTION_LINE`].
-pub const FAMILIES: [&[&str]; 6] = [
+pub const FAMILIES: [&[&str]; 8] = [
+    // Select, first: no drawing tool in hand (`SELECT`).
+    &[SELECT],
     &[LINE, CONSTRUCTION_LINE],
     &[
         "sketch.rectangle.two_point",
@@ -83,6 +91,8 @@ pub const FAMILIES: [&[&str]; 6] = [
     &["sketch.arc.three_point", "sketch.arc.center_point"],
     &["sketch.slot.center_to_center", "sketch.slot.overall"],
     &["sketch.polygon.inscribed", "sketch.polygon.circumscribed", "sketch.polygon.edge"],
+    // Trim, after the shapes: the headset's own (it draws nothing, `TRIM`).
+    &[TRIM],
 ];
 
 /// Where the tool `cmd` is among [`FAMILIES`]: its kind of shape, and which way of drawing it.
@@ -95,6 +105,10 @@ pub fn family_of(cmd: &str) -> Option<(usize, usize)> {
 pub fn icon(cmd: &str) -> Option<&'static str> {
     if cmd == CONSTRUCTION_LINE {
         return Some("construction");
+    }
+    // Select: the selection's own icon (Select's, `select.set`).
+    if cmd == SELECT {
+        return Some("select");
     }
     solidcraft_engine::find_command(cmd).map(|c| c.icon).filter(|icon| !icon.is_empty())
 }
@@ -236,14 +250,231 @@ pub fn on_sketch(app: &SolveApp, origin: [f64; 3], direction: [f64; 3]) -> Optio
     Some([local.x, local.y])
 }
 
+/// Trim on the tool ring (its own kind, after the shapes, [`FAMILIES`]): not run as the window's
+/// tool, the headset trims with it itself ([`crossings`], [`trim_nearest`], [`trim`]).
+pub const TRIM: &str = "sketch.trim";
+
+/// Most crossings one segment of a trim's trail cuts in one frame (each trim changes the sketch).
+const MAX_CUTS: usize = 64;
+
+/// The trimmable curves of the open sketch (as solved now) with their exact pieces: what Trim may
+/// change (not an infinite line, nor geometry projected from elsewhere, which it refuses), each
+/// piece as the sketch keeps it exactly (lines, arcs, the circle's halves, an ellipse's conics, a
+/// spline's Béziers; a spline of a kind with no exact pieces as its own polyline).
+fn trimmable(app: &SolveApp) -> Vec<(String, Vec<solidcore_record::Seg2>)> {
+    let state = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = crate::sketch_view::active_sketch(app).and_then(|id| state.sketch(id)) else { return Vec::new() };
+    let sk = &ss.sketch;
+    (0..sk.curves.len())
+        .filter_map(|ci| {
+            let c = sk.curves.get(ci)?;
+            if c.infinite || sk.is_linked_curve(ci) {
+                return None;
+            }
+            Some((c.id.clone(), sk.exact_segs(ci).unwrap_or_else(|| sk.segs(ci))))
+        })
+        .collect()
+}
+
+/// Where the segment from `a` to `b` (the open sketch's plane) crosses the curves Trim may change,
+/// on their exact geometry, in order along it: how far along it (0 to 1), the curve, and the
+/// point. A curve only touched (not crossed) at a point counts where the touch is found.
+pub fn crossings(app: &SolveApp, a: [f64; 2], b: [f64; 2]) -> Vec<(f64, String, [f64; 2])> {
+    let (a, b) = (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]));
+    if !(a.is_finite() && b.is_finite()) || a.dist(b) <= 1e-12 {
+        return Vec::new();
+    }
+    let mut found: Vec<(f64, String, [f64; 2])> = trimmable(app)
+        .into_iter()
+        .flat_map(|(id, segs)| {
+            segs.iter().flat_map(|seg| seg_crossings(a, b, seg)).map(|(t, q)| (t, id.clone(), [q.x, q.y])).collect::<Vec<_>>()
+        })
+        .collect();
+    found.sort_by(|x, y| x.0.total_cmp(&y.0));
+    found
+}
+
+/// Where the segment `a`–`b` crosses the exact piece `seg`: the parameter along `a`–`b` (0 to 1)
+/// and the point. A line and an arc in closed form; a Bézier or a conic by the sign of its
+/// distance across the segment's line, a polynomial in its own parameter, each change of sign
+/// narrowed down by halving.
+fn seg_crossings(a: Vec2, b: Vec2, seg: &solidcore_record::Seg2) -> Vec<(f64, Vec2)> {
+    use solidcore_record::Seg2;
+    let r = b - a;
+    let len2 = r.dot(r);
+    let along = |q: Vec2| (q - a).dot(r) / len2;
+    let on = |t: f64| (-1e-12..=1.0 + 1e-12).contains(&t);
+    match *seg {
+        Seg2::Line { a: c, b: d } => {
+            let s = d - c;
+            let den = r.cross(s);
+            if den.abs() <= 1e-15 * len2.max(s.dot(s)).max(1e-30) {
+                return Vec::new();
+            }
+            let t = (c - a).cross(s) / den;
+            let u = (c - a).cross(r) / den;
+            if on(t) && on(u) { vec![(t.clamp(0.0, 1.0), a + r * t)] } else { Vec::new() }
+        }
+        Seg2::Arc { center, radius, start, sweep } => {
+            // |a + r t − centre|² = radius²
+            let f = a - center;
+            let (qa, qb, qc) = (len2, 2.0 * f.dot(r), f.dot(f) - radius * radius);
+            let disc = qb * qb - 4.0 * qa * qc;
+            if disc < 0.0 || qa <= 0.0 {
+                return Vec::new();
+            }
+            let root = disc.sqrt();
+            let within = |q: Vec2| {
+                let angle = (q - center).angle();
+                if sweep >= 0.0 {
+                    (angle - start).rem_euclid(std::f64::consts::TAU) <= sweep + 1e-12
+                } else {
+                    (start - angle).rem_euclid(std::f64::consts::TAU) <= -sweep + 1e-12
+                }
+            };
+            let mut out: Vec<(f64, Vec2)> = Vec::new();
+            for t in [(-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa)] {
+                let q = a + r * t;
+                if on(t) && within(q) && !out.iter().any(|(u, _)| (u - t).abs() < 1e-12) {
+                    out.push((t.clamp(0.0, 1.0), q));
+                }
+            }
+            out
+        }
+        Seg2::Cubic { p0, p1, p2, p3 } => curve_crossings(a, r, |t| bezier(&[p0, p1, p2, p3], t), along),
+        Seg2::Bezier { n, p } => {
+            let points: Vec<Vec2> = p.iter().take(usize::from(n) + 1).copied().collect();
+            curve_crossings(a, r, |t| bezier(&points, t), along)
+        }
+        Seg2::Conic { a: c0, apex, b: c1, w } => curve_crossings(
+            a,
+            r,
+            |t| {
+                let (u, v) = (1.0 - t, t);
+                let (k0, k1, k2) = (u * u, 2.0 * u * v * w, v * v);
+                let den = k0 + k1 + k2;
+                (c0 * k0 + apex * k1 + c1 * k2) * (1.0 / den)
+            },
+            along,
+        ),
+    }
+}
+
+/// The point at `t` (0 to 1) of the Bézier over `points` (de Casteljau).
+fn bezier(points: &[Vec2], t: f64) -> Vec2 {
+    let mut p: Vec<Vec2> = points.to_vec();
+    let n = p.len();
+    for level in 1..n {
+        for i in 0..n - level {
+            if let (Some(x), Some(y)) = (p.get(i).copied(), p.get(i + 1).copied()) {
+                if let Some(slot) = p.get_mut(i) {
+                    *slot = x + (y - x) * t;
+                }
+            }
+        }
+    }
+    p.first().copied().unwrap_or(Vec2::new(f64::NAN, f64::NAN))
+}
+
+/// Where the curve `at` (its parameter 0 to 1 to its point) crosses the segment from `a` along
+/// `r`: each change of sign of its distance across the segment's line, found among
+/// [`CURVE_SAMPLES`] steps and halved down to its point, kept where it lies on the segment
+/// (`along`: how far along it a point is).
+fn curve_crossings(a: Vec2, r: Vec2, at: impl Fn(f64) -> Vec2, along: impl Fn(Vec2) -> f64) -> Vec<(f64, Vec2)> {
+    const CURVE_SAMPLES: usize = 64;
+    let side = |t: f64| (at(t) - a).cross(r);
+    let mut out = Vec::new();
+    let mut t0 = 0.0;
+    let mut d0 = side(t0);
+    for k in 1..=CURVE_SAMPLES {
+        let t1 = k as f64 / CURVE_SAMPLES as f64;
+        let d1 = side(t1);
+        if d0.is_finite() && d1.is_finite() && (d0 == 0.0 || d0.signum() != d1.signum()) {
+            let (mut lo, mut hi, mut dlo) = (t0, t1, d0);
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                let dm = side(mid);
+                if dm == 0.0 {
+                    lo = mid;
+                    hi = mid;
+                    break;
+                }
+                if dm.signum() == dlo.signum() {
+                    lo = mid;
+                    dlo = dm;
+                } else {
+                    hi = mid;
+                }
+            }
+            let q = at(0.5 * (lo + hi));
+            let t = along(q);
+            if q.is_finite() && (-1e-12..=1.0 + 1e-12).contains(&t) && !out.iter().any(|(u, _): &(f64, Vec2)| (u - t).abs() < 1e-12) {
+                out.push((t.clamp(0.0, 1.0), q));
+            }
+        }
+        (t0, d0) = (t1, d1);
+    }
+    out
+}
+
+/// The piece Trim's click takes at `at` (the open sketch's plane): the curve nearest it, within
+/// `reach` (the sketch's units), where a short cross through `at` meets it on its exact geometry,
+/// and that point.
+pub fn trim_nearest(app: &SolveApp, at: [f64; 2], reach: f64) -> Option<(String, [f64; 2])> {
+    if !(reach.is_finite() && reach > 0.0) {
+        return None;
+    }
+    let arms = [([at[0] - reach, at[1]], [at[0] + reach, at[1]]), ([at[0], at[1] - reach], [at[0], at[1] + reach])];
+    arms.iter()
+        .flat_map(|(a, b)| crossings(app, *a, *b))
+        .map(|(_, id, q)| ((q[0] - at[0]).hypot(q[1] - at[1]), id, q))
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|(_, id, q)| (id, q))
+}
+
+/// The piece of curve `id` at `at` (the open sketch's plane) trimmed as Trim's click trims it
+/// (`sketch.trim`: between the nearest crossings or points on the curve; a lone closed curve
+/// goes whole). Why not, where it was refused.
+pub fn trim(app: &mut SolveApp, id: &str, at: [f64; 2]) -> Result<(), String> {
+    app.session
+        .execute("sketch.trim", &serde_json::json!({"curve": id, "at": at}))
+        .map(|_| ())
+        .map_err(|e| crate::friendly_error("sketch.trim", &e.to_string()))
+}
+
+/// The pieces the segment from `a` to `b` (the open sketch's plane) crosses trimmed, one at a
+/// time in order along it, the sketch read again after each (a trim changes its curves). How many
+/// were trimmed, and why the last one refused was (one Trim refuses is passed over).
+pub fn trim_across(app: &mut SolveApp, a: [f64; 2], b: [f64; 2]) -> (usize, Option<String>) {
+    let (mut cut, mut refused, mut after) = (0, None, f64::NEG_INFINITY);
+    for _ in 0..MAX_CUTS {
+        let Some((t, id, q)) = crossings(app, a, b).into_iter().find(|(t, _, _)| *t > after + 1e-9) else { break };
+        after = t;
+        match trim(app, &id, q) {
+            Ok(()) => cut += 1,
+            Err(why) => refused = Some(why),
+        }
+    }
+    (cut, refused)
+}
+
 /// With nothing open, the flat face or the plane (an origin or a construction one, where shown)
 /// the design's pointer is on (`vr_point::over`), as New Sketch takes it, and where the ray is on
-/// it (the design's units). Flat by the face's exact surface (`dialogs::planar_face`).
+/// it (the design's units). Flat by the face's exact surface (`dialogs::planar_face`). On a
+/// finished sketch's automatic border lying on the face (its projected curves, or a closed shape
+/// made of them alone, [`automatic_profile`]), the face behind it: drawing there starts again.
 pub fn face_at(app: &SolveApp) -> Option<(Sel, [f64; 3])> {
     if crate::vr_point::wanted(app) {
         return None;
     }
-    let (sel, point) = match crate::vr_point::over(app)? {
+    let over = crate::vr_point::over(app)?;
+    let on_border = match over {
+        Hit::Profile { sketch, index } => automatic_profile(app, *sketch, *index),
+        Hit::SketchCurve { sketch, id, .. } => projected_curve(app, *sketch, id),
+        _ => false,
+    };
+    let hit = if on_border { app.viewport.headset_face_behind.as_ref()? } else { over };
+    let (sel, point) = match hit {
         Hit::Face { body, index, point } if crate::dialogs::planar_face(&app.session, body, *index).is_some() => {
             (Sel::Face { body: body.clone(), index: *index, point: *point }, *point)
         }
@@ -253,6 +484,32 @@ pub fn face_at(app: &SolveApp) -> Option<(Sel, [f64; 3])> {
     point.is_finite().then_some((sel, [point.x, point.y, point.z]))
 }
 
+/// Whether the closed shape `index` of sketch `sketch` is bounded only by projected curves (the
+/// automatic border a sketch on a face starts with), none the user drew.
+pub fn automatic_profile(app: &SolveApp, sketch: u64, index: usize) -> bool {
+    let state = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = state.sketch(sketch) else { return false };
+    let Some(profile) = ss.profiles.get(index) else { return false };
+    !profile.outer_curves.is_empty()
+        && profile.outer_curves.iter().all(|id| ss.sketch.curve_index(id).and_then(|i| ss.sketch.curves.get(i)).is_some_and(|c| c.link.is_some()))
+}
+
+/// Whether curve `id` of sketch `sketch` is projected (reference) geometry.
+fn projected_curve(app: &SolveApp, sketch: u64, id: &str) -> bool {
+    let state = crate::open_meshing::session_world(&app.session);
+    state.sketch(sketch).and_then(|ss| ss.sketch.curve_index(id).and_then(|i| ss.sketch.curves.get(i)).map(|c| c.link.is_some())).unwrap_or(false)
+}
+
+/// Whether the open sketch holds nothing the user drew: no curve, point or 3D curve of its own,
+/// only projected (reference) geometry, so leaving it can take it away again.
+pub fn untouched(app: &SolveApp) -> bool {
+    let Some(sid) = crate::sketch_view::active_sketch(app) else { return false };
+    let Ok(sketch) = app.session.doc.sketch(sid) else { return false };
+    sketch.curves.iter().all(|c| c.link.is_some())
+        && sketch.points.iter().all(|p| p.link.is_some() || p.id == "origin")
+        && sketch.wires.iter().all(|w| w.fit.is_empty() && w.ink_diameter.is_none())
+}
+
 /// With nothing open, the closed shape of a shown sketch the design's pointer is on
 /// (`vr_point::over`), as a pick takes it: what the trigger held there and the hand moved across
 /// the sketch's plane pulls out into an Extrude.
@@ -260,8 +517,110 @@ pub fn profile_over(app: &SolveApp) -> Option<Sel> {
     if crate::vr_point::wanted(app) {
         return None;
     }
+    let open = crate::sketch_view::active_sketch(app);
     match crate::vr_point::over(app)? {
-        Hit::Profile { sketch, index } => Some(Sel::Profile { sketch: *sketch, index: *index }),
+        // A shape of the automatic border alone is the face's, for drawing on it ([`face_at`]).
+        // A region of a sketch selected whole: the whole sketch (a pull takes all its regions).
+        Hit::Profile { sketch, index } if !automatic_profile(app, *sketch, *index) => {
+            if app.session.selection.contains(&Sel::Feature { id: *sketch }) {
+                Some(Sel::Feature { id: *sketch })
+            } else {
+                Some(Sel::Profile { sketch: *sketch, index: *index })
+            }
+        }
+        // A curve or a point of a finished sketch: the whole sketch (all its closed regions).
+        Hit::SketchCurve { sketch, .. } | Hit::SketchPoint { sketch, .. } | Hit::SketchMidpoint { sketch, .. } if open != Some(*sketch) => {
+            Some(Sel::Feature { id: *sketch })
+        }
+        _ => None,
+    }
+}
+
+/// The finished sketch the headset's ray is on with nothing open (a curve, a point or one of its
+/// closed regions, not one of the automatic border alone), and whether on its curves or points
+/// (the whole sketch lit) rather than in a region.
+pub fn sketch_over(app: &SolveApp) -> Option<(u64, bool)> {
+    if crate::vr_point::wanted(app) {
+        return None;
+    }
+    match profile_over(app)? {
+        Sel::Profile { sketch, .. } => Some((sketch, false)),
+        Sel::Feature { id } => Some((id, true)),
+        _ => None,
+    }
+}
+
+/// The finished sketch (not the one open, shown) a ball at `centre` of `radius` (the design's
+/// units) touches a curve or a point of: the grab sphere on a sketch's line lights and takes the
+/// whole sketch. Its automatic border (projected curves, hidden outside it) does not count. Of two,
+/// the newer. `None` with something open that takes the pointer.
+pub fn sketch_touched(app: &SolveApp, centre: [f64; 3], radius: f64) -> Option<u64> {
+    if crate::vr_point::wanted(app) || !(radius.is_finite() && radius > 0.0) || !centre.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let open = crate::sketch_view::active_sketch(app);
+    let st = crate::open_meshing::shown_world(app);
+    let c = solidcore_record::Vec3::new(centre[0], centre[1], centre[2]);
+    let near_segment = |a: solidcore_record::Vec3, b: solidcore_record::Vec3| {
+        let ab = b - a;
+        let len2 = ab.dot(ab);
+        let t = if len2 > 1e-24 { ((c - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        (a + ab * t).dist(c) <= radius
+    };
+    let place = |id: u64| app.session.doc.features.iter().position(|f| f.id == id).unwrap_or(0);
+    let mut best: Option<u64> = None;
+    for id in crate::viewport::visible_sketches(app) {
+        if Some(id) == open || best.is_some_and(|b| place(b) > place(id)) {
+            continue;
+        }
+        let Some(ss) = st.sketch(id) else { continue };
+        let mut budget = 20_000usize;
+        let curves = (0..ss.sketch.curves.len()).filter(|i| ss.sketch.curves.get(*i).is_some_and(|c| c.link.is_none()));
+        let on_curve = curves.into_iter().any(|index| {
+            crate::sketch_display::curve_whole(&ss.sketch, index, &ss.plane, None, &mut budget)
+                .iter()
+                .any(|piece| piece.windows(2).any(|w| matches!(w, [a, b] if near_segment(*a, *b))))
+        });
+        let on_point = || {
+            ss.sketch.points.iter().filter(|p| p.link.is_none() && p.id != "origin").any(|p| ss.plane.to_world(p.pos).dist(c) <= radius)
+        };
+        if on_curve || on_point() {
+            best = Some(id);
+        }
+    }
+    best
+}
+
+/// Where a new sketch goes for a drawing started on `under` (a closed region of a finished sketch,
+/// or the whole sketch): the plane that sketch lies on where it is an origin or a construction
+/// plane, else the flat face behind it under the ray (`vr_point::face_under`'s).
+pub fn surface_of(app: &SolveApp, under: &Sel) -> Option<Sel> {
+    let sketch = match under {
+        Sel::Profile { sketch, .. } => *sketch,
+        Sel::Feature { id } => *id,
+        _ => return None,
+    };
+    let named = |plane: &solidcraft_engine::doc::PlaneRef| -> Option<String> {
+        match plane {
+            solidcraft_engine::doc::PlaneRef::Origin { name } => Some(name.clone()),
+            solidcraft_engine::doc::PlaneRef::Construction { feature, .. } => app.session.doc.feature(feature.0).map(|f| f.name.clone()),
+            _ => None,
+        }
+    };
+    let plane = app.session.doc.feature(sketch).and_then(|f| match &f.kind {
+        solidcraft_engine::doc::FeatureKind::Sketch { plane, .. } => match plane {
+            solidcraft_engine::doc::PlaneRef::Flipped { base, .. } => named(base),
+            plane => named(plane),
+        },
+        _ => None,
+    });
+    if let Some(name) = plane {
+        return Some(Sel::Plane { name });
+    }
+    match app.viewport.headset_face_behind.as_ref()? {
+        Hit::Face { body, index, point } if crate::dialogs::planar_face(&app.session, body, *index).is_some() => {
+            Some(Sel::Face { body: body.clone(), index: *index, point: *point })
+        }
         _ => None,
     }
 }
@@ -427,6 +786,9 @@ pub fn step_text(app: &SolveApp, step: f64) -> String {
 pub fn name(app: &SolveApp, cmd: &str) -> String {
     if cmd == CONSTRUCTION_LINE {
         return solidcraft_ui_text::tr("cmd.sketch.construction_line").to_string();
+    }
+    if cmd == SELECT {
+        return solidcraft_ui_text::tr("ui.select").to_string();
     }
     solidcraft_engine::find_command(cmd).map(|c| app.tr_label(crate::workspace::ribbon_button_label(c)).to_string()).unwrap_or_default()
 }

@@ -1,0 +1,13 @@
+{
+  "en": {
+    "vr.save_question": "“{name}” has unsaved changes:  ◀ {answer} ▶   A answers, B cancels",
+    "vr.save_answer_save": "Save and close",
+    "vr.save_answer_discard": "Don't save, close",
+    "vr.save_answer_cancel": "Cancel",
+    "vr.save_saving": "Saving as “{name}”…",
+    "vr.save_saved": "Saved as “{name}” in the designs folder",
+    "vr.save_saved_closed":"Saved as “{name}” in the designs folder; closed",
+    "vr.save_failed": "Not saved, not closed: {why}",
+    "vr.save_cancelled": "Not closed"
+  }
+}

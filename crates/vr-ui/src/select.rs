@@ -148,6 +148,9 @@ pub(crate) struct Selecting {
     /// Where the grab sphere touches what it is on (the design's units;
     /// [`Selecting::touched_at`]).
     ball_stop: Option<[f64; 3]>,
+    /// What the Select other ring has chosen at the right ray's spot (`Vr`'s, set each frame):
+    /// the right press selects that.
+    pub(crate) choice: Option<Sel>,
 }
 
 /// What the right grip pressed on with the grab sphere ([`Selecting::sphere_grip`]), held since.
@@ -337,6 +340,15 @@ impl Selecting {
         now: f64,
     ) {
         let add = self.adding(i);
+        // The Select other ring's choice (`Vr`'s): the right press takes that, not the top one.
+        if i == HAND
+            && let Some(sel) = self.choice.clone()
+        {
+            design.hand = i;
+            solidcraft_ui_egui::vr_point::select_sel(app, sel, add);
+            self.last = Some("chosen");
+            return;
+        }
         if filter == SelectFilter::Parts {
             vr_pick::select(app, part, add);
             self.last = Some(match (part.is_some(), add) {

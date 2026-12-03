@@ -313,6 +313,186 @@ impl Lists for Source<'_> {
     }
 }
 
+/// The History list (the left stick's click): how far left or right of where it opened the hand
+/// goes to close it (metres; a little further than the Browser menu's close), how opaque the
+/// steps undone are (percent), how many steps each way it lists at most, and how far the left
+/// stick is pushed left or right to undo or redo one step.
+const HISTORY_CLOSE_LEFT: f64 = 0.1;
+const HISTORY_CLOSE_RIGHT: f64 = 0.1;
+const HISTORY_UNDONE_FADE: f64 = 40.0;
+const HISTORY_MOST_ROWS: f64 = 300.0;
+const HISTORY_STICK_AT: f64 = 0.6;
+
+/// In the History list: the stick held left or right repeats its step after this long (seconds),
+/// then every this long; the right A or trigger held this long goes to the newest step.
+const HISTORY_REPEAT_DELAY: f64 = 0.4;
+const HISTORY_REPEAT_EVERY: f64 = 0.15;
+const HISTORY_LONG_SECONDS: f64 = 0.5;
+
+/// The long press's progress circle shows only from this share of its time on (already that full),
+/// so a short press never flashes it.
+const HISTORY_HOLD_SHOWS_FROM: f64 = 0.5;
+
+/// A step of the undo history as the History list shows it.
+struct HistoryRow {
+    /// The command's name in the user's language (the step's own label where no command has it).
+    label: String,
+    /// The command's 2D icon.
+    icon: Option<&'static str>,
+    /// Done (below the line), or undone (above it, on the redo stack).
+    done: bool,
+}
+
+/// The undo history as rows, the top first: the steps undone (the farthest first), then the
+/// steps done (the newest first), at most [`HISTORY_MOST_ROWS`] each, nearest the line kept; and
+/// how many are undone (the line stands under that many rows). Only the history's part the
+/// left stick's Undo goes through (the model's, or an open drawing's).
+fn history_rows(app: &SolveApp) -> (Vec<HistoryRow>, usize) {
+    let part = app.session.history_part();
+    let most = solidcraft_vr::tune!(HISTORY_MOST_ROWS).clamp(1.0, 5000.0) as usize;
+    let specs = solidcraft_engine::command_specs();
+    let row = |label: &str, done: bool| {
+        let spec = specs.iter().find(|c| c.label == label);
+        let name = match spec {
+            Some(c) => solidcraft_ui_egui::vr_sketch_draw::name(app, c.id),
+            None => app.tr_label(label).to_string(),
+        };
+        HistoryRow { label: if name.is_empty() { label.to_string() } else { name }, icon: spec.map(|c| c.icon).filter(|i| !i.is_empty()), done }
+    };
+    let undone: Vec<&str> = app.session.redo.iter().filter(|s| s.part == part).map(|s| s.label.as_str()).collect();
+    let skip = undone.len().saturating_sub(most);
+    let mut rows: Vec<HistoryRow> = undone.iter().skip(skip).map(|label| row(label, false)).collect();
+    let count = rows.len();
+    rows.extend(app.session.undo.iter().rev().filter(|s| s.part == part).take(most).map(|s| row(&s.label, true)));
+    (rows, count)
+}
+
+/// What the History list's rows were read for: the design, its state, and the history's lengths.
+fn history_key(app: &SolveApp) -> (u64, u64, usize, usize) {
+    (app.session.uid, app.session.revision, app.session.undo.len(), app.session.redo.len())
+}
+
+/// The open History list.
+struct History {
+    menu: Menu,
+    rows: Vec<HistoryRow>,
+    /// How many rows are steps undone: the line stands under them.
+    undone: usize,
+    key: (u64, u64, usize, usize),
+    cards: Vec<Card>,
+    /// Steps still to run toward the row A jumped to: undo (`true`) or redo, and how many.
+    going: Option<(bool, usize)>,
+    /// The pointer follows the line as steps land (the stick's steps, a long press).
+    follow_line: bool,
+    /// The long press's hold so far (0 to 1), while A or the trigger is held.
+    holding: Option<f64>,
+}
+
+impl History {
+    /// The list opened at `hand`, the newest step done level with it (just under the line).
+    fn new(app: &SolveApp, hand: [f64; 3], pointing: Option<[f64; 3]>, head: [f64; 3], back: Option<[f64; 3]>) -> Option<History> {
+        let (rows, undone) = history_rows(app);
+        let item = if undone < rows.len() { undone } else { undone.saturating_sub(1) };
+        let close = [solidcraft_vr::tune!(HISTORY_CLOSE_LEFT), solidcraft_vr::tune!(HISTORY_CLOSE_RIGHT)];
+        let menu = Menu::open_list(hand, pointing, head, back, rows.len().max(1), item, close)?;
+        Some(History { menu, rows, undone, key: history_key(app), cards: Vec::new(), going: None, follow_line: false, holding: None })
+    }
+
+    /// The history changed (a step done, undone or redone, here or elsewhere): its rows read
+    /// again. Whether they were.
+    fn follow(&mut self, app: &SolveApp) -> bool {
+        let now = history_key(app);
+        if now == self.key {
+            return false;
+        }
+        self.key = now;
+        (self.rows, self.undone) = history_rows(app);
+        true
+    }
+}
+
+/// The History list's cards into `out` from `first` on (the menu's signs: its rows', its two
+/// marks' and one for the line): each step a Browser row with its command's icon and name, the
+/// steps done solid and the ones undone faint ([`HISTORY_UNDONE_FADE`]), the one the hand is on
+/// lit; and a line across the list between the two, where the history is now.
+fn history_boards(history: &History, out: &mut [Option<Board>], first: usize) {
+    let t = solidcraft_theme::Tokens::get();
+    let [right, up, _] = history.menu.frame().axes;
+    let on_face = |text: String, at: [f64; 3], height: f64, look: sign::Look| Board {
+        text,
+        at,
+        height: Some(height),
+        factor: 1.0,
+        look,
+        fill: t.nav_tip,
+        ink: t.nav_tip_ink,
+        bend: None,
+        axes: Some([right, up]),
+    };
+    let faint = solidcraft_vr::tune!(HISTORY_UNDONE_FADE).clamp(0.0, 100.0) as u8;
+    let mut put = |slot: usize, board: Board| {
+        if let Some(place) = out.get_mut(first + slot) {
+            *place = Some(board);
+        }
+    };
+    let row_at = |i: usize| history.cards.iter().find(|c| c.part == Part::Item(i));
+    for card in &history.cards {
+        match card.part {
+            Part::Item(i) => {
+                let (label, icon, done) = match history.rows.get(i) {
+                    Some(row) => (row.label.clone(), row.icon, row.done),
+                    None => (solidcraft_ui_text::tr("vr.nothing_to_undo").to_string(), None, true),
+                };
+                let look = sign::Look::BrowserRow { icon, eye: None, lit: card.lit && !history.rows.is_empty(), picked: false, fade: if done { 100 } else { faint } };
+                put(ROWS + i % ROW_SLOTS, on_face(label, card.at, card.height, look));
+            }
+            Part::More { up: above } => put(MORE + usize::from(!above), on_face(String::new(), card.at, card.height, sign::Look::BrowserMore { up: above })),
+            _ => {}
+        }
+    }
+    // The long press's hold: a small circle filling at the pointer, as a held tile's.
+    if let (Some(share), Some(at)) = (history.holding.filter(|s| *s > 0.05), history.menu.pointer()) {
+        let toward = history.menu.frame().axes[2];
+        let at = [0, 1, 2].map(|k| at[k] + toward[k] * 0.003);
+        let steps = (share * f64::from(sign::PROGRESS_STEPS)).round().clamp(0.0, f64::from(sign::PROGRESS_STEPS)) as u8;
+        put(DOT, on_face(String::new(), at, layout::ROW_HEIGHT * 0.8, sign::Look::Progress { steps }));
+    }
+    // The line: under the steps undone, over the ones done (half a row from whichever is shown).
+    if history.rows.is_empty() {
+        return;
+    }
+    let half = layout::ROW_PITCH * 0.5;
+    let shifted = |card: &Card, by: f64| [0, 1, 2].map(|k| card.at[k] + up[k] * by);
+    let line = match (history.undone.checked_sub(1).and_then(row_at), row_at(history.undone)) {
+        (Some(above), Some(below)) => Some((([0, 1, 2].map(|k| (above.at[k] + below.at[k]) * 0.5)), below.height.min(above.height))),
+        (None, Some(below)) => Some((shifted(below, half), below.height)),
+        (Some(above), None) => Some((shifted(above, -half), above.height)),
+        (None, None) => None,
+    };
+    if let Some((at, height)) = line {
+        let toward = history.menu.frame().axes[2];
+        let at = [0, 1, 2].map(|k| at[k] + toward[k] * 0.002);
+        put(QUESTION, on_face(String::new(), at, height, sign::Look::RollbackBar { lit: true }));
+    }
+}
+
+/// The History list's one column, as the menu asks for it (a quiet row where there is no step).
+struct HistoryList(usize);
+
+impl Lists for HistoryList {
+    fn categories(&mut self) -> usize {
+        1
+    }
+
+    fn items(&mut self, _: usize) -> usize {
+        self.0.max(1)
+    }
+
+    fn actions(&mut self, _: usize, _: usize) -> usize {
+        0
+    }
+}
+
 /// What one frame of the menu asks of the hands.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Felt {
@@ -372,28 +552,62 @@ pub(crate) struct BrowserMenu {
     grab: bool,
     grab_was: bool,
     grab_pressed: bool,
-    /// The left stick's click shows the menu too ([`BrowserMenu::click_opens`]).
+    /// The left stick's click shows the History list ([`BrowserMenu::click_opens`]).
     click_opens: bool,
+    /// The History list (the undo history), while it is open, and its click read this frame.
+    history: Option<History>,
+    history_toggle: bool,
+    /// The left X held since a press in the open menu: held as the right A is.
+    x_held: bool,
+    /// The left Y as the last frame read it, its press closing the open History list (read let go
+    /// by the rest meanwhile, and until let go).
+    y_was: bool,
+    history_close: bool,
+    y_masked: bool,
+    /// The left Y pressed in the open Browser menu: it closes it, as the hand moved left does.
+    menu_close: bool,
+    /// The right trigger in the History list: counts as held (hysteresis), and read let go by the
+    /// rest while the list is open (and until let go); and the left trigger as the last frame
+    /// counted it held.
+    right_trigger_on: bool,
+    trigger_masked: bool,
+    left_trigger_was: bool,
+    /// The right A, left X or left trigger in the History list: held this frame, pressed this frame, and how
+    /// long held since the press (seconds; `None` once it went to the newest step, or none held).
+    history_held: bool,
+    history_pressed: bool,
+    history_hold: Option<f64>,
+    /// The left or right stick held sideways in the History list: since when, and when the next
+    /// step repeats (seconds of the frame's clock: summed `dt`).
+    stick_since: f64,
+    stick_next: f64,
+    /// The left stick's step left or right while the History list is open (−1, 0, 1), as the last
+    /// frame read it: one undo or redo each time it is pushed.
+    stick_way: i8,
 }
 
 impl BrowserMenu {
-    /// Whether the left stick's click shows the shut menu as the left X does: told each frame
-    /// before [`BrowserMenu::take`], `true` while no setting gives that click an action.
+    /// Whether the left stick's click shows and hides the History list: told each frame before
+    /// [`BrowserMenu::take`], `true` while no setting gives that click an action.
     pub(crate) fn click_opens(&mut self, on: bool) {
         self.click_opens = on;
     }
 
-    /// Whether hand `i` is at the open menu: its ray neither points nor is drawn, and its
-    /// controller's shell goes see-through ([`SHELL`]).
+    /// Whether hand `i` is at the open menu or the open History list: its ray neither points nor
+    /// is drawn, and its controller's shell goes see-through ([`SHELL`]).
     pub(crate) fn holds(&self, i: usize) -> bool {
-        i == HAND && self.open.is_some()
+        i == HAND && (self.open.is_some() || self.history.is_some())
     }
 
-    /// Where the left hand points on the open menu, in the room: on the group, the row or the
-    /// button it is on, easing from one to the next (`Menu::pointer`). The frame draws the hand's
-    /// ray bent to there with a dot, as the tool arc's pointer is drawn.
+    /// Where the left hand points on the open menu (or History list), in the room: on the group,
+    /// the row or the button it is on, easing from one to the next (`Menu::pointer`). The frame
+    /// draws the hand's ray bent to there with a dot, as the tool arc's pointer is drawn.
     pub(crate) fn pointer(&self) -> Option<[f64; 3]> {
-        self.open.as_ref()?.menu.pointer()
+        match (&self.open, &self.history) {
+            (Some(open), _) => open.menu.pointer(),
+            (None, Some(history)) => history.menu.pointer(),
+            (None, None) => None,
+        }
     }
 
     /// The open menu's extent as cards the tool arc's blur follows (`arc_blur`), so the model is
@@ -403,8 +617,11 @@ impl BrowserMenu {
     /// it stands for is tall. Their places come after any the arc has, in the order they are
     /// joined into the band's line. Nothing while the menu is closed.
     pub(crate) fn blur_cards(&self) -> Vec<tool_arc::Card> {
-        let Some(open) = &self.open else { return Vec::new() };
-        let axes = open.menu.frame().axes;
+        let (cards, axes) = match (&self.open, &self.history) {
+            (Some(open), _) => (&open.cards, open.menu.frame().axes),
+            (None, Some(history)) => (&history.cards, history.menu.frame().axes),
+            (None, None) => return Vec::new(),
+        };
         let mut out: Vec<tool_arc::Card> = Vec::new();
         let mut stand = |at: [f64; 3], height: f64| {
             let place = BLUR_PLACES + out.len();
@@ -420,7 +637,7 @@ impl BrowserMenu {
             });
         };
         let along = |card: &Card, by: f64| [0, 1, 2].map(|k| card.at[k] + axes[0][k] * by);
-        for card in &open.cards {
+        for card in cards {
             match card.part {
                 Part::Category(_) | Part::Action(_) => stand(card.at, card.height),
                 // The name's words start at its board's left; a row is as wide as its picture.
@@ -437,40 +654,98 @@ impl BrowserMenu {
     }
 
     /// The controllers' input before anything else reads it: the left X shows the menu as it
-    /// goes down, and hides it again the same way; held, it does nothing more. Not where X is
-    /// something else's now (`x_else`: the next drawing tool while the right trigger holds a
-    /// shape, a Fillet turned into a Chamfer while the right grip pulls it, the tool arc being
-    /// arranged): such a press is left as it is and shows or hides nothing. A press that did
-    /// show or hide the menu is read let go by the rest of the frame, until it is let go. The
-    /// left menu button is not the menu's: it only arranges the tool arc.
+    /// goes down; held, it does nothing more. Open, X presses what the hand is on as the right A
+    /// does (and holds the rollback bar as A does); it no longer hides the menu (the right B, or
+    /// the hand moved left past the groups, does). Not where X is something else's now
+    /// (`x_else`: the next drawing tool while the right trigger holds a shape, a Fillet turned
+    /// into a Chamfer while the right grip pulls it, the tool arc being arranged): such a press
+    /// is left as it is and shows or presses nothing. A press the menu took is read let go by
+    /// the rest of the frame, until it is let go. The left menu button is not the menu's: it
+    /// only arranges the tool arc.
     ///
-    /// While the menu is open the right A accepts and the right B closes it, and the rest of the
-    /// frame reads them let go (no tool arc opens, nothing is confirmed or gone back on), with
-    /// the left trigger and stick: nothing else arms, cycles, clicks, snaps or scrolls with them.
-    /// A and B stay so until let go after the menu closed. The left grip and Y are left as they
-    /// are.
+    /// While the menu (or the History list) is open the right A accepts and the right B closes
+    /// it, and the rest of the frame reads them let go (no tool arc opens, nothing is confirmed
+    /// or gone back on), with the left trigger and both sticks: the right stick steers it as the
+    /// left does (the one pushed further), so nothing else arms, cycles, clicks, snaps, turns to
+    /// a standard view, sizes the grab sphere or scrolls with them. A and B stay so until let go
+    /// after the menu closed. The left grip and Y are left as they are.
     ///
-    /// The left stick's click shows the shut menu as X does (not where X is something else's),
-    /// where [`BrowserMenu::click_opens`]: no setting gives the left stick's click an action.
-    /// Open, it does not hide it (held up or down it jumps to an end of the list).
+    /// The left stick's click shows and hides the History list (not where X is something else's),
+    /// where [`BrowserMenu::click_opens`]: no setting gives the left stick's click an action. In
+    /// the open Browser menu it does not (held up or down it jumps to an end of the list). The
+    /// History list takes the same buttons as the menu while it is open.
     pub(crate) fn take(&mut self, mut hands: [HandInput; 2], x_else: bool) -> [HandInput; 2] {
         let click_opens = self.click_opens;
         let [x, a, b] = [hands[HAND].primary, hands[OTHER].primary, hands[OTHER].secondary];
         let [x_was, a_was, b_was] = std::mem::replace(&mut self.was, [x, a, b]);
-        let open = self.open.is_some();
+        let open = self.open.is_some() || self.history.is_some();
         let click = hands[HAND].stick_click;
-        let clicked = click && !std::mem::replace(&mut self.click_was, click);
-        self.toggle = (x && !x_was && !x_else) || (!open && clicked && click_opens && !x_else);
-        // The left trigger or the right A held: the rollback bar's drag holds while either is.
+        // (The last frame's click is replaced every frame: inside `click && …` it was replaced only
+        // while the click was down, so it stayed down after the first click, and no later click
+        // was ever seen as a new press.)
+        let click_was = std::mem::replace(&mut self.click_was, click);
+        let clicked = click && !click_was;
+        // X: shows the shut menu (the History list giving way to it); in the open menu it is A.
+        let x_pressed = x && !x_was && !x_else;
+        let browser_open = self.open.is_some();
+        // In the open History list X is A's there (below), and opens no Browser menu.
+        self.toggle = x_pressed && !browser_open && self.history.is_none();
+        // X held as A is, from a press in the open menu on (not the press that showed it).
+        self.x_held = browser_open && x && (x_pressed || self.x_held);
+        // The click: the History list shown or hidden, from the open Browser menu too (which gives
+        // way to it), unless the stick is held up or down there (then it jumps to an end). Open,
+        // the History list always closes on it, whatever else X or the click may be.
+        let jumps = browser_open && f64::from(hands[HAND].stick[1]).abs() >= layout::STICK_JUMP;
+        let history_open = self.history.is_some();
+        self.history_toggle = clicked && (history_open || (click_opens && !x_else && !jumps));
+        // The left Y closes the open History list, and does nothing else meanwhile.
+        let y = hands[HAND].secondary;
+        let y_was = std::mem::replace(&mut self.y_was, y);
+        let y_pressed = y && !y_was;
+        self.history_close = history_open && y_pressed;
+        // The same in the open Browser menu.
+        self.menu_close = browser_open && y_pressed;
+        self.y_masked = history_open || browser_open || (self.y_masked && y);
+        if self.y_masked {
+            hands[HAND].secondary = false;
+        }
+        // The right trigger in the History list does nothing, and clicks nothing behind it (read
+        // let go by the rest while the list is open, and until let go).
+        let right_trigger = hands[OTHER].trigger;
+        self.right_trigger_on =
+            if self.right_trigger_on { right_trigger > tool_arc::TRIGGER_OFF } else { right_trigger > tool_arc::TRIGGER_ON };
+        self.trigger_masked = history_open || (self.trigger_masked && self.right_trigger_on);
+        if self.trigger_masked {
+            hands[OTHER].trigger = 0.0;
+        }
+        // The left trigger (counted held with the arc's hysteresis), its press read against the
+        // last frame's, replaced every frame.
         let trigger = hands[HAND].trigger;
         self.trigger_on = if self.trigger_on { trigger > tool_arc::TRIGGER_OFF } else { trigger > tool_arc::TRIGGER_ON };
-        let grab = open && (self.trigger_on || a);
+        let left_was = std::mem::replace(&mut self.left_trigger_was, self.trigger_on);
+        let left_pressed = self.trigger_on && !left_was;
+        // In the History list the right A, the left X and the left trigger each go to the row: a
+        // fresh press (one already held as the list opened counts once pressed again), and held
+        // long, to the newest step.
+        let x_fresh = x && !x_was && !x_else;
+        self.history_held = history_open && (a || (x && !x_else) || self.trigger_on);
+        self.history_pressed = history_open && ((a && !a_was) || x_fresh || left_pressed);
+        // The left trigger, the right A or (in the menu) the left X held: the rollback bar's drag
+        // holds while any is.
+        let grab = open && (self.trigger_on || a || self.x_held);
         self.grab_pressed = grab && !self.grab_was;
         self.grab_was = grab;
         self.grab = grab;
-        self.accept = open && a && !a_was;
+        self.accept = open && ((a && !a_was) || (browser_open && x_pressed));
         self.back = open && b && !b_was;
-        self.masked = [self.toggle || (self.masked[0] && x), open || (self.masked[1] && a), open || (self.masked[2] && b)];
+        // A and B are the open list's (also on the frame a list opens), and stay so until let go.
+        let opening = self.toggle || self.history_toggle;
+        self.masked = [
+            // X: the menu's while it opens it or holds as A, and the History list's while open.
+            self.toggle || self.x_held || (history_open && !x_else) || (self.masked[0] && x),
+            open || opening || (self.masked[1] && a),
+            open || opening || (self.masked[2] && b),
+        ];
         if self.masked[0] {
             hands[HAND].primary = false;
         }
@@ -482,15 +757,24 @@ impl BrowserMenu {
         }
         // The left stick steers the open menu (its click jumps to an end): nothing else reads it,
         // nor the thumb resting on it. The click that showed the menu is not read by the rest.
-        (self.stick, self.stick_clicked) = if open { (hands[HAND].stick, clicked) } else { ([0.0; 2], false) };
-        if self.toggle && clicked {
+        // In the History list the click only closes it (no jump to an end there).
+        (self.stick, self.stick_clicked) = if open { (hands[HAND].stick, clicked && !self.history_toggle && browser_open) } else { ([0.0; 2], false) };
+        if self.history_toggle {
             hands[HAND].stick_click = false;
         }
         if open {
+            // The right stick steers it as the left does: the one pushed further.
+            let push = |s: [f32; 2]| f64::from(s[0]).hypot(f64::from(s[1]));
+            if push(hands[OTHER].stick) > push(self.stick) {
+                self.stick = hands[OTHER].stick;
+            }
             hands[HAND].trigger = 0.0;
-            hands[HAND].stick = [0.0; 2];
-            hands[HAND].stick_click = false;
-            hands[HAND].sensors.on &= !solidcraft_xr::input::Control::StickTouch.bit();
+            // Neither stick (nor its click: the right's is the back view's) reads for the rest.
+            for i in [HAND, OTHER] {
+                hands[i].stick = [0.0; 2];
+                hands[i].stick_click = false;
+                hands[i].sensors.on &= !solidcraft_xr::input::Control::StickTouch.bit();
+            }
         }
         hands
     }
@@ -515,9 +799,35 @@ impl BrowserMenu {
                 self.close(app);
                 felt.pulses[HAND] = Some(Pulse::TICK);
             } else if let (Some(hand), Some(head)) = (hand, step.head) {
+                // One list at a time: the History list gives way to the menu.
+                self.history = None;
                 self.open = Open::new(app, hand, pointing, head, step.back);
                 felt.pulses[HAND] = self.open.as_ref().map(|_| tool_arc::OPEN_PULSE);
             }
+        }
+        if std::mem::take(&mut self.history_toggle) {
+            if self.history.take().is_some() {
+                felt.pulses[HAND] = Some(Pulse::TICK);
+            } else if let (Some(hand), Some(head)) = (hand, step.head) {
+                // One list at a time: the Browser menu gives way to the History list.
+                if self.open.is_some() {
+                    self.close(app);
+                }
+                self.history = History::new(app, hand, pointing, head, step.back);
+                self.stick_way = 0;
+                felt.pulses[HAND] = self.history.as_ref().map(|_| tool_arc::OPEN_PULSE);
+            }
+        }
+        if self.history.is_some() {
+            self.history_step(app, &step, hand, pointing, &mut felt);
+            return felt;
+        }
+        // The left Y: the menu closed, as the hand moved left closes it (a rollback bar's drag
+        // dropped, nothing rolled; a Delete's question answered No).
+        if std::mem::take(&mut self.menu_close) && self.open.is_some() {
+            self.close(app);
+            felt.pulses[HAND] = Some(Pulse::TICK);
+            return felt;
         }
         if std::mem::take(&mut self.back) && self.open.is_some() {
             felt.pulses[OTHER] = Some(Pulse::TICK);
@@ -691,6 +1001,149 @@ impl BrowserMenu {
         felt
     }
 
+    /// One frame of the open History list: it follows the history and the left hand as the
+    /// menu's list does (the hand's height, the controller's tilt, the stick up and down); the
+    /// right A on a row goes back (undo) or on (redo) to it, a step a frame through the usual
+    /// Undo and Redo, the list staying open; the left stick pushed left undoes one step, right
+    /// redoes one. The right B, the hand moved far left or right, or the stick's click closes it.
+    fn history_step(&mut self, app: &mut SolveApp, step: &Step<'_>, hand: Option<[f64; 3]>, pointing: Option<[f64; 3]>, felt: &mut Felt) {
+        use solidcraft_ui_text::tr;
+        // A and the trigger are this list's own (`history_pressed`, `history_held`).
+        self.accept = false;
+        // B, or the left Y: closed.
+        let y_close = std::mem::take(&mut self.history_close);
+        if std::mem::take(&mut self.back) || y_close {
+            self.history = None;
+            self.history_hold = None;
+            // Every buzz of the History list is the left hand's, whichever button did it.
+            felt.pulses[HAND] = Some(Pulse::TICK);
+            return;
+        }
+        let [x, y] = self.stick.map(f64::from);
+        let at = solidcraft_vr::tune!(HISTORY_STICK_AT).clamp(0.1, 1.0);
+        let way: i8 = if x.abs() >= at && x.abs() > y.abs() { if x < 0.0 { -1 } else { 1 } } else { 0 };
+        // Left or right: a step as it is pushed, then held, again after the delay, and every
+        // interval after that.
+        let pushed = if way == 0 {
+            false
+        } else if way != self.stick_way {
+            self.stick_since = 0.0;
+            self.stick_next = solidcraft_vr::tune!(HISTORY_REPEAT_DELAY).max(0.05);
+            true
+        } else {
+            self.stick_since += step.dt;
+            if self.stick_since >= self.stick_next {
+                self.stick_next = self.stick_since + solidcraft_vr::tune!(HISTORY_REPEAT_EVERY).max(0.03);
+                true
+            } else {
+                false
+            }
+        };
+        self.stick_way = way;
+        // The right A or trigger: a press goes to the row on its release; held past
+        // HISTORY_LONG_SECONDS it goes to the newest step instead, and the release then nothing.
+        let (pressed, held) = (std::mem::take(&mut self.history_pressed), self.history_held);
+        if pressed {
+            self.history_hold = Some(0.0);
+        }
+        let mut short = false;
+        let mut long = false;
+        match self.history_hold {
+            Some(time) if held => {
+                let time = time + step.dt;
+                if time >= solidcraft_vr::tune!(HISTORY_LONG_SECONDS).max(0.1) {
+                    long = true;
+                    self.history_hold = None;
+                } else {
+                    self.history_hold = Some(time);
+                }
+            }
+            Some(_) => {
+                short = true;
+                self.history_hold = None;
+            }
+            None => {}
+        }
+        let Some(history) = self.history.as_mut() else { return };
+        // Landed steps move the line: where the stick or a long press moves it, the pointer goes
+        // with it (the list scrolling to keep it in view).
+        if history.follow(app) && history.follow_line {
+            let line = history.undone.min(history.rows.len().saturating_sub(1));
+            history.menu.focus(line, history.rows.len().max(1));
+        }
+        // Up and down move the list under the hand; left and right are Undo and Redo.
+        history.menu.stick([0.0, if way == 0 { y } else { 0.0 }], std::mem::take(&mut self.stick_clicked));
+        history.menu.aim(pointing);
+        let hand = match hand {
+            Some(at) if step.holding => {
+                history.menu.carry(at);
+                None
+            }
+            hand => hand,
+        };
+        let moved = history.menu.update(hand.unwrap_or([f64::NAN; 3]), step.dt, &mut HistoryList(history.rows.len()));
+        if moved.closed {
+            self.history = None;
+            felt.pulses[HAND] = Some(Pulse::TICK);
+            return;
+        }
+        if moved.place {
+            felt.pulses[HAND] = Some(Pulse::TICK);
+        }
+        let busy = app.applying.is_some() || app.computing_since().is_some();
+        // A on a row: back to it (a step done stays done, the ones after it undone) or on to it
+        // (a step undone redone, with the ones before it).
+        let asked = if long {
+            // To the newest step: everything undone redone.
+            history.follow_line = true;
+            felt.said = history.rows.first().map(|r| r.label.clone());
+            Some((false, usize::MAX)).filter(|_| history.undone > 0)
+        } else if short && !history.rows.is_empty() {
+            history.follow_line = false;
+            let row = history.menu.item().min(history.rows.len() - 1);
+            let goal = if row < history.undone { Some((false, history.undone - row)) } else { Some((true, row - history.undone)) };
+            felt.said = history.rows.get(row).map(|r| r.label.clone());
+            goal.filter(|(_, count)| *count > 0)
+        } else if pushed {
+            history.follow_line = true;
+            Some((way < 0, 1))
+        } else {
+            None
+        };
+        if let Some(goal) = asked {
+            if (busy || history.going.is_some()) && pushed && !long && !short {
+                // Held: a step that would queue behind one still under way is skipped.
+            } else if busy || history.going.is_some() {
+                felt.said = Some(tr("vr.wait_computing").to_string());
+                felt.pulses[HAND] = Some(confirm::REFUSED);
+            } else {
+                history.going = Some(goal);
+                felt.pulses[HAND] = Some(if pushed { Pulse::TICK } else { tool_arc::ITEM_PULSE });
+            }
+        }
+        // A step a frame, each once the one before has landed.
+        if let Some((undo, left)) = history.going
+            && !busy
+        {
+            let part = app.session.history_part();
+            let steps = if undo { &app.session.undo } else { &app.session.redo };
+            if left == 0 || !steps.iter().any(|s| s.part == part) {
+                history.going = None;
+            } else {
+                app.start(if undo { "edit.undo" } else { "edit.redo" });
+                history.going = Some((undo, left - 1));
+            }
+        }
+        history.cards = history.menu.cards(1, history.rows.len().max(1), 0);
+        history.menu.point(&history.cards, step.dt);
+        // The long press's hold, for its sign at the pointer (0 to 1).
+        let shows_from = solidcraft_vr::tune!(HISTORY_HOLD_SHOWS_FROM).clamp(0.0, 0.99);
+        history.holding = self
+            .history_hold
+            .map(|time| (time / solidcraft_vr::tune!(HISTORY_LONG_SECONDS).max(0.1)).clamp(0.0, 1.0))
+            .filter(|share| *share >= shows_from);
+    }
+
     /// Answer the Delete's question: delete (`true`) or keep everything.
     fn answer(&mut self, app: &mut SolveApp, delete: bool) {
         bridge::answer_delete(app, delete);
@@ -701,6 +1154,7 @@ impl BrowserMenu {
     /// on the features again, whichever group it was on.
     pub(crate) fn close(&mut self, app: &mut SolveApp) {
         self.open = None;
+        self.history = None;
         if self.question.take().is_some() {
             self.answer(app, false);
         }
@@ -724,6 +1178,12 @@ impl BrowserMenu {
     /// icon alone, the one the hand is on in the accent with its name on a line above it.
     pub(crate) fn boards(&self, out: &mut [Option<Board>], first: usize, models: Option<&arc_icons::Loaded>, room: usize) -> Vec<arc_icons::Draw> {
         let mut draws = Vec::new();
+        if self.open.is_none()
+            && let Some(history) = &self.history
+        {
+            history_boards(history, out, first);
+            return draws;
+        }
         let Some(open) = &self.open else { return draws };
         let t = solidcraft_theme::Tokens::get();
         let frame = open.menu.frame();
@@ -880,7 +1340,7 @@ impl BrowserMenu {
             "closing": menu.closing(),
             // Which buttons are the menu's: the left X shows and hides it, the right A accepts
             // what the left hand is on, the right B closes it.
-            "buttons": {"toggle": "left_x", "open": "left_stick_click", "accept": "right_a", "close": "right_b", "drag": ["left_trigger", "right_a"]},
+            "history": self.history.is_some(), "buttons": {"toggle": "left_x", "history": "left_stick_click","accept": "right_a", "close": "right_b", "drag": ["left_trigger", "right_a"]},
             "pointer": menu.pointer(),
             "anchor": menu.frame().origin,
             "right": menu.frame().axes[0],
@@ -1072,6 +1532,213 @@ mod tests {
             assert!(out[..3].iter().all(Option::is_none), "nothing before its first sign");
             (out.split_off(3), draws)
         }
+    }
+
+    /// The left Y closes the open Browser menu and is read let go by the rest (no Accept behind
+    /// it) until let go; X opens the menu again after it, each time.
+    #[test]
+    fn the_left_y_closes_the_browser_menu_and_x_opens_it_again() {
+        let mut rig = Rig::new(3);
+        let frame = |rig: &mut Rig, x: bool, y: bool| {
+            let left = HandInput { aim: Some(aim(rig.at, rig.turned)), primary: x, secondary: y, ..HandInput::NONE };
+            rig.read = rig.menu.take([left, HandInput::NONE], false);
+            rig.menu.step(&mut rig.h.app, Step { hands: &rig.read, head: Some(HEAD), back: None, holding: false, dt: FRAME });
+        };
+        for round in 0..3 {
+            frame(&mut rig, true, false);
+            frame(&mut rig, false, false);
+            assert!(rig.menu.open.is_some(), "round {round}: X opens it");
+            for _ in 0..10 {
+                frame(&mut rig, false, false);
+            }
+            frame(&mut rig, false, true);
+            assert!(rig.menu.open.is_none(), "round {round}: Y closes it");
+            assert!(!rig.read[HAND].secondary, "round {round}: the press is the menu's");
+            for _ in 0..5 {
+                frame(&mut rig, false, true);
+                assert!(!rig.read[HAND].secondary && rig.menu.open.is_none(), "round {round}: held, still the menu's, nothing opens");
+            }
+            frame(&mut rig, false, false);
+            frame(&mut rig, false, true);
+            assert!(rig.read[HAND].secondary && rig.menu.open.is_none(), "round {round}: with the menu shut Y is the rest's again");
+            frame(&mut rig, false, false);
+        }
+    }
+
+    /// The History list (the left stick's click) opens again after each way it closes: the click,
+    /// the left Y, the right B, the hand moved far left or right, X to the Browser menu and the
+    /// click back; with and without a history; after a jump with A or the trigger, a long press
+    /// and a held stick; and with X something else's on the frame it closed.
+    #[test]
+    fn the_history_list_opens_again_after_every_close() {
+        #[derive(Clone, Copy, Default)]
+        struct In {
+            click: bool,
+            x: bool,
+            y: bool,
+            a: bool,
+            b: bool,
+            trigger: f32,
+            left_trigger: f32,
+            stick: [f32; 2],
+            x_else: bool,
+        }
+        fn frame(rig: &mut Rig, i: In) {
+            rig.menu.click_opens(true);
+            let left = HandInput {
+                aim: Some(aim(rig.at, rig.turned)),
+                primary: i.x,
+                secondary: i.y,
+                trigger: i.left_trigger,
+                stick: i.stick,
+                stick_click: i.click,
+                ..HandInput::NONE
+            };
+            let right = HandInput { primary: i.a, secondary: i.b, trigger: i.trigger, ..HandInput::NONE };
+            rig.read = rig.menu.take([left, right], i.x_else);
+            rig.menu.step(&mut rig.h.app, Step { hands: &rig.read, head: Some(HEAD), back: None, holding: false, dt: FRAME });
+        }
+        fn tap(rig: &mut Rig, i: In) {
+            frame(rig, i);
+            frame(rig, In { x_else: i.x_else, ..In::default() });
+        }
+        let click = In { click: true, ..In::default() };
+        let open = |rig: &Rig| rig.menu.history.is_some();
+        // A design with steps (three boxes), and one with none.
+        for bodies in [3, 0] {
+            type Route = (&'static str, fn(&mut Rig));
+            let routes: [Route; 6] = [
+                ("click", |rig| tap(rig, In { click: true, ..In::default() })),
+                ("left Y", |rig| tap(rig, In { y: true, ..In::default() })),
+                ("right B", |rig| tap(rig, In { b: true, ..In::default() })),
+                ("far left", |rig| {
+                    let start = rig.at;
+                    let right = rig.menu.history.as_ref().map(|h| h.menu.frame().axes[0]).unwrap_or([1.0, 0.0, 0.0]);
+                    for k in 1..=40 {
+                        rig.at = [0, 1, 2].map(|c| start[c] - right[c] * 0.005 * f64::from(k));
+                        frame(rig, In::default());
+                    }
+                    rig.at = start;
+                    frame(rig, In::default());
+                }),
+                ("far right", |rig| {
+                    let start = rig.at;
+                    let right = rig.menu.history.as_ref().map(|h| h.menu.frame().axes[0]).unwrap_or([1.0, 0.0, 0.0]);
+                    for k in 1..=40 {
+                        rig.at = [0, 1, 2].map(|c| start[c] + right[c] * 0.005 * f64::from(k));
+                        frame(rig, In::default());
+                    }
+                    rig.at = start;
+                    frame(rig, In::default());
+                }),
+                ("X in the list (no Browser menu), then the click", |rig| {
+                    tap(rig, In { x: true, ..In::default() });
+                    assert!(rig.menu.open.is_none() && rig.menu.history.is_some(), "X: still the History list");
+                    tap(rig, In { click: true, ..In::default() });
+                }),
+            ];
+            type Before = (&'static str, fn(&mut Rig));
+            let befores: [Before; 9] = [
+                ("nothing", |_| {}),
+                ("a jump with A", |rig| tap(rig, In { a: true, ..In::default() })),
+                ("a jump with X", |rig| tap(rig, In { x: true, ..In::default() })),
+                ("a jump with the left trigger", |rig| tap(rig, In { left_trigger: 1.0, ..In::default() })),
+                ("the right trigger", |rig| tap(rig, In { trigger: 1.0, ..In::default() })),
+                ("a long press of X", |rig| {
+                    for _ in 0..90 {
+                        frame(rig, In { x: true, ..In::default() });
+                    }
+                    frame(rig, In::default());
+                }),
+                ("a long press", |rig| {
+                    for _ in 0..90 {
+                        frame(rig, In { a: true, ..In::default() });
+                    }
+                    frame(rig, In::default());
+                }),
+                ("a held stick", |rig| {
+                    for _ in 0..60 {
+                        frame(rig, In { stick: [-1.0, 0.0], ..In::default() });
+                    }
+                    frame(rig, In::default());
+                }),
+                ("X something else's while open", |rig| frame(rig, In { x_else: true, ..In::default() })),
+            ];
+            for (route, close) in routes {
+                for (before, prepare) in befores {
+                    let mut rig = Rig::new(bodies);
+                    for round in 0..3 {
+                        tap(&mut rig, click);
+                        assert!(open(&rig), "{bodies} bodies, round {round}, {route} after {before}: the click opens it");
+                        prepare(&mut rig);
+                        for _ in 0..20 {
+                            frame(&mut rig, In::default());
+                        }
+                        assert!(open(&rig), "{bodies} bodies, round {round}, {route} after {before}: still open before closing");
+                        close(&mut rig);
+                        for _ in 0..5 {
+                            frame(&mut rig, In::default());
+                        }
+                        assert!(
+                            !open(&rig) && rig.menu.open.is_none(),
+                            "{bodies} bodies, round {round}, {route} after {before}: closed (History {}, Browser {}, click_was {})",
+                            open(&rig),
+                            rig.menu.open.is_some(),
+                            rig.menu.click_was
+                        );
+                    }
+                }
+            }
+        }
+        // What each press does in the list: the left X and the left trigger go to the row the hand
+        // is on as the right A does, and held long to the newest step; the right trigger does
+        // nothing.
+        let mut rig = Rig::new(3);
+        let steps = |rig: &Rig| (rig.h.app.session.undo.len(), rig.h.app.session.redo.len());
+        let settle = |rig: &mut Rig| {
+            for _ in 0..20 {
+                frame(rig, In::default());
+                rig.h.settle();
+            }
+        };
+        tap(&mut rig, click);
+        assert!(open(&rig));
+        let (done, _) = steps(&rig);
+        assert!(done >= 2, "a history to go through: {done} steps");
+        let start = rig.at;
+        let to_row = |rig: &mut Rig, rows: f64| {
+            rig.at = [start[0], start[1] - ROW * rows, start[2]];
+            for _ in 0..30 {
+                frame(rig, In::default());
+            }
+        };
+        // The hand one row down: the step before the newest.
+        to_row(&mut rig, 1.2);
+        assert_eq!(rig.menu.history.as_ref().map(|h| h.menu.item()), Some(1), "on the step before the newest");
+        tap(&mut rig, In { trigger: 1.0, ..In::default() });
+        settle(&mut rig);
+        assert_eq!(steps(&rig), (done, 0), "the right trigger does nothing");
+        tap(&mut rig, In { x: true, ..In::default() });
+        settle(&mut rig);
+        assert_eq!(steps(&rig), (done - 1, 1), "X: back to that step (the newest undone)");
+        // The row above the line (the step undone): the left trigger redoes it.
+        to_row(&mut rig, 0.0);
+        assert_eq!(rig.menu.history.as_ref().map(|h| h.menu.item()), Some(0));
+        tap(&mut rig, In { left_trigger: 1.0, ..In::default() });
+        settle(&mut rig);
+        assert_eq!(steps(&rig), (done, 0), "the left trigger: on to it");
+        // X held long: to the newest step from two back.
+        to_row(&mut rig, 2.2);
+        tap(&mut rig, In { a: true, ..In::default() });
+        settle(&mut rig);
+        assert_eq!(steps(&rig), (done - 2, 2), "A: two back");
+        for _ in 0..90 {
+            frame(&mut rig, In { x: true, ..In::default() });
+        }
+        frame(&mut rig, In::default());
+        settle(&mut rig);
+        assert_eq!(steps(&rig), (done, 0), "X held long: everything redone");
+        assert!(open(&rig), "the list stays open throughout");
     }
 
     /// The left X shows the menu at the hand as it goes down, and the next press hides it as it
