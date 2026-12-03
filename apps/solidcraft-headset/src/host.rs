@@ -68,6 +68,9 @@ pub fn run(
     mut life: impl FnMut() -> Option<Life>,
 ) -> Result<(), solidcraft_xr::Error> {
     solidcraft_engine::kernel::start();
+    // As the desktop app: each design's work runs with its own "Certify geometry" (off for new
+    // designs, several times faster blends); without it every design certifies.
+    solidcraft_engine::kernel::rigor::follow_designs();
     let (mut vr, gpu) = solidcraft_vr_ui::open_with(&solidcraft_vr_ui::headset_device)?;
     if let Some(files) = icons {
         vr.load_icon_models(files);
