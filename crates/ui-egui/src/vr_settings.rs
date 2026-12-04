@@ -126,7 +126,7 @@ impl Binding {
 
 /// The layout of the buttons the defaults are for: saved settings of an older layout get the
 /// buttons (and the stick) of this one once, the rest kept.
-pub const LAYOUT: u32 = 12;
+pub const LAYOUT: u32 = 13;
 
 /// One hand's controller moved by hand on top of where the VR software puts it (its grip): its
 /// model, and what stands around it (the grab sphere, the tool arc's hovered name) with it, about
@@ -300,6 +300,9 @@ pub const ARC_COLUMN: usize = 8;
 /// The most characters a tab's or a command's id keeps in a kept tool arc layout.
 pub const ID_CHARS: usize = 128;
 
+/// The most favourite tools kept ([`VrSettings::quick_tool_list`]).
+pub const QUICK_TOOLS: usize = 4;
+
 /// One tool of a kept tool arc row: its command, and the commands in its column above it and
 /// below it, nearest the row first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -343,6 +346,20 @@ pub enum OriginStyle {
     /// one quarter of each filled into the inside corner of a room, named in it.
     #[default]
     Corner,
+}
+
+/// Which of a hand's inputs is its trigger and which its lower face button (`vr-ui`'s
+/// `control_mode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlMode {
+    /// The controller as it is: the triggers point, draw and hold; A and X are buttons.
+    #[default]
+    A,
+    /// Each hand's trigger and lower face button swapped (A and the right trigger, X and the
+    /// left): a face button let go does not move the controller as a trigger does, and a shape
+    /// is drawn by presses alone (`vr-ui`'s `sketch_draw`).
+    B,
 }
 
 /// What the ray lights and Select takes with no tool running (docs/vr.md, "Selecting").
@@ -745,6 +762,19 @@ pub struct VrSettings {
     pub select_filter: SelectFilter,
     /// How the standalone headset draws the design Origin's planes ([`OriginStyle`]).
     pub origin_style: OriginStyle,
+    /// Which input is the trigger and which the lower face button ([`ControlMode`]); missing in
+    /// settings saved before it: A.
+    pub control_mode: ControlMode,
+    /// The favourite tools of a sketch are picked by a slide of the right thumb between the thumb
+    /// rest and A (`vr-ui`'s `quick_tools`); missing in settings saved before it: off.
+    pub quick_tools: bool,
+    /// Sizes can be said aloud where the headset has a speech recogniser: the right thumb held
+    /// on its rest opens the microphone (`vr-ui`'s `spoken_sizes`); missing in settings saved
+    /// before it: on.
+    pub speech: bool,
+    /// Those tools, in their order (entries of the sketch's tool ring, at most [`QUICK_TOOLS`]):
+    /// set in the headset. Fewer than two that the ring has: the headset's own first ones.
+    pub quick_tool_list: Vec<String>,
     /// How far off the ray it still takes a corner or an edge, as a factor on the ray's own reach
     /// (docs/vr.md, "Selecting": 1 is 0.92° for an edge and 1.07° for a corner); missing in
     /// settings saved before it: 1.
@@ -1009,6 +1039,10 @@ impl Default for VrSettings {
             handles: true,
             select_filter: SelectFilter::All,
             origin_style: OriginStyle::Corner,
+            control_mode: ControlMode::A,
+            quick_tools: false,
+            speech: true,
+            quick_tool_list: Vec::new(),
             select_reach: 1.0,
             tangent_chain: TangentChain::Automatic,
             tool_in_hand: true,
@@ -1160,6 +1194,8 @@ impl VrSettings {
         if self.layout < 12 {
             self.view_snap_debug = d.view_snap_debug;
         }
+        // Layout 13: the settings of the trigger scroll wheel, tried and taken out again (settings
+        // saved with it are at 13).
         self.layout = self.layout.max(LAYOUT);
     }
 
@@ -1233,6 +1269,9 @@ impl VrSettings {
                 id(home);
             }
         }
+        // The favourite tools: at most as many as are kept, each an id.
+        self.quick_tool_list.truncate(QUICK_TOOLS);
+        self.quick_tool_list.iter_mut().for_each(id);
     }
 
     /// The settings with every number in its range, and every list cut to what the settings can
@@ -1302,7 +1341,22 @@ impl VrSettings {
 pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let tr = |k: &str| solidcraft_ui_text::tr(k).to_string();
     // Older layouts were migrated when the settings were read (`VrSettings::from_saved`).
-    ui_kit::settings_section(ui, "vr_buttons", &tr("prefs.vr.sec_buttons"), |ui| buttons(app, ui));
+    ui_kit::settings_section(ui, "vr_buttons", &tr("prefs.vr.sec_buttons"), |ui| {
+        // Which input is the trigger and which the lower face button (`ControlMode`), first: the
+        // buttons below are named as the controller has them, and mode B swaps what they read.
+        let s = &mut app.preferences.vr;
+        segments(ui, &tr("prefs.vr.control_mode"), &[tr("prefs.vr.control_mode_a"), tr("prefs.vr.control_mode_b")], &mut s.control_mode, &[ControlMode::A, ControlMode::B]);
+        ui_kit::text(ui, &tr("prefs.vr.control_mode_hint"), ui_kit::Text::Hint("vr_control_mode"));
+        // The favourite tools by a slide of the right thumb (`vr-ui`'s `quick_tools`): off out of
+        // the box.
+        ui_kit::checkbox(ui, &tr("prefs.vr.quick_tools"), &mut s.quick_tools);
+        ui_kit::text(ui, &tr("prefs.vr.quick_tools_hint"), ui_kit::Text::Hint("vr_quick_tools"));
+        // Sizes said aloud (`vr-ui`'s `spoken_sizes`): on out of the box; it does something only
+        // where the headset has a speech recogniser.
+        ui_kit::checkbox(ui, &tr("prefs.vr.speech"), &mut s.speech);
+        ui_kit::text(ui, &tr("prefs.vr.speech_hint"), ui_kit::Text::Hint("vr_speech"));
+        buttons(app, ui);
+    });
     ui_kit::settings_section(ui, "vr_select", &tr("prefs.vr.sec_select"), |ui| select_settings(&mut app.preferences.vr, ui));
     ui_kit::settings_section(ui, "vr_tool_arc", &tr("prefs.vr.tool_arc"), |ui| arc_layouts(app, ui));
     ui_kit::settings_section(ui, "vr_display", &tr("prefs.vr.sec_display"), |ui| display_settings(app, ui));

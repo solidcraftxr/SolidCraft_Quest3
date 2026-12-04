@@ -12,6 +12,11 @@ workflows are removed from this copy (Section 5, item 11). The commit after it a
 The fork's own commits carry the project's contact address; their hashes here are the current
 ones.
 
+A further commit of 2026-12-05 ("VR: control mode B, favourite tools, the tool at the laser's
+end, sizes said aloud") is described in Sections 3.15 to 3.18, in the notes it adds to Sections
+3.5 and 3.13, and in Section 5, item 12. Of upstream's own files it touches only `Cargo.lock`.
+The counts in Sections 1 and 2 are not redone for it.
+
 Readers: developers who know SolidCraft but have not seen this fork. Section 2 is the checklist
 for every upstream upgrade.
 
@@ -796,6 +801,15 @@ and from `docs/vr.md`.
 - **Dimension scrub through zero** (`1aa1b6359`): a value followed through zero keeps going in
   the hand's direction. Before, it was re-measured on the flipped geometry. Tests were added.
 - **Finish:** finishing an untouched sketch cancels it (Section 4).
+- **Since the 2026-12-05 commit:**
+  - The right A puts down the next point of a shape under way, and ends a press the trigger
+    still holds as letting go would.
+  - A Trim drag leaves a dashed trail and shows the pieces it would remove before the trigger is
+    let go. Its path is what SolidCraft's own Trim Along Path takes (`sketch.trim.path`), and the
+    pieces are trimmed in one undo step.
+  - A size given to the shape under way is kept and becomes its dimension (`set_size`), which
+    sizes said aloud use (Section 3.18).
+  - Control mode B, the favourite tools and the figure at the laser's end: Sections 3.15 to 3.17.
 
 **Design decisions:**
 - Every shape is its own tool's command, one undo step, using the desktop's inference and snaps.
@@ -934,6 +948,9 @@ desktop request plus `vr.state` and scripted hands.
 - The default store label is "VR CAD (alpha)".
 - Since `1d830f738a` the everyday manifest targets API 34 as the store package does (minimum 32).
   The manifest lists `quest2|questpro|quest3|quest3s`.
+- Since the 2026-12-05 commit, `SOLIDCRAFT_HEADSET_SPEECH_LIBS` names a folder of the speech
+  recogniser's arm64 libraries: set, the app is built with its `speech` feature and the
+  libraries are packed beside it (Section 3.18). Not set, the package is built as before.
 
 ### 3.14 Experimental: simulated eye-tracking pointer
 
@@ -956,6 +973,108 @@ option off nothing changes.
 pointing by eye would feel like on a headset with eye tracking of about 1 degree accuracy,
 using the head's direction as a stand-in for the eyes, with the controller's buttons acting on
 what is looked at.
+
+### 3.15 Control mode B and the sketch keys
+
+**Files:** `crates/vr-ui/src/control_mode.rs` (new), `ControlMode` in `vr_settings.rs`, drawing
+by presses in `crates/vr-ui/src/sketch_draw.rs`, and the strings in
+`assets/locales/pending/vr-control-mode.json` and `vr-sketch-keys.json`.
+
+**What it does for the user:** Preferences › XR › VR › Buttons › Control mode. Mode A is the
+controller as it is. In mode B:
+- on each hand the trigger and the lower face button (A on the right, X on the left) change
+  places;
+- a shape is drawn by presses alone: one press starts it, each further press puts its next point
+  down, and a line is one line (no polyline);
+- in an open sketch the right trigger held snaps what is drawn, dragged or changed to the unit
+  steps, the left trigger held keeps the point off the sketch's other elements, and X while a
+  shape is drawn makes it construction geometry or normal again.
+
+The right B held in a sketch accepts as Y does, so the right hand can finish a sketch by itself.
+That B acts when it is let go, so a hold never goes back a step first.
+
+**Reason:** letting go of a trigger moves the controller a little, and letting go of a face
+button hardly does.
+
+**Design decision:** the swap is made in one place, where the controllers are read
+(`ControlMode::apply`), so no other code knows of it.
+
+**Tried and removed:** the finger's slide along the right trigger read as a scroll wheel that
+picks the sketch tool (2026-12-04). The sensor could not be read reliably enough in the hand.
+Settings layout 13 is left over from that trial.
+
+### 3.16 Favourite tools by a thumb slide
+
+**Files:** `crates/vr-ui/src/quick_tools.rs` (new), `quick_tools` and `quick_tool_list` in
+`vr_settings.rs`, and `assets/locales/pending/vr-quick-tools.json`.
+
+**What it does for the user:** Preferences › XR › VR › Buttons › Favourite tools by a thumb
+slide, off by default. In a sketch:
+- the right thumb sliding from the thumb rest onto A puts the next favourite tool in hand, and
+  from A onto the thumb rest the one before;
+- for a moment after a slide the tool ring shows the favourites in their order;
+- a double click of the right stick sets them: the stick picks a tool, a click keeps it, and a
+  double click (or the fourth tool kept) ends it. Two to four tools are kept.
+
+**Reason:** the eyes stay on the drawing while the tool changes.
+
+### 3.17 The tool at the laser's end
+
+**Files:** `crates/vr-ui/src/laser_tip.rs` (new).
+
+**What it does for the user:** in a sketch, a small figure of the tool in hand lies at the end
+of the right laser:
+- flat on the surface the laser is on, in the laser's colour, see-through, with the laser as its
+  stem;
+- Select is a small solid arrow head along the laser;
+- where the point is snapped, the laser's end shows a small white dot (onto a line) or a small
+  white square (onto a point). A dragged point shows the same marks; the mark the drag drew in
+  the accent is gone.
+
+**Reason:** the tool ring at the controller is seldom looked at while drawing.
+
+### 3.18 Sizes said aloud
+
+**Files:**
+- `crates/vr/src/spoken.rs` (new): the words read as sizes.
+- `crates/vr-ui/src/spoken_sizes.rs` (new): the sizes put into the shape's size boxes.
+- `apps/solidcraft-headset/src/speech.rs` (new): the microphone and the recogniser, on a thread
+  of their own.
+- `set_size` in `crates/ui-egui/src/vr_sketch_draw.rs`, the microphone on the belt in
+  `crates/vr-ui/src/sign.rs`, `speech` in `vr_settings.rs`, and
+  `assets/locales/pending/vr-spoken-sizes.json`.
+
+**What it does for the user:** Preferences › XR › VR › Buttons › Say sizes aloud, on by default.
+It does something only in a package built with the recogniser.
+- Sizes said while the press that starts a shape is held, or with the right thumb on the thumb
+  rest, go into the size boxes of the shape under way ("33 by 20 millimetres", "radius 5"), as
+  if typed there. Put down, they are the shape's dimensions.
+- A size named in the words goes into the box of that name. An unnamed size goes into the first
+  free box it fits. Sizes said with no shape under way wait a short time for the next one.
+- While the microphone is open, the belt's resting circle turns into a microphone that shows the
+  level and the words heard.
+
+**How it is built:**
+- The recogniser is sherpa-onnx (the crate `sherpa-onnx`, 2.0.3) with a whole-clip transducer
+  model, and the microphone is read with `cpal`. Both are optional dependencies behind the app's
+  `speech` feature, on Android only.
+- `cargo xtask headset build` turns the feature on when `SOLIDCRAFT_HEADSET_SPEECH_LIBS` is set
+  (Section 3.13). The recogniser's crate links the libraries in that folder and downloads none.
+- The model is not in the package. The app reads `encoder.onnx`, `decoder.onnx`, `joiner.onnx`
+  and `tokens.txt` from the folder `speech` of its external files folder, put there with
+  `adb push`. With no model there, nothing listens.
+- The everyday manifest asks for `RECORD_AUDIO`.
+
+**Design decisions:**
+- Speech is recognised on the headset. What the microphone hears is kept nowhere and sent
+  nowhere.
+- The microphone is open only during the two holds above.
+- The words are read as sizes by rules (`spoken.rs`), with no language model. A recogniser's
+  words are never trusted: what is not understood is passed over.
+- A frame never waits for the microphone or the recogniser.
+
+**Not in the repository:** the recogniser's libraries, its model, and the owner's trials of
+recognisers and of understanding whole spoken commands.
 
 ---
 
@@ -1069,6 +1188,19 @@ on 2026-12-01: the targeted test suites, clippy and fmt were green, about 925 te
       merge, workflow files changed upstream show as "deleted by us": keep them deleted
       (`git rm -r .github/workflows`).
     - PR #18712's 24 commits should stay intact under the fork's own.
+12. **The 2026-12-05 commit** (Sections 3.15 to 3.18) is fast-lane work as well.
+    - Tests: 25 were added, 15 in the new files and 10 in existing ones. Whether they and the
+      older tests pass is not verified at this commit.
+    - Strings: 4 more pending files with 18 strings, English only.
+    - `docs/vr.md` describes none of it.
+    - New dependencies: `cpal` and `sherpa-onnx` bring about 40 more package entries into
+      `Cargo.lock`. `cargo xtask licences --check` was not run, and no licence rows were added.
+    - The recogniser's prebuilt libraries and its model come from outside the repository. Their
+      sources and licences are not yet recorded in it.
+    - The app does not ask for the microphone permission itself. On a development headset it is
+      granted over adb.
+    - The store manifest keeps `RECORD_AUDIO`, whether or not the package is built with speech:
+      only the network permission is taken out of it.
 
 ---
 

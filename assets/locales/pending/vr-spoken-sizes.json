@@ -1,0 +1,9 @@
+{
+  "en": {
+    "prefs.vr.speech": "Say sizes aloud",
+    "prefs.vr.speech_hint": "Say the sizes (“33 by 20 millimetres”, “radius 5”) while holding the press that starts a shape, or with the right thumb on the thumb rest: they go into the shape. The microphone is open only meanwhile, and the circle on the belt turns into a microphone to show it.",
+    "vr.spoken_none": "No size heard in “{words}”",
+    "vr.spoken_nothing": "Nothing heard",
+    "vr.spoken_waiting": "Sizes kept for the next shape"
+  }
+}

@@ -387,8 +387,16 @@ fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str), store: Opt
 
     let mut c = crate::cargo();
     c.args(["ndk", "-t", "arm64-v8a", "-P", API, "build", "-p", "solidcraft-headset", "--lib", "--profile", profile]);
-    if store.is_some() {
-        c.args(["--features", "store"]);
+    // The speech recogniser (apps/solidcraft-headset/src/speech.rs) is built in when the build
+    // is told where its Android libraries are.
+    let speech = speech_libraries()?;
+    let features: Vec<&str> = [store.is_some().then_some("store"), (!speech.is_empty()).then_some("speech")].into_iter().flatten().collect();
+    if !features.is_empty() {
+        c.args(["--features", &features.join(",")]);
+    }
+    // The recogniser's crate links the libraries in that folder, and fetches none itself.
+    if let Some(dir) = speech.first().and_then(|(_, path)| path.parent()) {
+        c.env("SHERPA_ONNX_LIB_DIR", dir);
     }
     c.env("ANDROID_NDK_HOME", &tools.ndk).env("ANDROID_HOME", &tools.sdk);
     crate::run(c, "cargo ndk build -p solidcraft-headset (arm64 Android; `cargo install cargo-ndk` if it is missing)")?;
@@ -418,7 +426,9 @@ fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str), store: Opt
     crate::run(c, "aapt2 link (the manifest)")?;
 
     let unaligned = work.join("unaligned.apk");
-    let libraries: [(&str, &Path); 2] = [(&format!("lib/arm64-v8a/{LIBRARY}"), &library), ("lib/arm64-v8a/libopenxr_loader.so", &loader)];
+    let mut libraries: Vec<(String, &Path)> = vec![(format!("lib/arm64-v8a/{LIBRARY}"), &library), ("lib/arm64-v8a/libopenxr_loader.so".to_string(), &loader)];
+    libraries.extend(speech.iter().map(|(name, path)| (format!("lib/arm64-v8a/{name}"), path.as_path())));
+    let libraries: Vec<(&str, &Path)> = libraries.iter().map(|(name, path)| (name.as_str(), *path)).collect();
     pack(&base, &unaligned, &libraries, &icon_assets(root)?)?;
     let aligned = work.join("aligned.apk");
     let mut c = Command::new(tools.tool("zipalign"));
@@ -442,6 +452,32 @@ fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str), store: Opt
     c.arg(&apk).arg(&aligned);
     crate::run(c, "apksigner sign (the Android debug key; needs Java 11 or later: set JAVA_HOME)")?;
     Ok(apk)
+}
+
+/// The variable naming the folder of the speech recogniser's Android libraries (arm64 `.so`
+/// files): set, the app is built with its `speech` feature and they are packed beside it.
+const SPEECH_LIBS: &str = "SOLIDCRAFT_HEADSET_SPEECH_LIBS";
+
+/// The speech recogniser's libraries (file name, path), in the order of their names; none when
+/// [`SPEECH_LIBS`] is not set.
+fn speech_libraries() -> Result<Vec<(String, PathBuf)>, String> {
+    let Some(dir) = std::env::var_os(SPEECH_LIBS).filter(|dir| !dir.is_empty()).map(PathBuf::from) else {
+        return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(&dir).map_err(|e| at(&dir, e))? {
+        let path = entry.map_err(|e| at(&dir, e))?.path();
+        if path.extension().is_some_and(|e| e == "so")
+            && let Some(name) = path.file_name().and_then(|n| n.to_str())
+        {
+            found.push((name.to_string(), path.clone()));
+        }
+    }
+    if found.is_empty() {
+        return Err(format!("headset: {SPEECH_LIBS} names {}, which holds no .so file", dir.display()));
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// Install `apk` on the headset connected over USB.

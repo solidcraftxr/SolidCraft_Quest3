@@ -72,7 +72,7 @@ fn run() -> ExitCode {
     }
     let options = control::Options { port, listen_file: None };
     let icons = icon_files();
-    let ran = match host::spawn(move || host::run(dirs, options, icons, || None)) {
+    let ran = match host::spawn(move || host::run(dirs, options, icons, None, || None)) {
         Ok(frames) => frames.join(),
         Err(e) => {
             solidcraft_engine::note!("SolidCraft headset: no thread for the frames: {e}");

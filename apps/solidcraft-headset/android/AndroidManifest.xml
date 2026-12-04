@@ -25,6 +25,11 @@
          computer's connection to it. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Sizes said aloud (src/speech.rs): the microphone, open only while the press that starts
+         a shape is held or the right thumb is on its rest. What it hears is read on the headset
+         and goes nowhere else. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- The Khronos OpenXR loader finds the headset's runtime through its broker (as the
          loader's own manifest asks). -->
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />

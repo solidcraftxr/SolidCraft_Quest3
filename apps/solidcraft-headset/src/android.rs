@@ -55,13 +55,19 @@ fn android_main(app: AndroidApp) {
             control::Options::default()
         }
     };
+    // Sizes said aloud (`speech`): the recogniser's model is read from the folder `speech` of the
+    // external files folder, where `adb push` puts it; with none there nothing listens.
+    #[cfg(feature = "speech")]
+    let speech = app.external_data_path().and_then(|files| crate::speech::start(files.join("speech")));
+    #[cfg(not(feature = "speech"))]
+    let speech = None;
     let (tell, news) = mpsc::channel();
     let icons = icon_files(&app);
     let frames = host::spawn(move || {
         if let Some(dirs) = &dirs {
             solidcraft_engine::recovery::use_app_dirs(dirs.data.clone(), dirs.cache.clone());
         }
-        host::run(dirs, options, Some(icons), move || news.try_recv().ok())
+        host::run(dirs, options, Some(icons), speech, move || news.try_recv().ok())
     });
     let frames = match frames {
         Ok(frames) => frames,

@@ -48,6 +48,7 @@ mod arc_workings;
 mod belt;
 mod browser_menu;
 mod confirm;
+mod control_mode;
 mod controllers;
 mod display;
 mod gpu_time;
@@ -56,12 +57,14 @@ mod grab_sphere;
 mod handles;
 mod inputs;
 mod labels;
+mod laser_tip;
 mod model_depth;
 mod number_scrub;
 mod options;
 mod origin_widget;
 mod panel;
 mod pull_off;
+mod quick_tools;
 mod remote;
 mod round;
 mod select;
@@ -69,6 +72,7 @@ mod sign;
 mod sketch_draw;
 mod sketch_edit;
 mod sphere_veil;
+mod spoken_sizes;
 mod switches;
 mod tune;
 mod window_frame;
@@ -270,6 +274,25 @@ pub struct Vr {
     ring_focus: Option<f64>,
     /// Each hand's stick: left undoes, right redoes.
     flicks: [Flick; 2],
+    /// The control mode's swap of each trigger with its lower face button (`control_mode`).
+    control_mode: control_mode::ControlMode,
+    /// The right B held in a sketch: the left Y (`control_mode::BackHold`).
+    back_hold: control_mode::BackHold,
+    /// The triggers and X in an open sketch in mode B (`control_mode::SketchKeys`).
+    sketch_keys: control_mode::SketchKeys,
+    /// Sizes said aloud, going into the shape being drawn (`spoken_sizes`).
+    spoken: spoken_sizes::SpokenSizes,
+    /// While the microphone is open, its level as the belt's resting circle shows it
+    /// (`belt_boards`), and how far that circle has turned into the microphone (0 to 1).
+    mic: Option<f64>,
+    mic_turned: f64,
+    /// The favourite tools: the right thumb's slides and the right stick's clicks (`quick_tools`).
+    quick: quick_tools::QuickTools,
+    /// Control mode B: the trigger (the right A there) as the frame before had it, and where the
+    /// right hand aimed as it went down on a finished sketch (the hold that edits it is given up
+    /// once the hand has moved on: a pull or a drawing).
+    sketch_hold_was: bool,
+    sketch_hold_from: Option<Pose>,
     /// A number changed by moving the hand (`number_scrub`).
     scrub: number_scrub::NumberScrub,
     /// The running tool's handles on the model: its values pulled by hand (`handles`).
@@ -1381,6 +1404,15 @@ impl Vr {
             ring_settings: [0.0; 7],
             ring_focus: None,
             flicks: Default::default(),
+            control_mode: Default::default(),
+            back_hold: Default::default(),
+            sketch_keys: Default::default(),
+            spoken: Default::default(),
+            mic: None,
+            mic_turned: 0.0,
+            quick: Default::default(),
+            sketch_hold_was: false,
+            sketch_hold_from: None,
             scrub: Default::default(),
             handles: Default::default(),
             round: Default::default(),
@@ -1614,6 +1646,19 @@ impl Vr {
         self.head_watch.pause();
     }
 
+    /// The words a speech recogniser hears come through `words` from now on, each message what
+    /// was said in one go: in a sketch the sizes in them go into the shape being drawn
+    /// (`spoken_sizes`); a message's flag says its words are settled (read at a pause or at the
+    /// end), and until then they are only shown as they are said. The recogniser runs on its own
+    /// thread; the frame only reads what is
+    /// there, and tells that thread through `listen` when to open the microphone (true: a press
+    /// draws, or the right thumb is on its rest) and when to close it and read what was said
+    /// (false). `level` is the microphone's level as that thread hears it (the bits of an `f32`,
+    /// the root mean square of its sound), shown on the right controller while it is open.
+    pub fn hear(&mut self, words: std::sync::mpsc::Receiver<(String, bool)>, listen: std::sync::mpsc::Sender<bool>, level: std::sync::Arc<std::sync::atomic::AtomicU32>) {
+        self.spoken.listen(words, listen, level);
+    }
+
     /// The app is closing: the session is asked to end (for at most half a second, so a runtime
     /// that does not answer cannot hold the app open), then goes before the window's device does.
     pub fn shut_down(&mut self) {
@@ -1702,7 +1747,43 @@ impl Vr {
         // The controllers' rays where the settings move and turn them (once, before anything
         // reads the aims; not a scripted hand's own aim), then the hands scripted in their place
         // (`vr.hands`, `remote`).
-        let (real, adjusted) = adjust_aims(session.hands(&frame), &app.preferences.vr);
+        // The control mode first (`control_mode`): in mode B each real controller's trigger and
+        // lower face button change places here, once, so everything after reads them swapped (a
+        // scripted hand is given as what it does, and is not swapped).
+        let raw = session.hands(&frame);
+        let control = app.preferences.vr.control_mode;
+        let (swapped, mode_changed) = self.control_mode.apply(raw, control);
+        // The right B held in a sketch is the left Y (`control_mode::BackHold`).
+        let in_sketch = solidcraft_ui_egui::vr_sketch_edit::in_sketch(app);
+        let (swapped, back_held) = self.back_hold.apply(swapped, in_sketch, self.clock.elapsed().as_secs_f64());
+        if back_held {
+            session.pulse(Hand::Right, Pulse::TICK);
+        }
+        // In an open sketch in mode B (`control_mode::SketchKeys`): the right trigger held is the
+        // unit snap of what is drawn, dragged or changed (as the last frame left it), the left
+        // trigger held keeps the point off the sketch's other elements, and X pressed while a
+        // shape is drawn makes it construction geometry or normal again.
+        let drawing_shape = self.sketch_draw.modifier().is_some();
+        let (swapped, keys) = self.sketch_keys.apply(
+            swapped,
+            control == settings::ControlMode::B && in_sketch,
+            drawing_shape || self.sketch_edit.snaps(),
+            drawing_shape,
+        );
+        self.sketch_draw.free_of_geometry(keys.free_of_geometry);
+        self.sketch_edit.free_of_geometry(keys.free_of_geometry);
+        if keys.construction
+            && let Some(on) = self.sketch_draw.toggle_construction(app)
+        {
+            let said = if on { "vr.item_construction" } else { "vr.item_normal" };
+            self.pointer.say(Hand::Right.index(), solidcraft_ui_text::tr(said).to_string());
+            session.pulse(Hand::Left, Pulse::TICK);
+        }
+        if mode_changed {
+            // What a trigger held is not what holds it now: the roll-back's presses start again.
+            self.rollback = Rollback::default();
+        }
+        let (real, adjusted) = adjust_aims(swapped, &app.preferences.vr);
         self.pointer_adjust = adjusted;
         let hands = self.virtual_hands.apply(real, frame.eyes.as_ref(), self.transform.as_ref(), std::time::Instant::now());
         // The controllers' own models: read beside the frame when the VR software hands them out
@@ -1765,7 +1846,17 @@ impl Vr {
             .collect();
         app.services.vr_passthrough = Some(session.set_passthrough(set.passthrough));
         // The controllers' inputs for the Controller inputs view (`inputs`), as read this frame.
-        app.services.vr_controller_inputs.now = Some(inputs::inputs(&hands, session.interaction_profiles(), session.input_extensions()));
+        // (The controller as it is: a real hand's trigger and button not swapped by mode B.)
+        let mut shown = hands;
+        for (i, hand) in shown.iter_mut().enumerate() {
+            if self.virtual_hands.get(i).is_none()
+                && let Some(real) = raw.get(i)
+            {
+                hand.trigger = real.trigger;
+                hand.primary = real.primary;
+            }
+        }
+        app.services.vr_controller_inputs.now = Some(inputs::inputs(&shown, session.interaction_profiles(), session.input_extensions()));
         // The "pull the headset off" gesture reads the right grip before anything else does; while
         // it holds the grip, the rest of the frame reads it let go (`pull_off`). While the right
         // hand's grab sphere is on something of the design, the grip is the sphere's (`select`).
@@ -1970,6 +2061,7 @@ impl Vr {
                 choice: self.pick_ring.as_ref().and_then(PickRing::choice),
                 dimension: i == grab_sphere::HAND && laser_dimensions,
                 commit,
+                clicks: set.control_mode == settings::ControlMode::B,
                 free: !on_interface(&self.belt, &self.window_hover, &self.options, &self.browser_frame, i)
                     && !self.handles.on(i)
                     && !holding_arc(self.arc.as_ref(), i)
@@ -2584,13 +2676,44 @@ impl Vr {
             if let Some(id) = self.sketch_lit {
                 app.viewport.hover_feature = Some(id);
             }
-            // The hold: A still down, on toward editing; let go early, nothing.
+            // Control mode B: the hold is the trigger's (the right A there), from its press on
+            // the sketch, with nothing else under it (no dialog, belt or window), and only while
+            // the hand stays where it pressed: moved on, the press is a pull or a drawing.
+            let mode_b = set.control_mode == settings::ControlMode::B;
+            let trigger = hands[r].trigger >= solidcraft_xr::input::PRESS;
+            let pressed = trigger && !std::mem::replace(&mut self.sketch_hold_was, trigger);
+            self.sketch_hold_was = trigger;
+            if mode_b
+                && pressed
+                && self.sketch_hold.is_none()
+                && solidcraft_ui_egui::vr_sketch_edit::open(app).is_none()
+                && !solidcraft_ui_egui::vr_tools::confirmable(app)
+                && !on_interface(&self.belt, &self.window_hover, &self.options, &self.browser_frame, r)
+                && !self.buttons[r][GRAB].down
+                && let Some((id, _)) = self.sketch_hovered
+            {
+                self.sketch_hold = Some((id, 0.0));
+                self.sketch_hold_from = hands[r].aim;
+            }
+            let moved_on = mode_b
+                && self.sketch_hold_from.zip(hands[r].aim).is_some_and(|(from, aim)| {
+                    let moved = between(from.position, aim.position);
+                    let turned = from.axes().zip(aim.axes()).map_or(0.0, |(a, b)| vector::dot(a[2], b[2]).clamp(-1.0, 1.0).acos().to_degrees());
+                    moved > solidcraft_vr::tune!(SKETCH_HOLD_STILL_METRES) || turned > solidcraft_vr::tune!(SKETCH_HOLD_STILL_DEGREES)
+                });
+            let holding = if mode_b { trigger && !moved_on } else { self.buttons[r][CONFIRM].down };
+            let hold_seconds = sketch_hold_seconds(mode_b);
+            // The hold: still down, on toward editing; let go early, nothing.
             if let Some((id, held)) = self.sketch_hold.as_mut() {
-                if self.buttons[r][CONFIRM].down && solidcraft_ui_egui::vr_sketch_edit::open(app).is_none() {
+                if holding && solidcraft_ui_egui::vr_sketch_edit::open(app).is_none() {
                     *held += dt;
-                    if *held >= solidcraft_vr::tune!(SKETCH_EDIT_HOLD_SECONDS).max(0.0) {
+                    if *held >= hold_seconds {
                         let id = *id;
                         self.sketch_hold = None;
+                        // The press is no pull or drawing any more (control mode B).
+                        if mode_b {
+                            self.sketch_draw.let_go_all();
+                        }
                         if let Some(name) = solidcraft_ui_egui::vr_browser_menu::edit_feature(app, id) {
                             self.pointer.say(r, name);
                             buzz(session, Hand::Right, confirm::DID);
@@ -2757,10 +2880,12 @@ impl Vr {
                         if applied {
                             buzz(session, hand, Pulse::TICK);
                         }
-                    } else if !busy_drawing && solidcraft_ui_egui::vr_sketch_edit::open(app).is_some() {
+                    } else if !busy_drawing && set.control_mode == settings::ControlMode::A && solidcraft_ui_egui::vr_sketch_edit::open(app).is_some() {
                         // Else the sketch finished, as the left Y finishes it: never while a shape is
                         // under way, a drag, a value's change or a trim's trail goes on, nor by the
-                        // press that applied a relation the drag had waiting.
+                        // press that applied a relation the drag had waiting. Not in control mode B,
+                        // where this press is the right trigger's (the unit snap while drawing): the
+                        // left Y and the right B held finish the sketch there.
                         let (said, pulse) = finish_sketch(app, &mut self.finish_watch);
                         self.pointer.say(i, said);
                         buzz(session, hand, pulse);
@@ -2770,6 +2895,7 @@ impl Vr {
                 }
                 confirm::Press::Nothing
             } else if right_a
+                && set.control_mode == settings::ControlMode::A
                 && !solidcraft_ui_egui::vr_tools::confirmable(app)
                 && !self.browser_menu.holds(browser_menu::HAND)
                 && let Some((id, _)) = self.sketch_hovered
@@ -3019,6 +3145,42 @@ impl Vr {
         if closed {
             self.arc = None;
         }
+        // The favourite tools (`quick_tools`, where the settings turn them on): in a sketch the
+        // right thumb sliding between the thumb rest and A puts the next favourite or the one
+        // before in hand, and a double click of the right stick sets them. Read every frame.
+        {
+            use solidcraft_xr::input::Control;
+            let r = Hand::Right.index();
+            let sensors = hands[r].sensors;
+            let read = quick_tools::Read {
+                on: set.quick_tools && self.sketch_draw.picks_tools(app) && !holding_arc(self.arc.as_ref(), r) && self.save_question.is_none(),
+                free: !self.sketch_draw.commits() && !self.buttons[r][GRAB].down,
+                rest: sensors.is_on(Control::ThumbrestTouch),
+                a: sensors.is_on(Control::PrimaryTouch),
+                click: hands[r].stick_click,
+                now,
+            };
+            let did = self.quick.step(app, &mut self.sketch_draw, read);
+            if let Some(said) = did.said {
+                self.pointer.say(r, said);
+            }
+            if let Some(pulse) = did.pulse {
+                buzz(session, Hand::Right, pulse);
+            }
+        }
+        // Speech (`spoken_sizes`, where the settings turn it on): the microphone is open while
+        // the right trigger holds the press that starts a shape (no other press of it), and
+        // while the right thumb is on its rest, anywhere; the belt's resting circle shows it
+        // open, how loud what it hears is, and the words.
+        {
+            use solidcraft_xr::input::Control;
+            let sensors = hands[Hand::Right.index()].sensors;
+            let elsewhere = [Control::PrimaryTouch, Control::SecondaryTouch, Control::StickTouch].into_iter().any(|control| sensors.is_on(control));
+            let rest = spoken_sizes::SpokenSizes::thumb_opens() && sensors.is_on(Control::ThumbrestTouch);
+            self.spoken.hold(set.speech && self.sketch_draw.pressing(), set.speech && rest, elsewhere, now);
+            self.mic = self.spoken.level(now);
+            self.mic_turned = self.spoken.turned(now);
+        }
         // The sticks. A hand holding the model leaves them as they are with nothing held: they
         // neither move nor turn it (the hands do that). Left and right undo and redo (when set).
         // Every stick is read every frame, so a push made while it did something else does not
@@ -3189,7 +3351,7 @@ impl Vr {
                     (None, Some((redo, at, again))) if held_out && (x > 0.0) == redo => {
                         let delay = solidcraft_vr::tune!(STICK_UNDO_REPEAT_DELAY);
                         let wait = if again { solidcraft_vr::tune!(STICK_UNDO_REPEAT_EVERY).max(0.05) } else { delay };
-                        if delay > 0.0 && now - at >= wait {
+                        if delay > 0.0 && now - at >= wait && app.applying.is_none() {
                             act = Some(redo);
                             self.undo_held = Some((redo, now, true));
                         }
@@ -3322,7 +3484,11 @@ impl Vr {
             let dir = back.map(|v| -v);
             options_hits[i] = self.options.hit(aim.position, dir);
             if let Some(layout) = layout.as_ref() {
-                let bubble = layout.hit(aim.position, dir);
+                // While the belt's resting circle shows the open microphone (and the words a
+                // moment after), no ray is on the belt: it neither lights nor opens, and the ray
+                // goes on to what is behind it.
+                let speaking = layout.morph < 0.05 && self.mic_turned > 0.0;
+                let bubble = layout.hit(aim.position, dir).filter(|_| !speaking);
                 let window = self.browser_frame.hit(aim.position, dir);
                 match (bubble, window) {
                     (Some(b), Some(w)) if w.1 < b.1 => window_hits[i] = Some(w),
@@ -3423,12 +3589,16 @@ impl Vr {
             transform: self.transform.as_ref(),
             hands: &hands,
             pointing: design_hand == Some(Hand::Right.index()),
-            head,
             ball,
             now,
             centre: self.snap_centre,
         };
         let drawn = self.sketch_draw.step(app, &mut self.design_pointer, &mut self.handles, draw);
+        // Sizes said aloud go into the shape being drawn, and are said back at the hand.
+        if let Some(said) = self.spoken.step(app, now) {
+            self.pointer.say(Hand::Right.index(), said);
+            buzz(session, Hand::Right, Pulse::TICK);
+        }
         for (hand, (pulse, said)) in Hand::BOTH.into_iter().zip(drawn.pulses.into_iter().zip(drawn.said)) {
             if let Some(pulse) = pulse {
                 buzz(session, hand, pulse);
@@ -3891,7 +4061,11 @@ impl Vr {
         let readout = readout.map(|(text, at)| (text, layout.as_ref().map_or(at, |l| l.clear_of(at, READOUT_HEIGHT))));
         let mut boards = boards(&self.pointer, &self.selecting.signs(), &held_hands, sticks, words, readout, &set);
         if let Some(layout) = &layout {
-            belt_boards(&mut boards, layout, &self.belt, &belt_state, set.fade);
+            // The open microphone on the belt's resting circle (`spoken_sizes`): its level, the
+            // words being said (which stay a moment once it has closed), and how far the circle
+            // has turned into it.
+            let speech = (self.mic_turned > 0.0).then(|| (self.mic.unwrap_or(0.0), self.spoken.shown_words(now), self.mic_turned));
+            belt_boards(&mut boards, layout, &self.belt, &belt_state, set.fade, speech);
         }
         // Over the stick that sets the snapping, the step it gives now (the centre, at the level
         // the stick holds): while the thumb rests on the stick (its touch sensor; on a controller
@@ -3946,7 +4120,9 @@ impl Vr {
             .as_ref()
             .and_then(|aim| pointer_centre(aim, PointerSet::of(&set, false).start))
             .map(|(centre, axes)| ring_of(&set, centre, axes, false));
-        if let Some(carousel) = self.sketch_draw.carousel(app, now).filter(|_| hand_free)
+        // Just after a slide to a favourite tool the ring shows the favourites (`quick_tools`).
+        let quick = self.quick.carousel(app, &self.sketch_draw, now);
+        if let Some(carousel) = quick.or_else(|| self.sketch_draw.carousel(app, now)).filter(|_| hand_free)
             && let Some((ring, shape)) = ring
         {
             let models = icon_models;
@@ -4068,7 +4244,12 @@ impl Vr {
             let held = held_hands.get(r).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(r)?));
             boards[ARC_LABEL] = held.zip(head.zip(head_up)).and_then(|(held, (eyes, up))| label_board(text, &held, eyes, up, true));
         }
-        let other_words = self.handles.readout().or_else(|| self.sketch_edit.controller());
+        // While the favourite tools are set, which one is being picked (`quick_tools`).
+        let other_words = self
+            .handles
+            .readout()
+            .or_else(|| self.sketch_edit.controller())
+            .or_else(|| self.quick.words(app, &self.sketch_draw).map(|words| (Hand::Right.index(), words)));
         let from_drawing = other_words.is_none() && drawing.is_some();
         let controller_words = other_words.or_else(|| drawing.map(|words| (Hand::Right.index(), words)));
         if boards[ARC_LABEL].is_none()
@@ -4557,7 +4738,7 @@ impl Vr {
         // lying as the surface under it does.
         let armed = self.face_edit.map(|(_, _, held)| held / solidcraft_vr::tune!(FACE_EDIT_HOLD_SECONDS).max(1e-3)).or(self
             .sketch_hold
-            .map(|(_, held)| held / solidcraft_vr::tune!(SKETCH_EDIT_HOLD_SECONDS).max(1e-3)));
+            .map(|(_, held)| held / sketch_hold_seconds(set.control_mode == settings::ControlMode::B).max(1e-3)));
         let cursors: [Cursor; 2] = std::array::from_fn(|i| {
             let held = held_at[i].map(|(at, _)| at);
             let armed = if i == Hand::Right.index() { armed.or(held.map(|_| 0.0)) } else { held.map(|_| 0.0) };
@@ -4651,6 +4832,12 @@ impl Vr {
             origin: origin_marks,
             origin_fills,
             cursors,
+            sketch_laser: solidcraft_ui_egui::vr_sketch_edit::in_sketch(app),
+            tool_tip: self.sketch_draw.tool_shown(app),
+            snap_mark: self.transform.as_ref().and_then(|t| {
+                let drawn = self.sketch_draw.snap_at().map(|(at, point)| (t.apply(at), point, true));
+                drawn.or_else(|| self.sketch_edit.snap_at().map(|(at, point)| (t.apply(at), point, false)))
+            }),
             shells: self.shells,
             tint: self.tint,
             buttons: set.controller_buttons,
@@ -4729,10 +4916,11 @@ const EDIT_TINT_G: f64 = 0.75;
 const EDIT_TINT_B: f64 = 1.0;
 
 /// The left stick held out to the left or right after it undid or redid: after this long
-/// (seconds) it does it again, then every [`STICK_UNDO_REPEAT_EVERY`] while held. 0: off, one step
-/// a push (the stick back near its middle before the next).
-const STICK_UNDO_REPEAT_DELAY: f64 = 0.0;
-const STICK_UNDO_REPEAT_EVERY: f64 = 0.25;
+/// (seconds) it does it again, then every [`STICK_UNDO_REPEAT_EVERY`] while held, as in the
+/// History list (`browser_menu`), and not while a result is still being worked out. 0: off, one
+/// step a push (the stick back near its middle before the next).
+const STICK_UNDO_REPEAT_DELAY: f64 = 0.4;
+const STICK_UNDO_REPEAT_EVERY: f64 = 0.15;
 
 /// The open sketch finished, keeping what is drawn (Finish Sketch), as the desktop finishes it
 /// (`SolveApp::finish_sketch`: where the history after the sketch is rebuilt, off the frame thread,
@@ -4804,6 +4992,24 @@ const FACE_EDIT_HOLD_SECONDS: f64 = 0.15;
 /// Not in a sketch, the right A held this long (seconds) with the right ray on a finished sketch
 /// (a curve, a point or a closed region of it) opens that sketch for editing.
 const SKETCH_EDIT_HOLD_SECONDS: f64 = 0.15;
+
+/// Control mode B: the trigger there (the right A) held this long (seconds) on a finished sketch
+/// opens it for editing, while the hand has moved no further than this (metres) and its ray
+/// turned no further (degrees) since the press: moved on, the press is a pull or a drawing.
+const SKETCH_EDIT_HOLD_SECONDS_B: f64 = 0.4;
+const SKETCH_HOLD_STILL_METRES: f64 = 0.012;
+const SKETCH_HOLD_STILL_DEGREES: f64 = 2.0;
+
+/// How long the hold on a finished sketch is before it opens for editing (seconds), in control
+/// mode B (`mode_b`) or A.
+fn sketch_hold_seconds(mode_b: bool) -> f64 {
+    if mode_b { solidcraft_vr::tune!(SKETCH_EDIT_HOLD_SECONDS_B).max(0.0) } else { solidcraft_vr::tune!(SKETCH_EDIT_HOLD_SECONDS).max(0.0) }
+}
+
+/// The lasers while a sketch is open: a deep green (sRGB, 0 to 1).
+const LASER_SKETCH_R: f64 = 0.094;
+const LASER_SKETCH_G: f64 = 0.580;
+const LASER_SKETCH_B: f64 = 0.278;
 
 /// The hold let go early: how much faster the cursor's ring springs back than it collapsed.
 const FACE_EDIT_SPRING: f64 = 4.0;
@@ -5671,8 +5877,10 @@ struct Board {
 }
 
 /// The belt's bubbles into `out` ([`BELT`] on): its groups (the open one lit), and the open
-/// group's items above it; the one a ray points at bigger.
-fn belt_boards(out: &mut [Option<Board>; BOARDS], layout: &belt::Layout, belt: &belt::Belt, state: &belt::State, fade: f32) {
+/// group's items above it; the one a ray points at bigger. `speech`: the microphone is open (or
+/// has just closed), at this level (0 to 1), with these words said so far, the resting circle
+/// turned this far into it (0 to 1): the circle shows it (`sign::Look::BeltShape`'s `mic`).
+fn belt_boards(out: &mut [Option<Board>; BOARDS], layout: &belt::Layout, belt: &belt::Belt, state: &belt::State, fade: f32, speech: Option<(f64, String, f64)>) {
     let t = solidcraft_theme::Tokens::get();
     let fade = (fade * 100.0).round().clamp(5.0, 100.0) as u8;
     let hovered = |spot: belt::Spot| belt.hover.iter().flatten().any(|(s, _)| *s == spot);
@@ -5704,6 +5912,15 @@ fn belt_boards(out: &mut [Option<Board>; BOARDS], layout: &belt::Layout, belt: &
     // The ring only once work has run a while (`belt::RING_AFTER_SECONDS`), fading in and out.
     let ring_fade = (belt.ring_shown() * 10.0).round().clamp(0.0, 10.0) as u8;
     let (ring, words) = if ring_fade > 0 { (belt.ring, belt.ring_words.clone()) } else { (0, String::new()) };
+    // The open microphone: one more than its level in the picture's steps, and its words in the
+    // ring's number's place.
+    let (mic, mic_in, words) = match speech {
+        Some((level, said, turned)) => {
+            let steps = f64::from(sign::MIC_STEPS);
+            (1 + (level.clamp(0.0, 1.0) * f64::from(sign::MIC_LEVELS)).round() as u8, (turned.clamp(0.0, 1.0) * steps).round().clamp(1.0, steps) as u8, said)
+        }
+        None => (0, 0, words),
+    };
     let look = sign::Look::BeltShape {
         ratio_tenths: ((shape.width / shape.height.max(1e-6)) * 10.0).round().clamp(10.0, 80.0) as u32,
         disc: thousandths(layout.disc),
@@ -5714,6 +5931,8 @@ fn belt_boards(out: &mut [Option<Board>; BOARDS], layout: &belt::Layout, belt: &
         ring_fade,
         handle_lit: held,
         lock,
+        mic,
+        mic_in,
     };
     out[BELT] = Some(Board { text: words, ..panel(look, shape.middle, shape.height) });
     // The open bar's progress strip, its readout and its Cancel (a dot that shows its X while a
@@ -6547,6 +6766,16 @@ struct Scene<'a> {
     /// Each hand's cursor ring (left first): where it stands, which way it lies and whether it is
     /// solid (`Cursor`).
     cursors: [Cursor; 2],
+    /// A sketch is open: the lasers are its green ([`LASER_SKETCH_G`]).
+    sketch_laser: bool,
+    /// The tool in hand in a sketch: its figure stands at the right laser's end in place of the
+    /// cursor's ring (`laser_tip`).
+    tool_tip: Option<&'static str>,
+    /// Where the point being drawn or dragged is snapped (the room), whether onto a point (a
+    /// small white square) or a place on a line (a small white dot), and whether it is the
+    /// drawing's: the tool's figure then stands there too, the mark in its middle
+    /// (`laser_tip::snap`).
+    snap_mark: Option<([f64; 3], bool, bool)>,
     /// How opaque each hand's controller shell is (`Vr::shells`).
     shells: [f32; 2],
     /// Both controllers' tint by mode (`Vr::tint`).
@@ -6907,7 +7136,9 @@ const MARK_VERTICES: usize = marks::MAX_VERTICES
     + sketch_edit::MARK_VERTICES
     + origin_widget::MAX_LINES
     + origin_widget::MAX_FILLS
-    + 2 * CURSOR_RING_VERTICES;
+    + 2 * CURSOR_RING_VERTICES
+    + laser_tip::MAX_VERTICES
+    + laser_tip::SNAP_VERTICES;
 
 /// A running tool's preview in the room: half its width, and how far toward the head it is lifted
 /// off the sketch (metres).
@@ -7394,13 +7625,35 @@ impl Gpu {
         };
         // Most themes give the accent and the primary form colour the same value, so the pressed
         // ray is the ray's own colour brought most of the way to white, not a second token.
-        let ray = linear(t.form_primary);
+        // In a sketch the lasers are its deep green.
+        let srgb = |v: f64| {
+            let v = v.clamp(0.0, 1.0);
+            (if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }) as f32
+        };
+        let ray = if scene.sketch_laser {
+            [srgb(solidcraft_vr::tune!(LASER_SKETCH_R)), srgb(solidcraft_vr::tune!(LASER_SKETCH_G)), srgb(solidcraft_vr::tune!(LASER_SKETCH_B))]
+        } else {
+            linear(t.form_primary)
+        };
         let style = Style { body: linear(t.app_bar), body_held: linear(t.form_primary), ray, ray_pressed: ray.map(|c| c + (1.0 - c) * 0.7) };
         // The hand holding the open tool arc: its ray bent from where it starts to where it points
         // on the arc, in place of its straight ray.
         let mut hands = *scene.hands;
         let arc_ray = scene.arc_pointer.and_then(|(i, to)| Some((hands.get_mut(i)?.aim.take()?, to, scene.held.get(i)?[1])));
-        let mut vertices = marks::marks(&hands, scene.held, scene.reach, scene.ray_length, &style);
+        // The right laser a little shorter where the tool's figure stands in for its end (the
+        // construction line's dashes, `laser_tip`).
+        let mut drawn = scene.reach;
+        let tip_hand = Hand::Right.index();
+        if let (Some(tool), Some(head), Some(aim)) = (scene.tool_tip, scene.head, hands[tip_hand].aim.as_ref())
+            && let Some(end) = marks::ray_end(aim, scene.reach[tip_hand], scene.ray_length)
+        {
+            let cut = laser_tip::cut(tool, head, end);
+            let length = between(aim.position, end);
+            if cut > 0.0 && length > cut {
+                drawn[tip_hand] = Some(length - cut);
+            }
+        }
+        let mut vertices = marks::marks(&hands, scene.held, drawn, scene.ray_length, &style);
         if let (Some((aim, to, pressed)), Some(head)) = (arc_ray, scene.head) {
             marks::bent_ray(&mut vertices, &aim, to, head, marks::ray_colour(pressed, &style));
         }
@@ -7465,9 +7718,27 @@ impl Gpu {
                 let (Some(look), Some(aim), false) = (end.as_ref(), hands[i].aim.as_ref(), bent) else { continue };
                 let cursor = scene.cursors[i];
                 let at = cursor.at.unwrap_or(look.centre);
-                vertices.extend(cursor_ring(head, at, aim.position, look.colour, cursor.armed, cursor.normal));
+                // In a sketch the right laser ends in the figure of the tool in hand, lying on
+                // the surface as the ring does; where the point drawn is snapped, the figure
+                // stands on that place, the snap's mark in its middle.
+                match scene.tool_tip.filter(|_| i == tip_hand) {
+                    Some(tool) => {
+                        let at = match scene.snap_mark {
+                            Some((snapped, _, true)) => snapped,
+                            _ => at,
+                        };
+                        vertices.extend(laser_tip::vertices(tool, head, at, aim.position, look.colour, cursor.normal));
+                    }
+                    None => vertices.extend(cursor_ring(head, at, aim.position, look.colour, cursor.armed, cursor.normal)),
+                }
                 *end = None;
             }
+        }
+        // Where the point drawn or dragged is snapped: a small white dot or square, over the
+        // tool's figure (`laser_tip::snap`).
+        if let (Some((at, point, _)), Some(head)) = (scene.snap_mark, scene.head) {
+            let from = hands[tip_hand].aim.map_or(head, |aim| aim.position);
+            vertices.extend(laser_tip::snap(head, at, from, point, scene.cursors[tip_hand].normal));
         }
         let fills_from = vertices.len().min(MARK_VERTICES);
         vertices.extend(scene.origin_fills.iter().take(origin_widget::MAX_FILLS));

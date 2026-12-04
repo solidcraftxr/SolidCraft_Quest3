@@ -17,6 +17,13 @@
 //!   let go, a press on its first point closing it; another tool takes its next points a press
 //!   each. A tool this started stops once its shape is made, the sketch staying open, so the left
 //!   Y (Undo) undoes it next.
+//! - **The right A** while the trigger holds a press ends it as its release would
+//!   ([`Take::commit`]), and while a shape is under way with the trigger not on it puts the
+//!   shape's next point down where the ray is, as a press and release of the trigger there would:
+//!   a slot's middle line dragged out, A keeps it and A again its width.
+//! - **By presses alone** ([`Take::clicks`], control mode B, where the lower face button is the
+//!   trigger): a press starts a shape and never drags it out; each further press puts its next
+//!   point down where it is let go, and a line is then one line (no polyline).
 //! - **Back.** While a shape is under way (a sketch opening on a face counts) the right B ends it:
 //!   a polyline where it is, another shape's points dropped, and the tool this started stops;
 //!   nothing is undone. [`SketchDraw::take`] takes the press before Back sees it, and keeps B
@@ -117,10 +124,10 @@ const SNAP_HOLD: f64 = 1.5;
 /// first guess, to tune.
 pub(crate) const PULL_METRES: f64 = 0.015;
 
-/// The snap mark in the room: half its width for each metre between it and the head, within
-/// these (metres), as a corner's dot (`select`).
-const MARK_PER_METRE: f64 = 0.012;
-const MARK_HALF: std::ops::RangeInclusive<f64> = 0.004..=0.03;
+/// Drawing by presses alone ([`Take::clicks`]): at 1 a press there starts a shape and its release
+/// never puts the second point down, however far the ray went meanwhile; at 0 a drag draws there
+/// too, as with the trigger.
+const CLICKS_ONLY: f64 = 1.0;
 
 /// For this long after the right stick last picked a tool (seconds) its up and down pick the way
 /// of drawing, as they do while a shape is held or under way; after it they size the grab sphere
@@ -216,19 +223,19 @@ enum Stage {
     Trim,
 }
 
-/// The right trigger held with Trim in hand: where it went down on the sketch's plane and where
-/// the ray was there last frame, whether it has been dragged (past [`TRIM_DRAG_METRES`]), the
-/// trail so far (the design's units), the history's length at the press (the drag's trims fold
-/// into one undo step from there), how many pieces it trimmed and why the last refused one was.
+/// The right trigger held with Trim in hand: where it went down on the sketch's plane, whether
+/// it has been dragged (past [`TRIM_DRAG_METRES`]), its path since (the sketch's plane, what
+/// Trim Along Path takes) and the same as the trail shown (the design's units), the pieces the
+/// path would remove as Trim Along Path's dry run last said (the design's units), and when it
+/// was last asked.
 #[derive(Clone, Debug)]
 struct Trimming {
     start: [f64; 2],
-    last: [f64; 2],
     dragged: bool,
+    path: Vec<[f64; 2]>,
     trail: Vec<[f64; 3]>,
-    depth: usize,
-    cut: usize,
-    refused: Option<String>,
+    removed: Vec<Vec<[f64; 3]>>,
+    asked: f64,
 }
 
 /// Trim in hand: the ray's way on the sketch's plane past which a press is a drag (room metres),
@@ -236,12 +243,18 @@ struct Trimming {
 const TRIM_DRAG_METRES: f64 = 0.01;
 const TRIM_PICK_METRES: f64 = 0.012;
 
+/// A Trim drag's path: how far the ray goes on the sketch's plane before it takes another point
+/// (room metres), and how often at most the pieces it would remove are asked for (seconds; each
+/// asking is a dry run of the command on a copy of the sketch).
+const TRIM_STEP_METRES: f64 = 0.003;
+const TRIM_ASK_SECONDS: f64 = 0.05;
+
 /// The trim's trail: its dashes' length and the gap between them (room metres), how long it takes
 /// to draw back to nothing once let go (seconds), and the most points it keeps.
 const TRIM_DOT_METRES: f64 = 0.004;
 const TRIM_GAP_METRES: f64 = 0.004;
 const TRIM_FADE_SECONDS: f64 = 0.35;
-const TRIM_TRAIL_POINTS: usize = 600;
+const TRIM_TRAIL_POINTS: usize = 2_000;
 
 impl Stage {
     fn name(&self) -> &'static str {
@@ -265,6 +278,8 @@ struct Gesture {
     new: bool,
     /// Let go this frame.
     released: bool,
+    /// Ended by the right A ([`Take::commit`]), not by letting go.
+    committed: bool,
     /// The press, watched for a drag (in the design).
     drag: Option<Drag>,
     /// The ray as the trigger went down (the design's units): where the first point goes.
@@ -320,7 +335,7 @@ struct PullWatch {
 
 impl Gesture {
     fn new(stage: Stage) -> Gesture {
-        Gesture { stage, new: true, released: false, drag: None, from: None, pull: None, decided: None }
+        Gesture { stage, new: true, released: false, committed: false, drag: None, from: None, pull: None, decided: None }
     }
 
     /// Whether the trigger is this gesture's: nothing else reads it (not while it only watches a
@@ -342,8 +357,13 @@ pub(crate) struct Take<'a> {
     pub dimension: bool,
     /// The right A pressed while the trigger holds a drawing, a trim or a press watched for a
     /// pull or a drag ([`SketchDraw::commits`]): the press ends now as its release would end it,
-    /// from this frame's pointer, and the later release does nothing more.
+    /// from this frame's pointer, and the later release does nothing more. Pressed while a shape
+    /// is under way with the trigger not on it: the shape's next point is put down where the
+    /// ray is.
     pub commit: bool,
+    /// Shapes are drawn by presses alone (control mode B: the trigger here is the lower face
+    /// button, which is pressed and let go, not held and dragged; [`CLICKS_ONLY`]).
+    pub clicks: bool,
     /// The hand's ray may start a drawing: it is on no belt, window or handle, and the hand holds
     /// nothing (the tool arc, the section), as the last frame found it.
     pub free: bool,
@@ -369,8 +389,6 @@ pub(crate) struct Step<'a> {
     pub hands: &'a [HandInput; 2],
     /// The right ray points into the design this frame, as the design's pointer.
     pub pointing: bool,
-    /// Where the head is (the room), for the snap mark to face.
-    pub head: Option<[f64; 3]>,
     /// Where the right hand's grab ball is (the room): a pull into Extrude counts from it.
     pub ball: Option<[f64; 3]>,
     /// The frame's time (seconds).
@@ -485,6 +503,20 @@ pub(crate) struct SketchDraw {
     readout_at: f64,
     /// What the last gesture did, for `vr.state`.
     last: Option<&'static str>,
+    /// Shapes are drawn by presses alone, as the frame last said ([`Take::clicks`]).
+    clicks: bool,
+    /// A line begun by a press where shapes are drawn by presses alone: its next point ends it,
+    /// one line and no polyline.
+    one_line: bool,
+    /// The point drawn snaps onto nothing of the sketch or the model, as the frame last said
+    /// ([`SketchDraw::free_of_geometry`]): it is where the ray is.
+    no_geometry: bool,
+    /// The sketch's construction mode was turned on for the shape under way
+    /// ([`SketchDraw::toggle_construction`]), whatever its tool: off again once it is made or ended.
+    construction_item: bool,
+    /// The right A asked for the shape's next point to be put down (a shape under way, the
+    /// trigger not on it): done in this frame's step.
+    advance: bool,
     /// The right trigger held with Trim in hand, and the trail of the last drag drawing back since
     /// it was let go (the design's units, and when).
     trim: Option<Trimming>,
@@ -543,6 +575,11 @@ impl Default for SketchDraw {
             readout: None,
             readout_at: f64::NEG_INFINITY,
             last: None,
+            clicks: false,
+            one_line: false,
+            no_geometry: false,
+            construction_item: false,
+            advance: false,
             trim: None,
             fading: None,
             plane: false,
@@ -837,10 +874,18 @@ impl SketchDraw {
         Some(solidcraft_ui_text::tr("vr.did_stop_tool").to_string())
     }
 
-    /// Whether the right trigger holds a press whose release ends something (a drawing, a trim, a
-    /// press watched for a drag or a pull): the right A then ends it at once (`Take::commit`).
+    /// Whether the right trigger holds the press that starts a shape: the one that puts its first
+    /// point down in the open sketch, or that opens a sketch to draw in (the microphone is open
+    /// for as long, `spoken_sizes`). Not a press that puts a further point of the shape down.
+    pub(crate) fn pressing(&self) -> bool {
+        self.gesture.as_ref().is_some_and(|g| matches!(g.stage, Stage::Drawing { first: true } | Stage::Opening))
+    }
+
+    /// Whether the right A is the drawing's: the right trigger holds a press whose release ends
+    /// something (a drawing, a trim, a press watched for a drag or a pull), which A then ends at
+    /// once, or a shape is under way, whose next point A then puts down (`Take::commit`).
     pub(crate) fn commits(&self) -> bool {
-        self.gesture.is_some()
+        self.gesture.is_some() || self.shape
     }
 
     /// The left trigger holds the Dimension tool (`held`), as of `now`: shown as the tool in hand
@@ -870,6 +915,27 @@ impl SketchDraw {
         if self.gesture.as_ref().is_some_and(|g| g.stage == Stage::Region) {
             self.gesture = None;
         }
+    }
+
+    /// The point drawn snaps onto nothing of the sketch or the model while `on` (control mode B's
+    /// left trigger held, `control_mode::SketchKeys`): neither the headset's own snap nor the
+    /// tool's inference holds it.
+    pub(crate) fn free_of_geometry(&mut self, on: bool) {
+        self.no_geometry = on;
+    }
+
+    /// The shape held or under way is made construction geometry, or normal again (control mode
+    /// B's X, `control_mode::SketchKeys`): the sketch's construction mode on or off for it, off
+    /// again once the shape is made or ended (the construction line picked on the ring keeps it).
+    /// Whether it is on now; `None` with no shape held or under way.
+    pub(crate) fn toggle_construction(&mut self, app: &mut SolveApp) -> Option<bool> {
+        if !self.active() || bridge::running(app).is_none() {
+            return None;
+        }
+        let on = !bridge::construction(app);
+        self.set_construction(app, on);
+        self.construction_item = on;
+        Some(on)
     }
 
     /// The sketch's construction mode on (the construction line picked) or off (another tool), as
@@ -1045,7 +1111,20 @@ impl SketchDraw {
         let variants = families.get(family)?;
         let variant = variant.unwrap_or_else(|| self.variants.get(family).copied().unwrap_or(0)).min(variants.len().saturating_sub(1));
         let next = *variants.get(variant)?;
-        if next == cmd {
+        self.choose(app, next, direction, now)
+    }
+
+    /// The tool ring's entry `next` (`vr_sketch_draw::FAMILIES`) put in hand at the frame's time
+    /// `now`, as the stick's flick `direction` onto it does ([`SketchDraw::flick`]; the favourite
+    /// tools too, `quick_tools`): a shape under way changes at once, keeping its first point; the
+    /// ring wakes and slides. The tool, when it is another one and could be taken (not Select or
+    /// Trim under a shape, nor Trim outside a sketch).
+    pub(crate) fn choose(&mut self, app: &mut SolveApp, next: &'static str, direction: Direction, now: f64) -> Option<&'static str> {
+        if !self.picks_tools(app) || self.tool_shown(app) == Some(next) {
+            return None;
+        }
+        let (family, variant) = bridge::family_of(next)?;
+        if bridge::tool_of(next) == bridge::TRIM && !bridge::can_draw(app) {
             return None;
         }
         self.used = true;
@@ -1140,8 +1219,13 @@ impl SketchDraw {
         self.right_select = self.right_select.next(t.select);
         self.right_back = self.right_back.next(t.back);
         let select = self.right_select;
+        self.clicks = t.clicks;
         if let Some(gesture) = self.gesture.as_mut() {
             gesture.released |= !select.down || t.commit;
+            gesture.committed |= t.commit;
+        } else if t.commit && self.shape {
+            // A with a shape under way and the trigger not on it: its next point, in the step.
+            self.advance = true;
         } else if select.pressed && t.free && !buttons[GRAB].down && !self.own_right && !t.dimension {
             if let Some((on, at, from)) = t.widget.clone().filter(|_| !bridge::can_draw(t.app)) {
                 // On the Origin widget's selected plane: the press is this one's; a drag opens the
@@ -1244,7 +1328,7 @@ impl SketchDraw {
         // The construction mode this turned on goes off with its sketch, and with another tool
         // started (the tool arc, the window): nothing else is drawn as construction by it.
         if let Some(sketch) = self.construction_in
-            && (app.session.active_sketch != Some(sketch) || running.is_some_and(|cmd| cmd != LINE))
+            && (app.session.active_sketch != Some(sketch) || (running.is_some_and(|cmd| cmd != LINE) && !self.construction_item))
         {
             self.set_construction(app, false);
         }
@@ -1332,6 +1416,12 @@ impl SketchDraw {
                 self.gesture = Some(gesture);
             }
         }
+        // The right A with a shape under way: its next point where the ray is, as a press and
+        // release of the trigger there puts it.
+        if std::mem::take(&mut self.advance) && self.shape && self.gesture.is_none() && bridge::can_draw(app) {
+            let press = Gesture { new: false, released: true, committed: true, ..Gesture::new(Stage::Drawing { first: false }) };
+            self.let_go(app, &press, s.pointing, &mut out);
+        }
         if std::mem::take(&mut self.back) && self.shape {
             bridge::end(app, self.ours.is_some());
             self.gesture = None;
@@ -1343,14 +1433,10 @@ impl SketchDraw {
         if !self.active() && !bridge::can_draw(app) {
             self.snapped = None;
         }
-        // The preview as the point is now, the snap's mark first in it (the preview's budget never
-        // drops it), and the readout.
+        // The preview as the point is now, and the readout. (Where the point is snapped is
+        // marked at the laser's end: `snap_at`, `laser_tip::snap`.)
         if let Some(t) = s.transform.filter(|_| self.active()) {
             design.preview = room_preview(app, design, t);
-        }
-        if let (Some(snap), Some(t), Some(head)) = (self.snapped.as_ref(), s.transform, s.head) {
-            let mark = maths::snap_mark(t.apply(snap.world), head, snap.kind.is_point(), MARK_PER_METRE, MARK_HALF);
-            design.preview.splice(0..0, mark);
         }
         // The trim's trail, dashed, while it is dragged, and drawing back from its start once let
         // go.
@@ -1371,6 +1457,14 @@ impl SketchDraw {
                 let room_left = crate::PREVIEW_SEGMENTS.saturating_sub(design.preview.len());
                 design.preview.extend(dashes(room, solidcraft_vr::tune!(TRIM_DOT_METRES), solidcraft_vr::tune!(TRIM_GAP_METRES)).into_iter().take(room_left));
             }
+            // The pieces the drag would remove, drawn over the sketch's own while it is held.
+            if let Some(trim) = self.trim.as_ref().filter(|trim| trim.dragged) {
+                for piece in &trim.removed {
+                    let room: Vec<[f64; 3]> = piece.iter().map(|p| t.apply(*p)).collect();
+                    let room_left = crate::PREVIEW_SEGMENTS.saturating_sub(design.preview.len());
+                    design.preview.extend(room.windows(2).filter_map(|pair| Some([*pair.first()?, *pair.get(1)?])).take(room_left));
+                }
+            }
         }
         let shown = self.active() || self.snapped.is_some();
         if !shown {
@@ -1386,7 +1480,7 @@ impl SketchDraw {
     /// while it points into an open sketch the trigger draws in, not while the left stick sets the
     /// point finely. What it was snapped onto holds it a little longer.
     fn geometry_snap(&mut self, app: &SolveApp, ray: Option<([f64; 3], [f64; 3])>, pointing: bool) -> Option<bridge::Snap> {
-        let (origin, direction) = ray.filter(|_| pointing && self.fine.is_none() && bridge::can_draw(app))?;
+        let (origin, direction) = ray.filter(|_| pointing && self.fine.is_none() && !self.no_geometry && bridge::can_draw(app))?;
         self.model_snaps.refresh(app);
         // Switched off for measuring (`sketch_edit::SNAP_MODEL_EDGES`): no edges measured onto.
         self.model_snaps.measure_edges(crate::sketch_edit::snap_model_edges());
@@ -1561,10 +1655,9 @@ impl SketchDraw {
 
     /// A frame of the right trigger held with Trim in hand: the press noted where the ray meets the
     /// sketch's plane; once the ray has gone [`TRIM_DRAG_METRES`] from there it is a drag, its way
-    /// a dashed trail, and every piece of the sketch its way crosses between this frame and the
-    /// last is trimmed as it is crossed (`vr_sketch_draw::trim_across`: on the exact geometry, in
-    /// order along the way, the sketch read again after each), all of the drag's trims one undo
-    /// step. Whether it goes on.
+    /// a dashed trail and the path SolidCraft's own Trim Along Path takes (`sketch.trim.path`):
+    /// the pieces the path would remove are asked for as it grows (the command's dry run) and
+    /// shown, and trimmed together when the trigger is let go. Whether it goes on.
     fn trimming(
         &mut self,
         app: &mut SolveApp,
@@ -1579,7 +1672,7 @@ impl SketchDraw {
             design.hand = RIGHT;
             let Some(at) = at.filter(|_| bridge::can_draw(app)) else { return false };
             self.fading = None;
-            self.trim = Some(Trimming { start: at, last: at, dragged: false, trail: Vec::new(), depth: app.session.undo.len(), cut: 0, refused: None });
+            self.trim = Some(Trimming { start: at, dragged: false, path: Vec::new(), trail: Vec::new(), removed: Vec::new(), asked: f64::NEG_INFINITY });
             return true;
         }
         if g.released {
@@ -1597,39 +1690,52 @@ impl SketchDraw {
                 return true;
             }
             trim.dragged = true;
+            trim.path.push(trim.start);
             trim.trail.extend(bridge::plane_point(app, trim.start));
         }
-        let from = std::mem::replace(&mut trim.last, at);
-        if trim.trail.len() < TRIM_TRAIL_POINTS {
-            trim.trail.extend(bridge::plane_point(app, at));
+        // Another point of the path once the ray has gone far enough from the last one.
+        let far = trim.path.last().is_none_or(|last| (at[0] - last[0]).hypot(at[1] - last[1]) * scale >= solidcraft_vr::tune!(TRIM_STEP_METRES));
+        if !far || trim.path.len() >= TRIM_TRAIL_POINTS {
+            return true;
         }
-        let (cut, refused) = bridge::trim_across(app, from, at);
-        // The drag's trims are one undo step: back to before the first.
-        if app.session.undo.len() > trim.depth + 1 {
-            app.session.undo.truncate(trim.depth + 1);
-        }
-        if cut > 0 {
-            trim.cut += cut;
-            out.pulses[RIGHT] = Some(STEPPED);
-        }
-        if refused.is_some() {
-            trim.refused = refused;
+        trim.path.push(at);
+        trim.trail.extend(bridge::plane_point(app, at));
+        // What the path would remove so far, asked no oftener than the dry run is worth.
+        if s.now - trim.asked >= solidcraft_vr::tune!(TRIM_ASK_SECONDS).max(0.0) {
+            trim.asked = s.now;
+            let removed: Vec<Vec<[f64; 3]>> =
+                bridge::trim_path_preview(app, &trim.path).iter().map(|piece| piece.iter().filter_map(|p| bridge::plane_point(app, *p)).collect()).collect();
+            if removed.len() > trim.removed.len() {
+                out.pulses[RIGHT] = Some(STEPPED);
+            }
+            trim.removed = removed;
         }
         true
     }
 
     /// The right trigger let go with Trim in hand: a press that was no drag trims the piece the
     /// pointer is on (the curve nearest it within [`TRIM_PICK_METRES`], as Trim's click there);
-    /// a drag's trail draws back. What it did is felt (and a refusal said).
+    /// a drag trims every piece its path crossed (Trim Along Path: one undo step), and its trail
+    /// draws back. What it did is felt (and a refusal said).
     fn trim_released(&mut self, app: &mut SolveApp, s: &Step<'_>, out: &mut Stepped) {
         let Some(trim) = self.trim.take() else { return };
         if trim.dragged {
+            let done = if trim.path.len() >= 2 { bridge::trim_path(app, &trim.path) } else { Ok((0, None)) };
             self.fading = Some((trim.trail, s.now));
-            self.last = Some(if trim.cut > 0 { "trimmed" } else { "trim_crossed_nothing" });
-            if trim.cut == 0
-                && let Some(why) = trim.refused
-            {
-                out.said[RIGHT] = Some(why);
+            match done {
+                Ok((cut, _)) if cut > 0 => {
+                    self.last = Some("trimmed");
+                    out.pulses[RIGHT] = Some(Pulse::TICK);
+                }
+                Ok((_, skipped)) => {
+                    self.last = Some("trim_crossed_nothing");
+                    out.said[RIGHT] = skipped;
+                }
+                Err(why) => {
+                    self.last = Some("refused");
+                    out.pulses[RIGHT] = Some(crate::confirm::REFUSED);
+                    out.said[RIGHT] = Some(why);
+                }
             }
             return;
         }
@@ -1670,6 +1776,11 @@ impl SketchDraw {
         self.snapped = self.geometry_snap(app, Some((origin, direction)), true);
         if let Some(snap) = &self.snapped {
             bridge::set_snap(app, snap);
+        } else if self.no_geometry
+            && let Some(at) = bridge::on_sketch(app, origin, direction)
+        {
+            // Free of the sketch's elements: where the ray is, the tool's own inference dropped.
+            bridge::set_hover(app, at);
         }
         if bridge::place(app).is_none() || bridge::points(app).is_empty() {
             // Nothing there to put it on (the ray misses the plane): a tool this started stops.
@@ -1681,6 +1792,7 @@ impl SketchDraw {
         self.shape = true;
         self.used = true;
         self.polyline = None;
+        self.one_line = false;
         self.fine = None;
         out.pulses[RIGHT] = Some(Pulse::TICK);
         true
@@ -1694,11 +1806,18 @@ impl SketchDraw {
     fn let_go(&mut self, app: &mut SolveApp, g: &Gesture, pointing: bool, out: &mut Stepped) {
         let Stage::Drawing { first } = g.stage else { return };
         let cmd = bridge::running(app);
-        let dragged = g.drag.is_some_and(|d| d.dragged());
+        // By presses alone the first press only starts the shape (unless the right A ended it:
+        // that takes the point where the ray is).
+        let clicks = self.clicks && solidcraft_vr::tune!(CLICKS_ONLY) > 0.5 && !g.committed;
+        let dragged = g.drag.is_some_and(|d| d.dragged()) && !clicks;
         if (first && !dragged) || !pointing {
             // A press: the first point stays.
             if first && cmd == Some(LINE) {
-                self.polyline = bridge::points(app).first().copied();
+                if clicks {
+                    self.one_line = true;
+                } else {
+                    self.polyline = bridge::points(app).first().copied();
+                }
             }
             self.last = Some("pressed");
             return;
@@ -1708,7 +1827,7 @@ impl SketchDraw {
             return;
         };
         out.pulses[RIGHT] = Some(Pulse::TICK);
-        if first && cmd == Some(LINE) {
+        if (first || std::mem::take(&mut self.one_line)) && cmd == Some(LINE) {
             bridge::single(app);
         }
         let closed = !first
@@ -1765,8 +1884,13 @@ impl SketchDraw {
         if self.ours.take().is_some() {
             bridge::stop(app);
         }
+        // Construction for that shape only (`toggle_construction`).
+        if std::mem::take(&mut self.construction_item) {
+            self.set_construction(app, false);
+        }
         self.shape = false;
         self.polyline = None;
+        self.one_line = false;
         self.fine = None;
         self.snapped_at = None;
     }
@@ -1793,6 +1917,12 @@ impl SketchDraw {
         };
         let travel = ray.and_then(|(origin, direction)| bridge::on_sketch(app, origin, direction));
         let mut at = raw;
+        // Free of the sketch's elements (`free_of_geometry`): the tool's own inference has the
+        // point on something, and it goes back to where the ray is.
+        let free = self.no_geometry && on_something && travel.is_some();
+        if let Some(travel) = travel.filter(|_| free) {
+            at = travel;
+        }
         if level == Level::Fine {
             if self.fine.is_none() {
                 self.fine = travel.and_then(|travel| Fine::start(raw, travel));
@@ -1809,7 +1939,7 @@ impl SketchDraw {
             at = found.at;
         }
         let points = bridge::points(app);
-        let held_by_inference = self.snapped.is_some() || (on_something && self.fine.is_none());
+        let held_by_inference = self.snapped.is_some() || (on_something && !free && self.fine.is_none());
         if snap
             && !held_by_inference
             && let Some(shape) = shape_of(cmd)
@@ -1824,9 +1954,16 @@ impl SketchDraw {
         }
         if let Some(found) = &self.snapped {
             bridge::set_snap(app, found);
-        } else if at != raw {
+        } else if at != raw || free {
             bridge::set_hover(app, at);
         }
+    }
+
+    /// Where the drawn point is snapped this frame (the design's units), and whether onto a point
+    /// (an end, a corner, a middle, a centre) or a place on a curve or an edge: marked at the
+    /// laser's end, a small white square or dot (`laser_tip::snap`).
+    pub(crate) fn snap_at(&self) -> Option<([f64; 3], bool)> {
+        self.snapped.as_ref().map(|snap| (snap.world, snap.kind.is_point()))
     }
 
     /// The readout's words for the controller while a shape is drawn, as last written.
@@ -2208,6 +2345,8 @@ mod tests {
         lift: f64,
         trigger: bool,
         b: bool,
+        /// The right A.
+        a: bool,
         left_trigger: bool,
         x: bool,
         y: bool,
@@ -2238,6 +2377,10 @@ mod tests {
         backs: usize,
         /// Which of each hand's actions read its X or Y (none, unless a test binds one).
         xy: [[bool; ACTIONS]; 2],
+        /// Shapes are drawn by presses alone (control mode B).
+        presses_only: bool,
+        /// The right A as the frame before had it.
+        a_was: bool,
     }
 
     impl Rig {
@@ -2252,6 +2395,8 @@ mod tests {
                 clicks: 0,
                 backs: 0,
                 xy: [XY; 2],
+                presses_only: false,
+                a_was: false,
             }
         }
 
@@ -2281,15 +2426,19 @@ mod tests {
             }
             // Undo on the left Y, as out of the box.
             self.buttons[LEFT][crate::UNDO] = self.buttons[LEFT][crate::UNDO].next(on(input[LEFT].secondary));
+            // The right A pressed is the drawing's while it has something for it (`lib`).
+            let a_was = std::mem::replace(&mut self.a_was, hands.a);
+            let a_pressed = hands.a && !a_was;
             for (i, hand) in input.iter().enumerate() {
                 let (mut select, mut grab) = (self.buttons[i][SELECT], self.buttons[i][GRAB]);
                 self.handles.take(i, &mut select, &mut grab);
                 (self.buttons[i][SELECT], self.buttons[i][GRAB]) = (select, grab);
                 let take = Take {
+                    clicks: self.presses_only,
                     app: &self.h.app,
                     choice: None,
                     dimension: false,
-                    commit: false,
+                    commit: i == RIGHT && a_pressed && self.draw.commits(),
                     free: true,
                     on_arc: false,
                     xy: self.xy[i],
@@ -2330,7 +2479,6 @@ mod tests {
                 transform: Some(&ROOM),
                 hands: &input,
                 pointing: true,
-                head: Some([0.0, -300.0, 400.0]),
                 ball: Some(aim.position),
                 now: self.now,
                 centre: 0,
@@ -2427,6 +2575,79 @@ mod tests {
         assert_eq!(still, Some("sketch.rectangle.center"), "and a rectangle is still from its centre");
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Left, rig.now), Some(LINE));
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Left, rig.now), Some("sketch.polygon.inscribed"), "round again past the first");
+    }
+
+    /// The favourite tools (`quick_tools`): the right thumb going from the thumb rest onto A puts
+    /// the next one in hand and from A onto the rest the one before, round past the ends; a double
+    /// click of the stick sets them, a click keeping the tool in hand, and the double click that
+    /// ends it keeps none.
+    #[test]
+    fn a_thumb_slide_goes_through_the_favourite_tools_and_the_stick_sets_them() {
+        use crate::quick_tools::{Did, QuickTools, Read};
+        fn step(rig: &mut Rig, quick: &mut QuickTools, (rest, a): (bool, bool), click: bool, now: f64) -> Did {
+            quick.step(&mut rig.h.app, &mut rig.draw, Read { on: true, free: true, rest, a, click, now })
+        }
+        let (rest, a, off) = ((true, false), (false, true), (false, false));
+        let mut rig = Rig::sketch();
+        rig.frame(at(0.0, 0.0, 0.0));
+        let mut quick = QuickTools::default();
+        let first = crate::quick_tools::favourites(&rig.h.app);
+        assert_eq!(first, [bridge::SELECT, LINE, "sketch.rectangle.two_point", "sketch.circle.center"], "out of the box");
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(bridge::SELECT));
+        // From the rest onto A: the next one, said and felt.
+        assert_eq!(step(&mut rig, &mut quick, rest, false, 10.0), Did::default());
+        let did = step(&mut rig, &mut quick, a, false, 10.05);
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(LINE));
+        assert!(did.said.is_some() && did.pulse.is_some());
+        assert!(quick.carousel(&rig.h.app, &rig.draw, 10.1).is_some_and(|c| c.items.len() == 4), "the ring shows the favourites");
+        // Back onto the rest: the one before. Lifted back onto A (late: no slide), then onto the
+        // rest again: round past the first to the last.
+        step(&mut rig, &mut quick, rest, false, 10.5);
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(bridge::SELECT));
+        step(&mut rig, &mut quick, off, false, 11.0);
+        step(&mut rig, &mut quick, a, false, 12.0);
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(bridge::SELECT), "put down, not slid");
+        step(&mut rig, &mut quick, rest, false, 12.05);
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some("sketch.circle.center"));
+        // A double click sets them: the arc and the slot kept by a click each.
+        step(&mut rig, &mut quick, rest, true, 20.0);
+        step(&mut rig, &mut quick, rest, false, 20.05);
+        assert!(quick.words(&rig.h.app, &rig.draw).is_none());
+        step(&mut rig, &mut quick, rest, true, 20.1);
+        assert!(quick.words(&rig.h.app, &rig.draw).is_some(), "being set");
+        for (k, tool) in ["sketch.arc.three_point", "sketch.slot.center_to_center"].into_iter().enumerate() {
+            let now = 21.0 + k as f64;
+            step(&mut rig, &mut quick, rest, false, now - 0.1);
+            assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Right, now), Some(tool));
+            step(&mut rig, &mut quick, rest, true, now);
+        }
+        // Another tool in hand, and the double click that ends it: its first click's tool is not
+        // kept.
+        step(&mut rig, &mut quick, rest, false, 22.5);
+        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Right, 22.6), Some("sketch.polygon.inscribed"));
+        step(&mut rig, &mut quick, rest, true, 23.0);
+        step(&mut rig, &mut quick, rest, false, 23.05);
+        let did = step(&mut rig, &mut quick, rest, true, 23.1);
+        assert!(did.said.is_some() && quick.words(&rig.h.app, &rig.draw).is_none(), "ended");
+        assert_eq!(rig.h.app.preferences.vr.quick_tool_list, ["sketch.arc.three_point", "sketch.slot.center_to_center"]);
+        // With a tool in hand that is no favourite, a slide goes to the one last picked.
+        step(&mut rig, &mut quick, rest, false, 23.5);
+        step(&mut rig, &mut quick, a, false, 30.0);
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some("sketch.arc.three_point"));
+        step(&mut rig, &mut quick, rest, false, 31.0);
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some("sketch.slot.center_to_center"), "two of them: the other one, either way");
+        // One kept only: the favourites stay as they were.
+        step(&mut rig, &mut quick, rest, true, 40.0);
+        step(&mut rig, &mut quick, rest, false, 40.05);
+        step(&mut rig, &mut quick, rest, true, 40.1);
+        step(&mut rig, &mut quick, rest, false, 40.5);
+        step(&mut rig, &mut quick, rest, true, 41.0);
+        step(&mut rig, &mut quick, rest, false, 41.5);
+        step(&mut rig, &mut quick, rest, true, 42.0);
+        step(&mut rig, &mut quick, rest, false, 42.05);
+        step(&mut rig, &mut quick, rest, true, 42.1);
+        assert!(quick.words(&rig.h.app, &rig.draw).is_none());
+        assert_eq!(rig.h.app.preferences.vr.quick_tool_list.len(), 2);
     }
 
     /// Every drawing tool the right stick picks (all but the Dimension tool) draws by the trigger's
@@ -2588,6 +2809,84 @@ mod tests {
         assert_eq!((state["last"].as_str(), state["tool"].as_str(), state["shape"].as_bool()), (Some("made"), Some(LINE), Some(false)));
         assert_eq!(rig.clicks, 0, "the trigger was the drawing's");
         assert!(rig.draw.readout().is_none(), "nothing drawn now");
+    }
+
+    /// By presses alone (control mode B) a press starts a line however far the ray goes before it
+    /// is let go, and the next press ends it: one line, no polyline.
+    #[test]
+    fn by_presses_alone_a_press_starts_a_line_and_the_next_ends_it() {
+        let mut rig = Rig::sketch();
+        rig.presses_only = true;
+        assert!(bridge::begin(&mut rig.h.app, LINE));
+        rig.drag([-20.0, 3.0, 0.0], [15.0, 8.0, 0.0]);
+        assert!(rig.lines().is_empty(), "the release puts nothing down");
+        assert_eq!(rig.h.app.tool.as_ref().map(|t| t.pts.len()), Some(1), "the first point stays");
+        assert_eq!(rig.draw.json()["shape"], true);
+        rig.tap([30.0, -5.0, 0.0]);
+        let lines = rig.lines();
+        assert!(matches!(lines.as_slice(), [(a, b)] if near(*a, -20.0, 3.0, 0.5) && near(*b, 30.0, -5.0, 0.5)), "{lines:?}");
+        assert_eq!(rig.draw.json()["shape"], false, "one line: no polyline goes on");
+    }
+
+    /// The right A puts a shape's next point down: a slot's middle line dragged out with the
+    /// trigger, A where its width is makes the slot; and with the trigger still held, A ends the
+    /// middle line and A again makes the slot.
+    #[test]
+    fn the_right_a_puts_the_next_point_of_a_shape_under_way() {
+        let curves = |rig: &Rig| {
+            let sid = rig.h.app.session.active_sketch.expect("a sketch is open");
+            rig.h.app.session.model.state().sketch(sid).map_or(0, |ss| ss.sketch.curves.len())
+        };
+        // The middle line dragged and let go, then A.
+        let mut rig = Rig::sketch();
+        assert!(bridge::begin(&mut rig.h.app, "sketch.slot.center_to_center"));
+        rig.drag([-20.0, 0.0, 0.0], [20.0, 0.0, 0.0]);
+        assert_eq!((curves(&rig), rig.draw.json()["shape"].as_bool()), (0, Some(true)), "the slot is still under way");
+        rig.frame(at(20.0, 8.0, 0.0));
+        rig.frame(Hands { a: true, ..at(20.0, 8.0, 0.0) });
+        assert!(curves(&rig) >= 4, "{} curves", curves(&rig));
+        assert_eq!(rig.draw.json()["shape"], false);
+        // The trigger held throughout: A for the middle line's end, A again for the width.
+        let mut rig = Rig::sketch();
+        assert!(bridge::begin(&mut rig.h.app, "sketch.slot.center_to_center"));
+        rig.frame(at(-20.0, 0.0, 0.0));
+        rig.frame(at(-20.0, 0.0, 0.0).pressed());
+        rig.frame(at(0.0, 0.0, 0.0).pressed());
+        rig.frame(at(20.0, 0.0, 0.0).pressed());
+        rig.frame(Hands { a: true, ..at(20.0, 0.0, 0.0).pressed() });
+        assert_eq!((curves(&rig), rig.draw.json()["shape"].as_bool()), (0, Some(true)));
+        rig.frame(at(20.0, 8.0, 0.0).pressed());
+        rig.frame(Hands { a: true, ..at(20.0, 8.0, 0.0).pressed() });
+        assert!(curves(&rig) >= 4, "{} curves", curves(&rig));
+        rig.frame(at(20.0, 8.0, 0.0));
+        assert_eq!(rig.draw.json()["shape"], false);
+    }
+
+    /// A drag with Trim in hand: the piece its path crosses is shown while the trigger is held
+    /// (Trim Along Path's dry run: the sketch as it was), and trimmed when it is let go, one undo
+    /// step.
+    #[test]
+    fn a_trim_drag_shows_what_it_crosses_and_trims_it_on_release() {
+        let mut rig = Rig::sketch();
+        for points in [[[-30.0, 0.0], [30.0, 0.0]], [[0.0, -20.0], [0.0, 20.0]]] {
+            rig.h.app.run("sketch.line", json!({ "points": points })).unwrap();
+        }
+        rig.h.settle();
+        rig.frame(at(10.0, 12.0, 0.0));
+        rig.draw.none = false;
+        rig.draw.current = bridge::TRIM;
+        let undo = rig.h.app.session.undo.len();
+        // Down across the level line's right half, between the crossing and its end.
+        rig.frame(at(10.0, 12.0, 0.0).pressed());
+        rig.frame(at(10.0, 2.0, 0.0).pressed());
+        rig.frame(at(10.0, -8.0, 0.0).pressed());
+        assert_eq!(rig.draw.trim.as_ref().map(|trim| trim.removed.len()), Some(1), "the piece it would remove");
+        assert!(rig.lines().iter().any(|(a, b)| a[0].max(b[0]) > 29.0), "nothing trimmed yet: {:?}", rig.lines());
+        rig.frame(at(10.0, -8.0, 0.0));
+        let lines = rig.lines();
+        assert!(lines.iter().all(|(a, b)| a[0].max(b[0]) < 0.5), "the right half is gone: {lines:?}");
+        assert_eq!(rig.h.app.session.undo.len(), undo + 1, "one undo step");
+        assert_eq!(rig.draw.json()["last"], "trimmed");
     }
 
     /// Quick presses with the Line tool draw a polyline, a point each, and a press on its first
@@ -2858,21 +3157,21 @@ mod tests {
         assert!(rig.h.app.session.active_sketch.is_some() && rig.h.app.tool.is_none());
     }
 
-    /// The point drawn snaps onto an end within reach, the first one of a press too, with a mark
-    /// in the room where (first in the preview's lines) and the readout naming it; with nothing
-    /// near there is no mark. A press on a face that opens a sketch puts its first point on the
-    /// face's corner when it went down near it.
+    /// The point drawn snaps onto an end within reach, the first one of a press too: where is
+    /// given for the mark at the laser's end (`snap_at`: a point, so a square) and the readout
+    /// names it; with nothing near there is none. A press on a face that opens a sketch puts its
+    /// first point on the face's corner when it went down near it.
     #[test]
     fn the_drawn_point_snaps_and_the_headset_shows_where() {
         let mut rig = Rig::sketch();
+        assert!(bridge::begin(&mut rig.h.app, LINE));
         rig.drag([5.0, 30.0, 0.0], [25.0, 30.0, 0.0]);
         assert_eq!(rig.lines().len(), 1);
         // Near the line's end (1.1 mm off at 100: 0.6°): the snap shows before the press.
         rig.frame(at(25.8, 30.7, 0.0));
         assert_eq!(rig.draw.json()["snapped"]["kind"], "end", "{}", rig.draw.json());
-        let mark = rig.design.preview.first().copied().expect("a mark");
-        let mid = [0, 1, 2].map(|k| (mark[0][k] + mark[1][k]) * 0.5);
-        assert!((mid[0] - 25.0).abs() < 0.05 && (mid[1] - 30.0).abs() < 0.05, "at the end: {mark:?}");
+        let (mark, point) = rig.draw.snap_at().expect("a mark");
+        assert!((mark[0] - 25.0).abs() < 1e-6 && (mark[1] - 30.0).abs() < 1e-6 && point, "at the end, a point: {mark:?}");
         let end = solidcraft_ui_text::tr(bridge::SnapKind::End.words()).to_string();
         assert!(rig.draw.readout().is_some_and(|r| r.contains(&end)), "{:?}", rig.draw.readout());
         // Pressed there and dragged away: the new line starts on that end exactly.
@@ -2883,7 +3182,7 @@ mod tests {
         assert!(lines.iter().any(|(a, b)| near(*a, 25.0, 30.0, 1e-9) && (b[1] - 45.0).abs() < 0.5), "{lines:?}");
         // Nothing near: no snap, no mark.
         rig.frame(at(-40.0, -40.0, 0.0));
-        assert!(rig.draw.json()["snapped"].is_null());
+        assert!(rig.draw.json()["snapped"].is_null() && rig.draw.snap_at().is_none());
         // A face drag beginning near the face's corner starts on the corner: 2.55 mm off it at
         // 100 (1.46°), and 1.8 off its edges, so that the ray is still on the face as it goes down.
         let mut h = Harness::new();
@@ -2899,6 +3198,266 @@ mod tests {
     }
 
     /// A rectangle sketched on XY, the sketch open, nothing running.
+    /// A size given to the shape under way as if typed (what speech will do): the rectangle keeps
+    /// it wherever the ray goes and is made with it, its sizes the sketch's dimensions; a value
+    /// that is no size is refused and changes nothing.
+    #[test]
+    fn a_size_given_to_the_shape_under_way_is_kept_and_becomes_its_dimension() {
+        let mut rig = Rig::sketch();
+        rig.presses_only = true;
+        assert!(bridge::begin(&mut rig.h.app, "sketch.rectangle.two_point"));
+        assert!(bridge::size_boxes(&mut rig.h.app).is_empty(), "no shape under way");
+        rig.tap([0.0, 0.0, 0.0]);
+        let labels: Vec<_> = bridge::size_boxes(&mut rig.h.app).into_iter().map(|b| (b.label, b.kind, b.locked)).collect();
+        assert_eq!(labels, [("Width", bridge::SizeKind::Length, false), ("Height", bridge::SizeKind::Length, false)]);
+        assert!(bridge::set_size(&mut rig.h.app, "Width", "not a size").is_err());
+        assert!(bridge::set_size(&mut rig.h.app, "Depth", "5 mm").is_err());
+        assert!(bridge::size_boxes(&mut rig.h.app).iter().all(|b| !b.locked), "refused: as it was");
+        assert_eq!(bridge::set_size(&mut rig.h.app, "Width", "33 mm"), Ok(()));
+        assert_eq!(bridge::set_size(&mut rig.h.app, "Height", "20 mm"), Ok(()));
+        // Placed with the ray somewhere else in that quarter: 33 by 20 all the same.
+        rig.tap([7.0, 3.0, 0.0]);
+        let lines = rig.lines();
+        let long = |want: f64| lines.iter().filter(|(a, b)| ((a[0] - b[0]).hypot(a[1] - b[1]) - want).abs() < 1e-6).count();
+        assert_eq!((lines.len(), long(33.0), long(20.0)), (4, 2, 2), "{lines:?}");
+        let sid = rig.h.app.session.active_sketch.unwrap();
+        let dimensions = rig.h.app.session.doc.sketch(sid).unwrap().constraints.iter().filter(|c| c.kind.is_dimension()).count();
+        assert_eq!(dimensions, 2, "its width and its height are dimensions");
+    }
+
+    /// What a shape came to that was begun with a tool, sizes said for it, and put down by presses.
+    #[derive(Debug)]
+    struct Said {
+        /// The sizes understood in the words, and the boxes they filled (at any stage).
+        sizes: usize,
+        filled: Vec<(&'static str, String)>,
+        /// The sketch's dimensions' values (millimetres, radians), its lines' lengths and its
+        /// circles' and arcs' radii, and where its first line ends.
+        dimensions: Vec<f64>,
+        lines: Vec<f64>,
+        rounds: Vec<f64>,
+        first_end: Option<[f64; 2]>,
+    }
+
+    /// `tool` begun in a sketch, its first point put down at the origin by a press, `heard` said
+    /// (the words as a recogniser gives them), and the rest of the shape put down by presses up
+    /// and to the right of it, the sizes that wait going in as each stage comes.
+    fn said_into(tool: &str, heard: &str) -> Said {
+        let mut rig = Rig::sketch();
+        rig.presses_only = true;
+        assert!(bridge::begin(&mut rig.h.app, tool), "{tool} starts");
+        rig.tap([0.0, 0.0, 0.0]);
+        let mut spoken = crate::spoken_sizes::SpokenSizes::default();
+        let first = spoken.heard(&mut rig.h.app, heard, rig.now);
+        let (sizes, mut filled) = (first.sizes, first.filled);
+        for k in 0..4 {
+            if rig.h.app.tool.as_ref().is_none_or(|t| t.pts.is_empty()) {
+                break;
+            }
+            rig.tap([9.0 + 4.0 * f64::from(k), 6.0 + 5.0 * f64::from(k), 0.0]);
+            if let Some(more) = spoken.settle(&mut rig.h.app, rig.now) {
+                filled.extend(more.filled);
+            }
+        }
+        let sid = rig.h.app.session.active_sketch.expect("a sketch is open");
+        let dimensions = rig.h.app.session.doc.sketch(sid).unwrap().constraints.iter().filter_map(|c| c.kind.value()).collect();
+        let state = rig.h.app.session.model.state();
+        let ss = state.sketch(sid).unwrap();
+        let shapes: Vec<_> = (0..ss.sketch.curves.len()).filter_map(|i| ss.sketch.shape(i)).collect();
+        let lines: Vec<_> = shapes.iter().filter_map(|s| if let Curve::Line { a, b } = s { Some((*a, *b)) } else { None }).collect();
+        Said {
+            sizes,
+            filled,
+            dimensions,
+            lines: lines.iter().map(|(a, b)| (a.x - b.x).hypot(a.y - b.y)).collect(),
+            rounds: shapes.iter().filter_map(|s| if let Curve::Round { r, .. } = s { Some(*r) } else { None }).collect(),
+            first_end: lines.first().map(|(_, b)| [b.x, b.y]),
+        }
+    }
+
+    /// The speech simulation, run by hand: every case of the file `SOLIDCRAFT_SPOKEN_SIM` names
+    /// (a list of `{"tool", "heard", ...}`, what a recogniser heard in a recording) goes into a
+    /// shape of its tool as speech will put it there, and what the shape came to is written
+    /// beside the file (`<file>.result.json`) for the simulation's script to mark.
+    #[test]
+    #[ignore = "the speech simulation: run by hand with SOLIDCRAFT_SPOKEN_SIM=<heard.json>"]
+    fn spoken_sizes_simulation() {
+        let Ok(path) = std::env::var("SOLIDCRAFT_SPOKEN_SIM") else { return };
+        let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&path).expect("the file is read")).expect("a list of cases");
+        let results: Vec<Value> = cases
+            .iter()
+            .map(|case| {
+                let made = said_into(case["tool"].as_str().expect("a tool"), case["heard"].as_str().expect("the words heard"));
+                let mut out = case.clone();
+                out["made"] = json!({
+                    "sizes": made.sizes,
+                    "filled": made.filled.iter().map(|(label, value)| json!([label, value])).collect::<Vec<_>>(),
+                    "dimensions": made.dimensions,
+                    "lines": made.lines,
+                    "rounds": made.rounds,
+                    "first_end": made.first_end,
+                });
+                out
+            })
+            .collect();
+        std::fs::write(format!("{path}.result.json"), serde_json::to_string_pretty(&results).expect("json")).expect("the results are written");
+    }
+
+    /// Sizes said for the shape under way, in the words recognisers gave for recorded phrases
+    /// (the speech simulation), with their units and without: the shape is made with them, each
+    /// in the box it belongs in and a dimension of the sketch; a slot's width waits for its second
+    /// stage; words with no size change nothing.
+    #[test]
+    fn sizes_said_go_into_the_shape_under_way_with_units_and_without() {
+        let same = |got: &[f64], want: &[f64]| {
+            let (mut got, mut want) = (got.to_vec(), want.to_vec());
+            got.sort_by(f64::total_cmp);
+            want.sort_by(f64::total_cmp);
+            got.len() == want.len() && got.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-6)
+        };
+        // A rectangle: its width (across) and its height, in the unit said or the design's.
+        for (heard, w, h) in [
+            ("THIRTY THREE MILLIMETERS BY TWENTY MILLIMETERS", 33.0, 20.0),
+            ("33 mm by 20 mm.", 33.0, 20.0),
+            ("33mm by 20mm.", 33.0, 20.0),
+            ("THIRTY THREE BY TWENTY", 33.0, 20.0),
+            ("33 by 20.", 33.0, 20.0),
+            ("65x42", 65.0, 42.0),
+            ("TWO INCHES BY FOUR INCHES", 50.8, 101.6),
+            ("2\" x 4\"", 50.8, 101.6),
+            ("Three centimeters by 1.5 centimeters", 30.0, 15.0),
+            ("WITH THIRTY HIGH TWENTY", 30.0, 20.0),
+            ("With 30mm high-20mm.", 30.0, 20.0),
+            ("height twenty width thirty", 30.0, 20.0),
+        ] {
+            let made = said_into("sketch.rectangle.two_point", heard);
+            assert!(same(&made.lines, &[w, w, h, h]) && made.dimensions.len() == 2 && made.sizes == 2, "{heard}: {made:?}");
+            assert!(made.first_end.is_some_and(|end| near(end, w, 0.0, 1e-6)), "{heard}: the width lies across: {made:?}");
+        }
+        // A circle: its diameter, or its radius where the words say so.
+        for (heard, radius) in [
+            ("TWENTY MILLIMETERS", 10.0),
+            ("20mm", 10.0),
+            ("TWENTY", 10.0),
+            ("12.5", 6.25),
+            ("7.25.", 3.625),
+            ("RADIUS FIVE", 5.0),
+            ("Radius 5mm", 5.0),
+            ("Diameter 40 millimeters", 20.0),
+            ("One and a half inches.", 19.05),
+        ] {
+            let made = said_into("sketch.circle.center", heard);
+            assert!(same(&made.rounds, &[radius]) && made.dimensions.len() == 1, "{heard}: {made:?}");
+        }
+        // A line: its length, and its angle where one is said.
+        for heard in ["FIFTY MILLIMETERS AT THIRTY DEGREES", "50mm at 30 degrees."] {
+            let made = said_into(LINE, heard);
+            let end = made.first_end.expect("a line");
+            assert!(near(end, 50.0 * 30f64.to_radians().cos(), 25.0, 1e-6) && made.dimensions.len() == 2, "{heard}: {made:?}");
+        }
+        let made = said_into(LINE, "50");
+        assert!(same(&made.lines, &[50.0]) && made.dimensions.len() == 1, "{made:?}");
+        // A slot: its length now, its width once its second stage shows the box.
+        for heard in ["FORTY BY TEN", "40 millimeters by 10 millimeters"] {
+            let made = said_into("sketch.slot.center_to_center", heard);
+            assert_eq!(made.filled.iter().map(|(label, _)| *label).collect::<Vec<_>>(), ["Length", "Width"], "{heard}");
+            assert!(same(&made.lines, &[40.0; 3]) && same(&made.rounds, &[5.0; 2]) && made.dimensions.len() == 2, "{heard}: {made:?}");
+        }
+        // A polygon: its radius and how many sides.
+        for heard in ["RADIUS TEN SIX SIDES", "Radius 10-6 sides."] {
+            let made = said_into("sketch.polygon.inscribed", heard);
+            assert!(same(&made.lines, &[10.0; 6]) && made.dimensions.len() == 1, "{heard}: {made:?}");
+        }
+        // No size in the words: the shape is as the presses put it, with no dimension.
+        let made = said_into("sketch.rectangle.two_point", "make it a bit bigger");
+        assert!(made.sizes == 0 && made.filled.is_empty() && made.dimensions.is_empty() && made.lines.len() == 4, "{made:?}");
+    }
+
+    /// Sizes said before a shape is begun wait for it and go into it as its first point is put
+    /// down; waiting too long, they are dropped.
+    #[test]
+    fn sizes_said_before_a_shape_wait_for_it() {
+        let mut rig = Rig::sketch();
+        rig.presses_only = true;
+        assert!(bridge::begin(&mut rig.h.app, "sketch.rectangle.two_point"));
+        rig.frame(at(0.0, 0.0, 0.0));
+        let mut spoken = crate::spoken_sizes::SpokenSizes::default();
+        let heard = spoken.heard(&mut rig.h.app, "thirty three by twenty", rig.now);
+        assert_eq!((heard.sizes, heard.filled.len(), heard.waiting), (2, 0, 2));
+        assert_eq!(spoken.settle(&mut rig.h.app, rig.now), None, "no shape yet");
+        rig.tap([0.0, 0.0, 0.0]);
+        let went = spoken.settle(&mut rig.h.app, rig.now).expect("they go into the shape begun");
+        assert_eq!((went.filled.len(), spoken.waiting()), (2, 0));
+        rig.tap([9.0, 6.0, 0.0]);
+        let lengths: Vec<f64> = rig.lines().iter().map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).collect();
+        assert!(lengths.len() == 4 && lengths.iter().all(|l| (l - 33.0).abs() < 1e-6 || (l - 20.0).abs() < 1e-6), "{lengths:?}");
+        // Said, and no shape begun for too long.
+        rig.frame(at(40.0, 0.0, 0.0));
+        let heard = spoken.heard(&mut rig.h.app, "5", rig.now);
+        assert_eq!(heard.waiting, 1);
+        assert_eq!(spoken.settle(&mut rig.h.app, rig.now + 100.0), None);
+        assert_eq!(spoken.waiting(), 0, "dropped");
+    }
+
+    /// Free of the sketch's elements (control mode B's left trigger held): the point drawn snaps
+    /// onto no end within reach, neither a press's first point nor the one put where it is let go,
+    /// and no snap is shown.
+    #[test]
+    fn free_of_the_sketchs_elements_the_drawn_point_snaps_onto_nothing() {
+        let mut rig = Rig::sketch();
+        assert!(bridge::begin(&mut rig.h.app, LINE));
+        rig.drag([5.0, 30.0, 0.0], [25.0, 30.0, 0.0]);
+        assert_eq!(rig.lines().len(), 1);
+        rig.draw.free_of_geometry(true);
+        // 0.85 off the line's start (0.5° at 100): within the snap's reach, and the tool's own.
+        rig.frame(at(5.6, 30.6, 0.0));
+        assert!(rig.draw.snap_at().is_none(), "no snap shown");
+        rig.frame(at(5.6, 30.6, 0.0).pressed());
+        rig.frame(at(12.0, 45.0, 0.0).pressed());
+        // Let go 0.85 off the line's end.
+        rig.frame(at(25.6, 30.6, 0.0).pressed());
+        rig.frame(at(25.6, 30.6, 0.0));
+        let lines = rig.lines();
+        assert!(lines.iter().any(|(a, b)| near(*a, 5.6, 30.6, 1e-6) && near(*b, 25.6, 30.6, 1e-6)), "where the ray was: {lines:?}");
+        // Snapping again: the same press starts on the end.
+        rig.draw.free_of_geometry(false);
+        rig.frame(at(5.6, 29.4, 0.0));
+        assert!(rig.draw.snap_at().is_some());
+    }
+
+    /// The shape under way made construction geometry (control mode B's X): that shape, whatever
+    /// its tool, and the next one is normal again; with no shape under way nothing changes.
+    #[test]
+    fn a_shape_under_way_is_made_construction_geometry_for_itself_only() {
+        let construction = |rig: &Rig| {
+            let sid = rig.h.app.session.active_sketch.expect("a sketch is open");
+            rig.h.app.session.doc.sketch(sid).unwrap().curves.iter().map(|c| c.construction).collect::<Vec<_>>()
+        };
+        let mut rig = Rig::sketch();
+        assert!(bridge::begin(&mut rig.h.app, "sketch.rectangle.two_point"));
+        rig.frame(at(0.0, 0.0, 0.0));
+        assert_eq!(rig.draw.toggle_construction(&mut rig.h.app), None, "nothing under way");
+        rig.frame(at(0.0, 0.0, 0.0).pressed());
+        rig.frame(at(10.0, 5.0, 0.0).pressed());
+        assert_eq!(rig.draw.toggle_construction(&mut rig.h.app), Some(true));
+        rig.frame(at(20.0, 10.0, 0.0).pressed());
+        assert!(bridge::construction(&rig.h.app), "kept on while the rectangle is drawn");
+        rig.frame(at(20.0, 10.0, 0.0));
+        let made = construction(&rig);
+        assert!(made.len() >= 4 && made.iter().all(|c| *c), "the rectangle is construction geometry: {made:?}");
+        assert!(!bridge::construction(&rig.h.app), "off again once it is made");
+        // The next one is normal; toggled twice, normal too.
+        rig.frame(at(30.0, 0.0, 0.0));
+        rig.frame(at(30.0, 0.0, 0.0).pressed());
+        rig.frame(at(35.0, 5.0, 0.0).pressed());
+        assert_eq!(rig.draw.toggle_construction(&mut rig.h.app), Some(true));
+        assert_eq!(rig.draw.toggle_construction(&mut rig.h.app), Some(false));
+        rig.frame(at(40.0, 10.0, 0.0).pressed());
+        rig.frame(at(40.0, 10.0, 0.0));
+        let all = construction(&rig);
+        assert!(all.len() > made.len() && all[made.len()..].iter().all(|c| !*c), "{all:?}");
+    }
+
     fn rectangles(corners: &[([f64; 2], [f64; 2])]) -> Rig {
         let mut h = Harness::new();
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();

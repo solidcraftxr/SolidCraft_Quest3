@@ -60,11 +60,13 @@ pub fn spawn<T: Send + 'static>(frames: impl FnOnce() -> T + Send + 'static) -> 
 /// autosaves and saved designs; without them nothing is kept. `options`: what the launch asks of
 /// the control channel (`control`). `icons`: the tool arc's 3D icons' files (the app's package,
 /// the repository's folder on a computer), read beside the frames; without them the arc shows
-/// its flat icons.
+/// its flat icons. `speech`: the speech thread's channels (`speech`), where there is one: sizes
+/// said aloud go into the shape being drawn.
 pub fn run(
     dirs: Option<Dirs>,
     options: control::Options,
     icons: Option<solidcraft_vr_ui::IconFiles>,
+    speech: Option<crate::speech::Speech>,
     mut life: impl FnMut() -> Option<Life>,
 ) -> Result<(), solidcraft_xr::Error> {
     solidcraft_engine::kernel::start();
@@ -74,6 +76,9 @@ pub fn run(
     let (mut vr, gpu) = solidcraft_vr_ui::open_with(&solidcraft_vr_ui::headset_device)?;
     if let Some(files) = icons {
         vr.load_icon_models(files);
+    }
+    if let Some(speech) = speech {
+        vr.hear(speech.words, speech.listen, speech.level);
     }
     let info = gpu.adapter.get_info();
     log::info!("SolidCraft headset: the VR session is open, on {} ({:?})", info.name.trim(), info.backend);

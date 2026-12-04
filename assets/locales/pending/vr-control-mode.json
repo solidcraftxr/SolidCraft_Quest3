@@ -1,0 +1,8 @@
+{
+  "en": {
+    "prefs.vr.control_mode": "Control mode",
+    "prefs.vr.control_mode_a": "A",
+    "prefs.vr.control_mode_b": "B",
+    "prefs.vr.control_mode_hint": "A: the triggers point, draw and hold. B: on each hand the trigger and the lower button (A, X) change places, so letting go does not move the controller; a shape is drawn by presses: one to start it, one for each next point. In a sketch in B the right trigger held snaps sizes to the unit steps, the left trigger held keeps the point off the sketch's other elements, and X while a shape is drawn makes it construction geometry or normal again."
+  }
+}

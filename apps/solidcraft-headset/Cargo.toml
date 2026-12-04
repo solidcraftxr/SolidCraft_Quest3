@@ -33,6 +33,10 @@ print_stderr = "deny"
 [features]
 # The store package (`cargo xtask headset build --store`): no control channel, whatever asks for it.
 store = []
+# Sizes said aloud (src/speech.rs): the microphone and the speech recogniser, on Android. The
+# recogniser's libraries are not in the repository: `cargo xtask headset build` turns this on when
+# `SOLIDCRAFT_HEADSET_SPEECH_LIBS` names their folder.
+speech = ["dep:cpal", "dep:sherpa-onnx"]
 
 [dependencies]
 # The window no one sees: its input (src/hidden.rs).
@@ -59,6 +63,10 @@ solidcraft-xr = { workspace = true }
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
 android_logger = { version = "0.15", default-features = false }
+# The microphone and the speech recogniser (src/speech.rs). The recogniser links its Android
+# libraries as they are (shared): `cargo xtask headset build` names their folder.
+cpal = { version = "0.18", optional = true }
+sherpa-onnx = { version = "2.0.3", default-features = false, features = ["shared"], optional = true }
 
 # The host's test on a computer's GPU (src/host_tests.rs) opens its device.
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dev-dependencies]

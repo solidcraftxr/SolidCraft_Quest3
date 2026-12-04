@@ -100,6 +100,12 @@ pub fn family_of(cmd: &str) -> Option<(usize, usize)> {
     FAMILIES.iter().enumerate().find_map(|(f, variants)| variants.iter().position(|v| *v == cmd).map(|v| (f, v)))
 }
 
+/// The tool ring's entry named `id` (a kept name, as the favourite tools are saved: any text);
+/// `None` for a name the ring does not have.
+pub fn ring_entry(id: &str) -> Option<&'static str> {
+    FAMILIES.iter().flat_map(|ways| ways.iter()).copied().find(|cmd| *cmd == id)
+}
+
 /// The tool `cmd`'s icon, as its ribbon button shows it (the [`CONSTRUCTION_LINE`]'s, the palette's
 /// Construction line type); `None` for a command with none.
 pub fn icon(cmd: &str) -> Option<&'static str> {
@@ -251,11 +257,10 @@ pub fn on_sketch(app: &SolveApp, origin: [f64; 3], direction: [f64; 3]) -> Optio
 }
 
 /// Trim on the tool ring (its own kind, after the shapes, [`FAMILIES`]): not run as the window's
-/// tool, the headset trims with it itself ([`crossings`], [`trim_nearest`], [`trim`]).
+/// tool, the headset trims with it itself: a click the piece nearest it ([`trim_nearest`],
+/// [`trim`]), a drag every piece its path crosses, with SolidCraft's own Trim Along Path
+/// ([`trim_path_preview`], [`trim_path`]).
 pub const TRIM: &str = "sketch.trim";
-
-/// Most crossings one segment of a trim's trail cuts in one frame (each trim changes the sketch).
-const MAX_CUTS: usize = 64;
 
 /// The trimmable curves of the open sketch (as solved now) with their exact pieces: what Trim may
 /// change (not an infinite line, nor geometry projected from elsewhere, which it refuses), each
@@ -442,20 +447,31 @@ pub fn trim(app: &mut SolveApp, id: &str, at: [f64; 2]) -> Result<(), String> {
         .map_err(|e| crate::friendly_error("sketch.trim", &e.to_string()))
 }
 
-/// The pieces the segment from `a` to `b` (the open sketch's plane) crosses trimmed, one at a
-/// time in order along it, the sketch read again after each (a trim changes its curves). How many
-/// were trimmed, and why the last one refused was (one Trim refuses is passed over).
-pub fn trim_across(app: &mut SolveApp, a: [f64; 2], b: [f64; 2]) -> (usize, Option<String>) {
-    let (mut cut, mut refused, mut after) = (0, None, f64::NEG_INFINITY);
-    for _ in 0..MAX_CUTS {
-        let Some((t, id, q)) = crossings(app, a, b).into_iter().find(|(t, _, _)| *t > after + 1e-9) else { break };
-        after = t;
-        match trim(app, &id, q) {
-            Ok(()) => cut += 1,
-            Err(why) => refused = Some(why),
-        }
+/// The pieces the path `points` (the open sketch's plane) would remove, each as a polyline there:
+/// Trim Along Path's dry run (`sketch.trim.path`, on a copy of the sketch: nothing changes). None
+/// where the path crosses nothing or the command refuses it.
+pub fn trim_path_preview(app: &mut SolveApp, points: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
+    if points.len() < 2 {
+        return Vec::new();
     }
-    (cut, refused)
+    let Ok(reply) = app.session.execute("sketch.trim.path", &serde_json::json!({"points": points, "dry_run": true})) else { return Vec::new() };
+    let number = |v: &serde_json::Value| v.as_f64().filter(|n| n.is_finite());
+    let point = |v: &serde_json::Value| Some([number(v.get(0)?)?, number(v.get(1)?)?]);
+    reply["removed"].as_array().into_iter().flatten().map(|piece| piece.as_array().into_iter().flatten().filter_map(point).collect()).collect()
+}
+
+/// Every piece the path `points` (the open sketch's plane) crosses trimmed, as Trim Along Path
+/// trims them (`sketch.trim.path`: in order along the path, one undo step). How many were
+/// trimmed and why a crossing was passed over (the first reason); why not at all, where the
+/// command refused.
+pub fn trim_path(app: &mut SolveApp, points: &[[f64; 2]]) -> Result<(usize, Option<String>), String> {
+    let reply = app
+        .session
+        .execute("sketch.trim.path", &serde_json::json!({"points": points}))
+        .map_err(|e| crate::friendly_error("sketch.trim.path", &e.to_string()))?;
+    let cut = reply["trimmed"].as_array().map_or(0, Vec::len);
+    let skipped = reply["skipped"].as_array().and_then(|reasons| reasons.first()).and_then(|reason| reason.as_str()).map(str::to_string);
+    Ok((cut, skipped))
 }
 
 /// With nothing open, the flat face or the plane (an origin or a construction one, where shown)
@@ -711,6 +727,74 @@ pub fn place(app: &mut SolveApp) -> Option<Placed> {
     crate::tools::place(app, p);
     let after = app.tool.as_ref().map_or(0, |t| t.pts.len());
     Some(Placed { at, snapped, before, after })
+}
+
+/// What a size box of the shape under way holds ([`size_boxes`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SizeKind {
+    Length,
+    Angle,
+    /// A count (a polygon's sides) or a shape factor.
+    Number,
+}
+
+/// One size box of the shape under way: its name (`sketch_dims`: "Width", "Height", "Diameter",
+/// "Length", "Angle", "Radius", "Sides"...), what it holds, and whether a value is typed into it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SizeBox {
+    pub label: &'static str,
+    pub kind: SizeKind,
+    pub locked: bool,
+}
+
+/// The size boxes of the shape under way, in the window's order (the inline dimensions a typed
+/// value goes into, `sketch_dims`): a rectangle's Width and Height once its first corner is down,
+/// a circle's Diameter, a line's Length and Angle. None with no shape under way.
+pub fn size_boxes(app: &mut SolveApp) -> Vec<SizeBox> {
+    let Some(t) = app.tool.as_mut().filter(|t| draws(t.cmd) && !t.pts.is_empty()) else { return Vec::new() };
+    crate::sketch_dims::sync(t);
+    t.dims
+        .iter()
+        .map(|b| SizeBox {
+            label: b.label,
+            kind: match b.kind {
+                solidcraft_engine::doc::expr::Kind::Length => SizeKind::Length,
+                solidcraft_engine::doc::expr::Kind::Angle => SizeKind::Angle,
+                _ => SizeKind::Number,
+            },
+            locked: b.locked,
+        })
+        .collect()
+}
+
+/// The names of every size box the running drawing tool shows at some stage of its shape (a
+/// slot's Length, then its Width): what a size can be named as for it. None with no drawing tool.
+pub fn size_labels(app: &SolveApp) -> Vec<&'static str> {
+    let Some(t) = app.tool.as_ref().filter(|t| draws(t.cmd)) else { return Vec::new() };
+    (1..=4).flat_map(|points| crate::sketch_dims::boxes_for(t.cmd, points)).map(|b| b.label).collect()
+}
+
+/// The size box `label` of the shape under way takes `expression` as if typed into it ("33 mm",
+/// "20"): the shape keeps that size from then on, and placed, it is one of its dimensions. A
+/// value the box refuses (not a number, a size out of range) leaves the box as it was, with why.
+pub fn set_size(app: &mut SolveApp, label: &str, expression: &str) -> Result<(), String> {
+    let none = || "no shape is under way".to_string();
+    let t = app.tool.as_mut().filter(|t| draws(t.cmd) && !t.pts.is_empty()).ok_or_else(none)?;
+    crate::sketch_dims::sync(t);
+    let at = t.dims.iter().position(|b| b.label == label).ok_or_else(|| format!("the shape has no {label}"))?;
+    let before = t.dims.get(at).cloned();
+    if let Some(b) = t.dims.get_mut(at) {
+        b.value = expression.to_string();
+        b.locked = true;
+    }
+    let checked = app.tool.as_ref().map_or_else(|| Err(none()), |t| crate::sketch_dims::validate(app, t));
+    if checked.is_err()
+        && let Some((t, before)) = app.tool.as_mut().zip(before)
+        && let Some(b) = t.dims.get_mut(at)
+    {
+        *b = before;
+    }
+    checked
 }
 
 /// A line dragged out is that one line: no chain goes on from its end (as the window's press and

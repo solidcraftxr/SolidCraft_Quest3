@@ -1,0 +1,11 @@
+{
+  "en": {
+    "prefs.vr.quick_tools": "Favourite tools by a thumb slide",
+    "prefs.vr.quick_tools_hint": "In a sketch, sliding the right thumb from the thumb rest onto A picks the next favourite tool, and from A onto the thumb rest the one before. To set them: double-click the right stick, pick a tool with the stick and click the stick to keep it, for 2 to 4 tools, then double-click the stick.",
+    "vr.quick_already": "“{tool}” is a favourite already",
+    "vr.quick_saved": "{n} favourite tools kept",
+    "vr.quick_setup": "Favourites: pick a tool with the stick, click the stick to keep it; double-click when done",
+    "vr.quick_slot": "Favourite {n} of {max}: {tool}",
+    "vr.quick_unchanged": "Favourites as they were (2 to 4 are kept)"
+  }
+}

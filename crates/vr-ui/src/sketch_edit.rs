@@ -220,11 +220,6 @@ const ORIGIN_SNAP: f64 = 1.0;
 const DRAG_SNAP_CURVE_DEGREES: f64 = 1.0;
 const DRAG_SNAP_HOLD: f64 = 1.5;
 
-/// The snap mark where a drag is snapped: half its width for each metre from the head, within
-/// [`DRAG_SNAP_MARK_HALF`] (the drawing's mark).
-const DRAG_SNAP_MARK_PER_METRE: f64 = 0.012;
-const DRAG_SNAP_MARK_HALF: std::ops::RangeInclusive<f64> = 0.004..=0.03;
-
 /// The right hand's turn about the open sketch's normal while it drags, since it took hold: the
 /// twist part of the hand's turn about that axis, so tilting the hand other ways turns nothing.
 #[derive(Clone, Copy, Debug)]
@@ -554,6 +549,9 @@ pub(crate) struct SketchEdit {
     /// the model's points and edges the drag snaps to (`vr_sketch_draw::ModelSnaps`).
     geometry: Button,
     own_right: bool,
+    /// A drag snaps onto nothing of the sketch or the model, as the frame last said
+    /// ([`SketchEdit::free_of_geometry`]).
+    no_geometry: bool,
     model_snaps: solidcraft_ui_egui::vr_sketch_draw::ModelSnaps,
     /// How the sphere chose when what it is on was last asked, and the snapping's centre this
     /// frame.
@@ -651,6 +649,18 @@ impl SketchEdit {
             Some(Press::Scrubbing(scrub)) => self.draft.is_none() || matches!(scrub.target, Target::Draft),
             _ => false,
         }
+    }
+
+    /// Whether a drag or a value's change follows the hand now (not a dimension being placed):
+    /// what the unit snap is for (`control_mode::SketchKeys`).
+    pub(crate) fn snaps(&self) -> bool {
+        matches!(self.press, Some(Press::Dragging { .. } | Press::Scrubbing(_)))
+    }
+
+    /// A drag snaps onto nothing of the sketch or the model while `on`, its origin neither
+    /// (control mode B's left trigger held, `control_mode::SketchKeys`).
+    pub(crate) fn free_of_geometry(&mut self, on: bool) {
+        self.no_geometry = on;
     }
 
     /// Whether a drag or a value's change follows the hand now: the left trigger is then the snap
@@ -771,6 +781,16 @@ impl SketchEdit {
         }
         // A closed shape pressed is still watched for a pull into Extrude (`sketch_draw`).
         ours && !matches!(&self.press, Some(Press::Waiting { on: On::Profile { .. }, .. }))
+    }
+
+    /// Where the drag is snapped onto other geometry this frame (the design's units), and whether
+    /// onto a point (an end, a corner, a middle, a centre) or a place on a curve or an edge: marked
+    /// by a small white square or dot (`laser_tip::snap`).
+    pub(crate) fn snap_at(&self) -> Option<([f64; 3], bool)> {
+        match &self.press {
+            Some(Press::Dragging { drag, .. }) => drag.snapped().map(|snap| (snap.world, snap.kind.is_point())),
+            _ => None,
+        }
     }
 
     /// Whether the right grip or trigger holds something whose result its release takes (a press
@@ -1486,7 +1506,7 @@ impl SketchEdit {
                 let turned = (now_turn - turn).abs() > 1e-9;
                 // The right trigger held: the drag snaps onto other geometry, seen from the head.
                 // (Not for the trigger's own drag: the trigger is the press itself.)
-                let geometry_on = self.geometry.down && !self.by_trigger;
+                let geometry_on = self.geometry.down && !self.by_trigger && !self.no_geometry;
                 let changed = now_level != level || now_snap != snap || now_step != step || turned || self.geometry.pressed || self.geometry.released;
                 if now_level != level || now_snap != snap {
                     self.pulse = Some(LEVEL);
@@ -1514,7 +1534,7 @@ impl SketchEdit {
                         curves: 0.0,
                         hold: solidcraft_vr::tune!(DRAG_SNAP_HOLD),
                     };
-                    let origin_on = solidcraft_vr::tune!(ORIGIN_SNAP) > 0.5 && origin_reach.points > 0.0;
+                    let origin_on = solidcraft_vr::tune!(ORIGIN_SNAP) > 0.5 && origin_reach.points > 0.0 && !self.no_geometry;
                     let geometry = s.head.filter(|_| geometry_on || origin_on).map(|head| edit::GeometrySnap {
                         model: &self.model_snaps,
                         eye: transform.to_model(head),
@@ -1867,16 +1887,6 @@ impl SketchEdit {
             segment(&mut out, t.apply(g.base), t.apply(g.at), head, solidcraft_vr::tune!(LINE_HALF_WIDTH), leader);
         }
         path(&mut out, &self.lit, t, head, red);
-        // Where the drag is snapped onto other geometry: the drawing's snap mark (a diamond on a
-        // point, a cross on a curve or an edge), in the accent.
-        if let Some(Press::Dragging { drag, .. }) = &self.press
-            && let Some(snap) = drag.snapped()
-        {
-            let per_metre = solidcraft_vr::tune!(DRAG_SNAP_MARK_PER_METRE);
-            for [a, b] in solidcraft_vr::sketch_draw::snap_mark(t.apply(snap.world), head, snap.kind.is_point(), per_metre, DRAG_SNAP_MARK_HALF) {
-                segment(&mut out, a, b, head, solidcraft_vr::tune!(LINE_HALF_WIDTH), accent);
-            }
-        }
         // Everything a press at the largest size takes together, in the sphere's red.
         for lit in &self.together {
             match lit.as_slice() {

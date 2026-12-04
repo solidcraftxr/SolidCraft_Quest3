@@ -59,6 +59,7 @@ pub mod room;
 pub mod scrub;
 pub mod section;
 pub mod sketch_draw;
+pub mod spoken;
 pub mod tool_arc;
 pub mod tool_picker;
 pub mod tune;

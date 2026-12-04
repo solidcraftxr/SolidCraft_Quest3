@@ -21,6 +21,10 @@ itself (features, file format, desktop and browser builds) is in
   pointing at its face.
 - A feature list, an undo history list, standard views, passthrough, and saving and opening
   designs without a computer.
+- On trial: sizes said aloud while a shape is drawn, a second control mode that swaps each
+  trigger with its lower button, and favourite sketch tools picked by a thumb slide. Speech
+  needs a recogniser's libraries and model, which are not in this repository (see Section 3.18
+  of the change log).
 
 ## Install on a headset
 

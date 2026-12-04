@@ -167,7 +167,16 @@ pub enum Look {
     /// 1 a dot in the accent (locked), 2 the open lock, 3 the closed one: a ray is on it).
     /// The ring (its track, its arc and its number) is `ring_fade` of 10 faded in, the glyph the
     /// rest of the way: no track at all at 0.
-    BeltShape { ratio_tenths: u32, disc: u16, bar: u16, bubble: u16, morph: u8, ring: u8, ring_fade: u8, handle_lit: bool, lock: u8 },
+    /// While the microphone is open (`mic` over 0: one more than its level, of
+    /// [`MIC_LEVELS`]) the resting circle shows a microphone in the glyph's place, its head in
+    /// four bars that light from the bottom with the level; the board's words (what is being
+    /// said, three dots before any) stand in a box across the circle's lower quarter, as wide as
+    /// they are, and the handle row is straight under that box. It gets there in `mic_in` of
+    /// [`MIC_STEPS`] steps, and goes back the same way: the glyph's three lines become the four
+    /// bars (the middle one two of them) while the rest of the microphone comes in, the box
+    /// starts as a dot, grows into a circle and widens to its words, and the handle row
+    /// straightens.
+    BeltShape { ratio_tenths: u32, disc: u16, bar: u16, bubble: u16, morph: u8, ring: u8, ring_fade: u8, handle_lit: bool, lock: u8, mic: u8, mic_in: u8 },
     /// The open belt's progress strip: the work's name (the board's words) over a bar `percent`
     /// full (255: the work does not count its steps, and a short piece sweeps across, at `sweep`
     /// of 24).
@@ -440,7 +449,7 @@ impl Painter {
                         painter.add(egui::Shape::line(points, egui::Stroke::new(width, accent.color)));
                     }
                 }
-                Look::BeltShape { disc, bar, bubble, morph, ring, ring_fade, handle_lit, lock, .. } => {
+                Look::BeltShape { disc, bar, bubble, morph, ring, ring_fade, handle_lit, lock, mic, mic_in, .. } => {
                     let t = solidcraft_theme::Tokens::get();
                     let (wf, hf) = (w as f32, h as f32);
                     let size = |v: u16| f32::from(v) / 1000.0 * hf;
@@ -455,14 +464,51 @@ impl Painter {
                     // Resting: the ring of the work under way, its number or a quiet glyph in the
                     // middle; fading out as it opens.
                     let open_fade = 1.0 - e;
-                    let shown = f32::from(ring_fade.min(10)) / 10.0;
-                    // The quiet glyph while no ring shows (crossfading with it).
+                    // The open microphone has the circle's middle: no ring meanwhile. How far it
+                    // has come in (eased), 0 with none.
+                    let coming = if mic > 0 { f32::from(mic_in.min(MIC_STEPS)) / f32::from(MIC_STEPS) } else { 0.0 };
+                    let coming = coming * coming * (3.0 - 2.0 * coming);
+                    let shown = if mic > 0 { 0.0 } else { f32::from(ring_fade.min(10)) / 10.0 };
+                    // The quiet glyph while no ring shows (crossfading with it), or the microphone
+                    // it turns into.
                     if open_fade * (1.0 - shown) > 0.02 {
-                        let ink = t.form_dim.gamma_multiply(open_fade * (1.0 - shown));
-                        for k in [-1.0_f32, 0.0, 1.0] {
-                            let y = c.y + k * d * 0.1;
-                            painter.line_segment([egui::pos2(c.x - d * 0.14, y), egui::pos2(c.x + d * 0.14, y)], egui::Stroke::new(d * 0.035, ink));
+                        if mic > 0 {
+                            let level = f32::from((mic - 1).min(MIC_LEVELS)) / f32::from(MIC_LEVELS);
+                            paint_mic(painter, c, d, level, coming, t.form_dim.gamma_multiply(open_fade), t.form_ink.gamma_multiply(open_fade));
+                        } else {
+                            let ink = t.form_dim.gamma_multiply(open_fade * (1.0 - shown));
+                            for k in [-1.0_f32, 0.0, 1.0] {
+                                let y = c.y + k * d * 0.1;
+                                painter.line_segment([egui::pos2(c.x - d * 0.14, y), egui::pos2(c.x + d * 0.14, y)], egui::Stroke::new(d * 0.035, ink));
+                            }
                         }
+                    }
+                    // What is being said, in a box across the resting circle's lower quarter, in
+                    // front of it: first a dot growing into a circle as tall as the box, then
+                    // widening to its words, which come in last. Under it the handle row, straight.
+                    let mut row_under = None;
+                    if mic > 0 && e < 0.05 && coming > 0.0 {
+                        let said = if text.trim().is_empty() { "…" } else { text };
+                        let (tall, pad) = (d * MIC_BOX_HEIGHT, d * 0.16);
+                        let most = (wf - 4.0 - pad * 2.0).max(1.0);
+                        let (grown, widened) = ((coming / MIC_BOX_ROUND).min(1.0), ((coming - MIC_BOX_ROUND) / (1.0 - MIC_BOX_ROUND)).clamp(0.0, 1.0));
+                        let inked = ((widened - 0.6) / 0.4).clamp(0.0, 1.0);
+                        let ink = t.form_ink.gamma_multiply(inked);
+                        let size = d * MIC_BOX_TEXT;
+                        let mut galley = painter.layout_job(wrapped(said, size, ink, f32::INFINITY, 1));
+                        // Words wider than the picture are set smaller, to fit.
+                        if galley.size().x > most {
+                            galley = painter.layout_job(wrapped(said, size * most / galley.size().x, ink, f32::INFINITY, 1));
+                        }
+                        let wide = (galley.size().x + pad * 2.0).clamp((d * MIC_BOX_LEAST).min(wf - 4.0), wf - 4.0);
+                        let top = c.y + d * (0.5 - MIC_BOX_OVER);
+                        let (wide_now, tall_now) = (tall * grown + (wide - tall) * widened, tall * grown);
+                        let frame = egui::Rect::from_center_size(egui::pos2(c.x, top + tall * 0.5), egui::vec2(wide_now.max(1.0), tall_now.max(1.0)));
+                        painter.rect(frame, tall_now * (0.5 - 0.08 * widened), t.dialog_body, egui::Stroke::new(b * 0.03, t.dialog_border), egui::StrokeKind::Inside);
+                        if inked > 0.0 {
+                            painter.galley(frame.center() - galley.size() * 0.5, galley, ink);
+                        }
+                        row_under = Some(((top + tall + b * crate::belt::HANDLE_BELOW as f32).min(hf - b * 0.08), coming));
                     }
                     let fade = open_fade * shown;
                     if fade > 0.02 {
@@ -505,7 +551,12 @@ impl Painter {
                     // bar once open (`belt::row_point`, the same as where a ray finds them).
                     let at = |along: f32| {
                         let [x, y] = crate::belt::row_point(f64::from(along), f64::from(e), f64::from(d), f64::from(bar_h), f64::from(b));
-                        egui::pos2(c.x + x as f32, c.y - y as f32)
+                        let round = egui::pos2(c.x + x as f32, c.y - y as f32);
+                        // Straightening under the words' box as the microphone comes in.
+                        match row_under {
+                            Some((under, coming)) => round + (egui::pos2(c.x + along, under) - round) * coming,
+                            None => round,
+                        }
                     };
                     let half = b * crate::belt::HANDLE_LENGTH as f32 * 0.5;
                     let pill: Vec<egui::Pos2> = (0..=16).map(|k| at(-half + 2.0 * half * k as f32 / 16.0)).collect();
@@ -819,6 +870,99 @@ fn paint_arc_icon(
             let galley = painter.layout_job(wrapped(&short(text, BUBBLE_CHARS), RESET_FONT, egui::Color32::WHITE, frame.width(), 1));
             outlined(&painter, centre - galley.size() * 0.5, &galley, RESET_FONT);
         }
+    }
+}
+
+/// How many steps the microphone's level is shown in ([`Look::BeltShape`]'s `mic`), and how
+/// many its coming in and going out take (`mic_in`).
+pub(crate) const MIC_LEVELS: u8 = 16;
+pub(crate) const MIC_STEPS: u8 = 20;
+
+/// The box of the words being said on the belt's resting circle, in the circle's width: how tall
+/// it is, how far up the circle its top lies from the circle's bottom, its words' size, and the
+/// narrowest it is (with the three dots in it); and the share of its coming in it spends growing
+/// from a dot into a circle, before it widens.
+const MIC_BOX_HEIGHT: f32 = 0.34;
+const MIC_BOX_OVER: f32 = 0.25;
+const MIC_BOX_TEXT: f32 = 0.2;
+const MIC_BOX_LEAST: f32 = 1.2;
+const MIC_BOX_ROUND: f32 = 0.35;
+
+/// The open microphone on the belt's resting circle (middle `c`, `d` across), `coming` (0 to 1)
+/// of the way in from the menu's glyph: the glyph's three lines (in `dim`) become the four bars
+/// of its head (in `ink`), the middle line two of them; the bars, one over the other, are lit
+/// from the bottom as far as the `level` (0 to 1) goes and faint above; under the head its
+/// cradle, its stem and its foot come in over the later part of the way.
+fn paint_mic(painter: &egui::Painter, c: egui::Pos2, d: f32, level: f32, coming: f32, dim: egui::Color32, ink: egui::Color32) {
+    const BARS: usize = 4;
+    let p = coming.clamp(0.0, 1.0);
+    let mix = |a: f32, b: f32| a + (b - a) * p;
+    let blend = |a: egui::Color32, b: egui::Color32| {
+        let part = |x: u8, y: u8| mix(f32::from(x), f32::from(y)).round().clamp(0.0, 255.0) as u8;
+        egui::Color32::from_rgba_premultiplied(part(a.r(), b.r()), part(a.g(), b.g()), part(a.b(), b.b()), part(a.a(), b.a()))
+    };
+    let half = d * 0.1;
+    let (top, bottom) = (c.y - d * 0.33, c.y + d * 0.05);
+    let gap = d * 0.016;
+    let tall = ((bottom - top) - gap * (BARS as f32 - 1.0)) / BARS as f32;
+    let round = half.min(tall) * p;
+    // A bar `wide` each way from the middle, from `y0` down to `y1`, its top or its bottom round.
+    let bar = |wide: f32, y0: f32, y1: f32, round_top: bool, round_bottom: bool, colour: egui::Color32| {
+        let mut points = Vec::new();
+        let arc = |points: &mut Vec<egui::Pos2>, middle_y: f32, up: bool| {
+            for k in 0..=12 {
+                let a = std::f32::consts::PI * k as f32 / 12.0;
+                let (x, y) = (wide * a.cos(), round * a.sin());
+                points.push(if up { egui::pos2(c.x - x, middle_y - y) } else { egui::pos2(c.x + x, middle_y + y) });
+            }
+        };
+        if round_top && round > 0.5 {
+            arc(&mut points, y0 + round, true);
+        } else {
+            points.extend([egui::pos2(c.x - wide, y0), egui::pos2(c.x + wide, y0)]);
+        }
+        if round_bottom && round > 0.5 {
+            arc(&mut points, y1 - round, false);
+        } else {
+            points.extend([egui::pos2(c.x + wide, y1), egui::pos2(c.x - wide, y1)]);
+        }
+        painter.add(egui::Shape::convex_polygon(points, colour, egui::Stroke::NONE));
+    };
+    // The glyph's lines the bars come from, top to bottom: the middle one gives two.
+    let lines = [-0.1_f32, 0.0, 0.0, 0.1];
+    for (from_top, line) in lines.into_iter().enumerate() {
+        // From the bottom: the bar `k` is lit as far as the level has come into it.
+        let k = BARS - 1 - from_top;
+        let lit = (level.clamp(0.0, 1.0) * BARS as f32 - k as f32).clamp(0.0, 1.0);
+        let middle = mix(c.y + line * d, top + from_top as f32 * (tall + gap) + tall * 0.5);
+        let (wide, high) = (mix(d * 0.14, half), mix(d * 0.035, tall));
+        bar(wide, middle - high * 0.5, middle + high * 0.5, from_top == 0, k == 0, blend(dim, ink.gamma_multiply(0.3 + 0.7 * lit)));
+    }
+    // The rest of the microphone over the later part of the way.
+    let rest = ((p - 0.35) / 0.65).clamp(0.0, 1.0);
+    if rest <= 0.0 {
+        return;
+    }
+    let ink = ink.gamma_multiply(rest);
+    // The cradle round the head's lower end, its two ends going up beside the head.
+    let (middle, radius, stroke) = (bottom - half, half + d * 0.06, egui::Stroke::new(d * 0.035, ink));
+    let cradle: Vec<egui::Pos2> = std::iter::once(egui::pos2(c.x + radius, middle - d * 0.05))
+        .chain((0..=16).map(|k| {
+            let a = std::f32::consts::PI * k as f32 / 16.0;
+            egui::pos2(c.x + radius * a.cos(), middle + radius * a.sin())
+        }))
+        .chain(std::iter::once(egui::pos2(c.x - radius, middle - d * 0.05)))
+        .collect();
+    for end in [cradle.first(), cradle.last()].into_iter().flatten() {
+        painter.circle_filled(*end, stroke.width * 0.5, ink);
+    }
+    painter.add(egui::Shape::line(cradle, stroke));
+    // The stem and the foot.
+    let foot = middle + radius + d * 0.06;
+    painter.line_segment([egui::pos2(c.x, middle + radius), egui::pos2(c.x, foot)], stroke);
+    painter.line_segment([egui::pos2(c.x - d * 0.09, foot), egui::pos2(c.x + d * 0.09, foot)], stroke);
+    for x in [c.x - d * 0.09, c.x + d * 0.09] {
+        painter.circle_filled(egui::pos2(x, foot), stroke.width * 0.5, ink);
     }
 }
 
