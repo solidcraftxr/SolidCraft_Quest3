@@ -48,6 +48,8 @@ fn android_main(app: AndroidApp) {
             solidcraft_vr_ui::tune_from(files.join("tune.json"));
             // Designs put there with `adb push`, for the belt's File › Open.
             solidcraft_vr_ui::open_designs_from(crate::storage::shared_designs(&files));
+            // Pictures put there the same way, for the belt's File › Picture.
+            solidcraft_vr_ui::open_pictures_from(crate::storage::shared_pictures(&files));
             control::Options { port: None, listen_file: Some(files.join("control").join(control::LISTEN_FILE)) }
         }
         None => {

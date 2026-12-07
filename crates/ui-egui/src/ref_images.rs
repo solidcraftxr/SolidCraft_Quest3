@@ -18,7 +18,7 @@ const MAX_SIDE: u32 = 2048;
 const CELLS: usize = 8;
 
 /// Decoded pixels: (version, size, RGBA).
-type Decoded = (u64, [u32; 2], Arc<Vec<u8>>);
+pub(crate) type Decoded = (u64, [u32; 2], Arc<Vec<u8>>);
 
 struct Cached {
     /// Retain the immutable source so its allocation cannot be reused for a different picture.
@@ -42,7 +42,7 @@ fn decode_reference(bytes: &[u8]) -> Option<image::DynamicImage> {
     }
 }
 
-fn pixels(c: &Canvas) -> Option<Decoded> {
+pub(crate) fn pixels(c: &Canvas) -> Option<Decoded> {
     PIXELS.with(|m| {
         let mut m = m.borrow_mut();
         if let Some(cached) = m.get(&c.id)
@@ -169,6 +169,19 @@ fn placed_canvases(app: &SolveApp) -> Vec<(&Canvas, solidcraft_engine::doc::canv
             }
             let corners = if is_identity(m) { local } else { local.map(|p| apply_point(m, p)) };
             out.push((c, corners));
+        }
+    }
+    out
+}
+
+/// The reference pictures drawn that lie on no face of the model (canvases, not decals), each
+/// once, where it is first placed: its id and its corners in the world (bottom-left,
+/// bottom-right, top-right, top-left). For the headset's reference view (`vr_pictures`).
+pub(crate) fn free_canvases(app: &SolveApp) -> Vec<(u64, [[f64; 3]; 4])> {
+    let mut out: Vec<(u64, [[f64; 3]; 4])> = Vec::new();
+    for (c, corners) in placed_canvases(app) {
+        if face_body(app, c).is_none() && !out.iter().any(|(id, _)| *id == c.id) {
+            out.push((c.id, corners.map(|p| [p.x, p.y, p.z])));
         }
     }
     out

@@ -621,6 +621,8 @@ impl Vr {
                 None => json!({"on": false}),
             },
             "grab_sphere": self.grab_sphere.state(),
+            // The reference view: whether it shows, and the model's outline on each picture.
+            "reference": json!({"shown": self.belt.options && self.options.reference_shown(), "outline": self.pictures.state()}),
             // Selecting with nothing open (`select`): the filter, what the design's pointer is
             // over, what the last Select did and what the design's selection holds.
             "selecting": self.selecting.json(),

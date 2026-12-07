@@ -1,0 +1,14 @@
+{
+  "en": {
+    "vr.arc_presets": "Presets",
+    "vr.arc_presets_hint": "Presets: move up or down to choose one",
+    "vr.arc_preset_all": "All",
+    "vr.arc_preset_user": "Preset {n}",
+    "vr.arc_preset_save": "Save preset",
+    "vr.arc_preset_saved": "Saved as {name}",
+    "vr.arc_preset_full": "Every preset is taken: arrange the tool arc and take one out with B",
+    "vr.arc_preset_chosen": "Tool arc: {name}",
+    "vr.arc_preset_caption": "Preset · {name}",
+    "vr.arc_preset_removed": "{name} removed"
+  }
+}

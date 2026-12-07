@@ -346,6 +346,9 @@ pub struct ArcTools {
     pub focus: usize,
     pub entries: Vec<ToolEntry>,
     pub custom: bool,
+    /// The presets' entry that stands for what the arc shows ([`add_presets`]); `None` without
+    /// the presets' item, or where none does.
+    pub preset: Option<&'static str>,
 }
 
 /// What arranging the tool arc of a tab needs ([`arc_editing`]): the tab's own layout and the item
@@ -401,6 +404,17 @@ pub fn entry(app: &SolveApp, c: &'static solidcraft_engine::CommandSpec) -> Tool
     }
 }
 
+/// The colour SolidCraft's icon set gives icon `icon` as its own (the middle step of its accent:
+/// a sketch tool's green, a surface tool's orange, a mesh tool's yellow, a form tool's purple, a
+/// relation's red, construction's brown), in the theme shown; `None` for an icon of the set's
+/// base colours, which the headset paints in its own accent. What the headset's 3D icons paint
+/// their accent parts in, so a tool reads as on the desktop.
+pub fn icon_accent(icon: &str) -> Option<egui::Color32> {
+    let accent = crate::ui_kit::icons::resolve(icon).accent?;
+    let look = crate::ui_kit::icons::Look::themed(solidcraft_theme::is_dark(), Some(accent), solidcraft_theme::vision());
+    Some(crate::ui_kit::icons::role_colour("active-2", look))
+}
+
 /// One place of a panel in the tool arc: a command, or a sketch family shown as one item (as the
 /// ribbon shows it as one split button).
 struct ArcSlot {
@@ -453,7 +467,8 @@ pub fn arc_tools(app: &SolveApp, tools: Option<&mut Tools>, max_row: usize, max_
     let Some(tab) = tab_shown(app, tools.unwrap_or(&mut ribbon), &tabs) else {
         return ArcTools::default();
     };
-    arc_of(app, tab, max_row, max_column, last)
+    // A preset chosen in the headset comes before the tab the tools window shows.
+    arc_of(app, preset_key(app).unwrap_or(tab), max_row, max_column, last)
 }
 
 /// The tool arc of `context` (`vr_arc_contexts`), as [`arc_tools`] is a tab's: the layout
@@ -509,7 +524,7 @@ fn arc_of(app: &SolveApp, tab: &'static str, max_row: usize, max_column: usize, 
         .or_else(|| home.and_then(|home| items.iter().position(|item| item.id == home)))
         .or_else(|| items.iter().position(|item| enabled(item.id)))
         .unwrap_or(0);
-    ArcTools { tab: Some(tab), items, focus, entries, custom: is_custom }
+    ArcTools { tab: Some(tab), items, focus, entries, custom: is_custom, preset: None }
 }
 
 /// The entry of each command of `ids` once, in their order; an id that names no command has none.
@@ -537,6 +552,19 @@ pub(crate) fn stock_arc(app: &SolveApp, tab: &str, max_row: usize, max_column: u
     // A context's own (`vr_arc_contexts`), kept under its key.
     if let Some(context) = crate::vr_arc_contexts::ArcContext::of_key(tab) {
         return crate::vr_arc_contexts::stock(app, context, max_row, max_column);
+    }
+    // A preset's (`#all`, and what Reset puts back in a saved one): the tools of every tab.
+    if is_preset_key(tab) {
+        return all_arc(app, max_row, max_column);
+    }
+    // A tab laid out here by use ([`MODEL_ARC`], [`SURFACE_ARC`]).
+    let laid = match tab {
+        "MODEL" => laid_arc(app, tab, MODEL_ARC, max_row, max_column),
+        "SURFACE" => laid_arc(app, tab, SURFACE_ARC, max_row, max_column),
+        _ => Vec::new(),
+    };
+    if !laid.is_empty() {
+        return laid;
     }
     let panels: Vec<(Vec<ArcSlot>, usize)> = offered(app, tab).into_iter().map(|(_, commands, front)| arc_slots(app, &commands, front)).collect();
     // How many of each panel's slots stand in the row: one each in the ribbon's order, so that
@@ -584,6 +612,537 @@ pub(crate) fn stock_arc(app: &SolveApp, tab: &str, max_row: usize, max_column: u
     items
 }
 
+/// One item of a tool arc laid out here: the row's tool, then the tools below it and above it,
+/// the likeliest next to the row.
+struct Laid {
+    id: &'static str,
+    down: &'static [&'static str],
+    up: &'static [&'static str],
+}
+
+/// The MODEL tab's own tool arc, by use: the row is what a part is mostly built with, in the
+/// order it is built (sketch, the features from it, the shapes with no sketch, the edges, the
+/// shell, bodies together, moved and repeated, a plane to go on from); under each tool what is
+/// used with it or in its place, the commoner nearer the row; above it the rarer kin. What the
+/// tab offers and is not named here is dealt into the columns with room ([`laid_arc`]).
+const MODEL_ARC: &[Laid] = &[
+    Laid {
+        id: "sketch.create",
+        down: &[
+            "sketch.edit",
+            "sketch.create3d",
+            "sketch.brush_3d",
+            "sketch.line3d",
+            "sketch.spline3d",
+            "sketch.arc3d",
+            "sketch.spline3d.control_point",
+            "sketch.blend_curve3d",
+        ],
+        up: &["sketch.point3d"],
+    },
+    Laid {
+        id: "solid.extrude",
+        down: &["solid.press_pull", "solid.sweep", "solid.loft", "solid.rib", "solid.web", "solid.emboss", "solid.boundary_fill"],
+        up: &["plastic.boss", "plastic.lip", "plastic.snap_fit", "plastic.rest"],
+    },
+    Laid { id: "solid.revolve", down: &["solid.coil", "solid.pipe", "solid.dome", "shaft_spline.insert"], up: &[] },
+    Laid { id: "solid.hole", down: &["solid.thread", "solid.cell_grid", "solid.dogbone", "solid.tab_slot", "solid.finger_joint"], up: &[] },
+    Laid { id: "solid.box", down: &["solid.cylinder", "solid.sphere", "solid.cone", "solid.torus", "solid.bounding_solid"], up: &[] },
+    Laid { id: "solid.fillet", down: &["solid.draft"], up: &[] },
+    Laid { id: "solid.chamfer", down: &["solid.vertex_chamfer"], up: &[] },
+    Laid {
+        id: "solid.shell",
+        down: &["solid.offset_face", "solid.transform_face", "face.delete", "solid.replace_face", "solid.split_face"],
+        up: &[],
+    },
+    Laid { id: "solid.combine", down: &["solid.split_body", "solid.scale", "solid.remove", "timeline.delete", "sheet.convert"], up: &[] },
+    Laid {
+        id: "solid.move",
+        down: &["solid.align", "scan.align"],
+        up: &["component.activate.parent", "parameters.change", "config.table", "config.configure"],
+    },
+    Laid { id: "solid.mirror", down: &["solid.pattern.rectangular", "solid.pattern.circular", "solid.pattern.path"], up: &[] },
+    Laid {
+        id: "construct.plane",
+        down: &[
+            "construct.plane.offset",
+            "construct.plane.at_angle",
+            "construct.plane.midplane",
+            "construct.plane.tangent",
+            "construct.plane.three_points",
+            "construct.plane.two_edges",
+            "construct.plane.axis_point",
+            "construct.plane.perpendicular",
+        ],
+        up: &[
+            "construct.axis",
+            "construct.point",
+            "construct.axis.through_cylinder",
+            "construct.axis.two_points",
+            "construct.axis.edge",
+            "construct.point.vertex",
+            "construct.point.center",
+            "construct.plane.along_path",
+        ],
+    },
+];
+
+/// The SURFACE tab's own tool arc, by use: the surfaces made from a sketch, then from curves and
+/// edges, then what trims, extends and joins them, Thicken to end as a solid, and the Form; under
+/// each its kin.
+const SURFACE_ARC: &[Laid] = &[
+    Laid { id: "sketch.create", down: &[], up: &[] },
+    Laid { id: "surface.extrude", down: &["surface.offset", "surface.ruled", "surface.midsurface"], up: &[] },
+    Laid { id: "surface.revolve", down: &[], up: &[] },
+    Laid { id: "surface.sweep", down: &[], up: &[] },
+    Laid { id: "surface.loft", down: &["surface.blend", "surface.match", "surface.morph"], up: &[] },
+    Laid { id: "surface.boundary", down: &[], up: &[] },
+    Laid { id: "surface.patch", down: &["surface.fair"], up: &[] },
+    Laid { id: "surface.trim", down: &["surface.untrim", "solid.split_body"], up: &[] },
+    Laid { id: "surface.extend", down: &["surface.fillet", "surface.chamfer"], up: &[] },
+    Laid { id: "surface.stitch", down: &["surface.unstitch", "surface.reverse_normal"], up: &[] },
+    Laid { id: "surface.thicken", down: &[], up: &[] },
+    Laid {
+        id: "form.prototype.create",
+        down: &["form.surface", "form.pipe", "form.refined_weld", "form.blend.import", "form.blend.export"],
+        up: &["mesh.convert", "mesh.reduce", "mesh.section_stack", "file.insert_mesh", "file.save_mesh"],
+    },
+];
+
+/// The start of the All preset's arc ([`all_arc`]): the solid and surface tools in seven items,
+/// each a family (sketching and what it stands on, the features, holes and joints, the edges and
+/// faces, moving and repeating, the surfaces, the Form and meshes), the commonest of each nearest
+/// the row. The other tabs follow, an item each.
+const ALL_ARC: &[Laid] = &[
+    Laid {
+        id: "sketch.create",
+        down: &[
+            "sketch.edit",
+            "sketch.create3d",
+            "sketch.brush_3d",
+            "sketch.line3d",
+            "sketch.spline3d",
+            "sketch.arc3d",
+            "sketch.point3d",
+            "sketch.blend_curve3d",
+        ],
+        up: &[
+            "construct.plane",
+            "construct.plane.offset",
+            "construct.plane.at_angle",
+            "construct.plane.midplane",
+            "construct.axis",
+            "construct.point",
+            "construct.plane.tangent",
+            "construct.plane.three_points",
+        ],
+    },
+    Laid {
+        id: "solid.extrude",
+        down: &["solid.revolve", "solid.sweep", "solid.loft", "solid.press_pull", "solid.rib", "solid.web", "solid.emboss", "solid.coil"],
+        up: &["solid.box", "solid.cylinder", "solid.sphere", "solid.cone", "solid.torus", "solid.pipe", "solid.dome", "solid.bounding_solid"],
+    },
+    Laid {
+        id: "solid.hole",
+        down: &["solid.thread", "solid.cell_grid", "solid.dogbone", "solid.tab_slot", "solid.finger_joint", "solid.boundary_fill"],
+        up: &["plastic.boss", "plastic.lip", "plastic.snap_fit", "plastic.rest", "shaft_spline.insert"],
+    },
+    Laid {
+        id: "solid.fillet",
+        down: &[
+            "solid.chamfer",
+            "solid.shell",
+            "solid.draft",
+            "solid.vertex_chamfer",
+            "solid.offset_face",
+            "solid.transform_face",
+            "face.delete",
+            "solid.replace_face",
+        ],
+        up: &["solid.combine", "solid.split_body", "solid.split_face", "solid.scale", "solid.remove", "timeline.delete", "sheet.convert"],
+    },
+    Laid {
+        id: "solid.move",
+        down: &["solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.pattern.path", "solid.align", "scan.align"],
+        up: &["component.activate.parent"],
+    },
+    Laid {
+        id: "surface.extrude",
+        down: &[
+            "surface.revolve",
+            "surface.sweep",
+            "surface.loft",
+            "surface.boundary",
+            "surface.patch",
+            "surface.offset",
+            "surface.ruled",
+            "surface.blend",
+        ],
+        up: &[
+            "surface.trim",
+            "surface.extend",
+            "surface.stitch",
+            "surface.thicken",
+            "surface.untrim",
+            "surface.unstitch",
+            "surface.fillet",
+            "surface.chamfer",
+        ],
+    },
+    Laid {
+        id: "form.prototype.create",
+        down: &["form.surface", "form.pipe", "form.refined_weld", "form.blend.import", "form.blend.export"],
+        up: &[
+            "mesh.convert",
+            "mesh.reduce",
+            "mesh.section_stack",
+            "surface.fair",
+            "surface.match",
+            "surface.morph",
+            "surface.midsurface",
+            "surface.reverse_normal",
+        ],
+    },
+];
+
+/// Every tool the layouts here name, which the tests check against the commands.
+#[cfg(test)]
+pub(crate) fn laid_tools() -> Vec<&'static str> {
+    [MODEL_ARC, SURFACE_ARC, ALL_ARC]
+        .into_iter()
+        .flatten()
+        .flat_map(|l| std::iter::once(l.id).chain(l.down.iter().copied()).chain(l.up.iter().copied()))
+        .collect()
+}
+
+/// The items of `laid` whose tool is among `offers` (in `laid`'s order, at most `max_row`), each
+/// with its columns' tools that are too, at most `max_column` a column; a tool stands once, and
+/// one of the row in no column. `placed` takes every tool put.
+fn lay(laid: &[Laid], offers: &[&'static str], placed: &mut Vec<&'static str>, max_row: usize, max_column: usize) -> Vec<ArcItem> {
+    let offered = |id: &str| offers.iter().copied().find(|o| *o == id);
+    let mut items: Vec<ArcItem> = Vec::new();
+    for l in laid {
+        if items.len() >= max_row {
+            break;
+        }
+        if let Some(id) = offered(l.id).filter(|id| !placed.contains(id)) {
+            placed.push(id);
+            items.push(ArcItem { id, up: Vec::new(), down: Vec::new() });
+        }
+    }
+    for l in laid {
+        let Some(item) = items.iter_mut().find(|item| item.id == l.id) else { continue };
+        for (list, column) in [(l.down, &mut item.down), (l.up, &mut item.up)] {
+            for id in list.iter().filter_map(|id| offered(id)) {
+                if column.len() < max_column && !placed.contains(&id) {
+                    placed.push(id);
+                    column.push(id);
+                }
+            }
+        }
+    }
+    items
+}
+
+/// A tab's own tool arc as `laid` lays it out: its items the tab offers ([`lay`]); then every
+/// tool the tab offers that `laid` does not name (one added upstream, or one named under a tool
+/// the tab does not offer now) at the end of a column with room, so that nothing the tab has is
+/// out of reach: below, else above, a row tool of its own panel; else above, else below, the row
+/// tool nearest those. Empty where the tab offers none of the row.
+fn laid_arc(app: &SolveApp, tab: &str, laid: &[Laid], max_row: usize, max_column: usize) -> Vec<ArcItem> {
+    let panels: Vec<Vec<&'static str>> = offered(app, tab).into_iter().map(|(_, commands, _)| commands.iter().map(|c| c.id).collect()).collect();
+    let offers: Vec<&'static str> = panels.iter().flatten().copied().collect();
+    let mut placed: Vec<&'static str> = Vec::new();
+    let mut items = lay(laid, &offers, &mut placed, max_row, max_column);
+    let put = |items: &mut Vec<ArcItem>, at: usize, own: bool, id: &'static str| {
+        let Some(item) = items.get_mut(at) else { return false };
+        let columns = if own { [&mut item.down, &mut item.up] } else { [&mut item.up, &mut item.down] };
+        for column in columns {
+            if column.len() < max_column {
+                column.push(id);
+                return true;
+            }
+        }
+        false
+    };
+    for panel in &panels {
+        let own: Vec<usize> = items.iter().enumerate().filter(|(_, item)| panel.contains(&item.id)).map(|(i, _)| i).collect();
+        let mut others: Vec<usize> = (0..items.len()).filter(|i| !own.contains(i)).collect();
+        others.sort_by_key(|i| own.iter().map(|o| o.abs_diff(*i)).min().unwrap_or(*i));
+        for id in panel.iter().copied() {
+            if placed.contains(&id) {
+                continue;
+            }
+            if own.iter().any(|at| put(&mut items, *at, true, id)) || others.iter().any(|at| put(&mut items, *at, false, id)) {
+                placed.push(id);
+            }
+        }
+    }
+    items
+}
+
+/// The tabs whose tools a preset's arc may hold: the ribbon's tabs shown, without SKETCH (no
+/// tool arc opens in a sketch, and its tools start only in one).
+fn all_tabs(app: &SolveApp) -> Vec<&'static str> {
+    crate::workspace::visible_tabs(app).into_iter().filter(|tab| *tab != "SKETCH").collect()
+}
+
+/// The All preset's own arc: the tools of every tab shown in one. [`ALL_ARC`]'s items first (the
+/// solid and surface tools by family), then an item for each other tab while the row has room
+/// (the specialty tabs turned on first, then Assemble, Inspect, Insert, Manage, View): the tab's
+/// first tool not yet in the arc, with its next ones below and the ones after those above, the
+/// ribbon's front buttons before its menus'. Two specialty tabs turned on share one item, the
+/// first's tools in it and below, the second's above, so that the other tabs keep theirs. An arc
+/// holds at most `max_row` items of `max_column` up and down, fewer places than the tabs have
+/// tools: the rarer ones of a big tab are left to the tab's own preset, and to the "+"s of the
+/// arranged arc.
+fn all_arc(app: &SolveApp, max_row: usize, max_column: usize) -> Vec<ArcItem> {
+    let tabs = all_tabs(app);
+    let offers: Vec<&'static str> =
+        tabs.iter().flat_map(|tab| offered(app, tab)).flat_map(|(_, commands, _)| commands).map(|c| c.id).collect();
+    let mut placed: Vec<&'static str> = Vec::new();
+    let mut items = lay(ALL_ARC, &offers, &mut placed, max_row, max_column);
+    let rank = |tab: &str| match tab {
+        "ASSEMBLE" => 1,
+        "INSPECT" => 2,
+        "INSERT" => 3,
+        "MANAGE" => 4,
+        "VIEW" => 5,
+        _ => 0,
+    };
+    let mut rest: Vec<&'static str> = tabs.into_iter().filter(|tab| !matches!(*tab, "MODEL" | "SURFACE")).collect();
+    rest.sort_by_key(|tab| rank(tab));
+    // A tab's tools not yet in the arc, by use: every panel's front buttons, then every panel's
+    // menu.
+    let by_use = |tab: &str, placed: &[&'static str]| {
+        let panels = offered(app, tab);
+        let front = panels.iter().flat_map(|(_, commands, front)| commands.iter().take(*front));
+        let menus = panels.iter().flat_map(|(_, commands, front)| commands.iter().skip(*front));
+        let mut tools: Vec<&'static str> = Vec::new();
+        for c in front.chain(menus) {
+            if !placed.contains(&c.id) && !tools.contains(&c.id) {
+                tools.push(c.id);
+            }
+        }
+        tools
+    };
+    // Two specialty tabs (they sort first) share an item: the second goes with the first.
+    let mut pair = rest.iter().filter(|tab| rank(tab) == 0).count() == 2;
+    let mut rest = rest.into_iter();
+    while let Some(tab) = rest.next() {
+        let second = if std::mem::take(&mut pair) { rest.next() } else { None };
+        if items.len() >= max_row {
+            break;
+        }
+        let mut tools = by_use(tab, &placed).into_iter();
+        let Some(id) = tools.next() else { continue };
+        let down: Vec<&'static str> = tools.by_ref().take(max_column).collect();
+        placed.push(id);
+        placed.extend(down.iter().copied());
+        let above = match second {
+            Some(second) => by_use(second, &placed),
+            None => tools.collect(),
+        };
+        let up: Vec<&'static str> = above.into_iter().take(max_column).collect();
+        placed.extend(up.iter().copied());
+        items.push(ArcItem { id, up, down });
+    }
+    items
+}
+
+/// The item of a tab's tool arc that holds the arc's presets ([`add_presets`]): not a command.
+pub const PRESETS: &str = "vr.presets";
+
+/// The presets' entries that are not a tab's or a saved one's: every tab's tools in one arc, and
+/// the arc shown now saved as a preset.
+pub const PRESET_ALL: &str = "vr.preset.all";
+pub const PRESET_SAVE: &str = "vr.preset.save";
+
+/// The key the All preset is kept under (`VrSettings::arc_preset`, and its arranged layout among
+/// `VrSettings::tool_arcs`): no tab's name, nor a context's key, starts with "#".
+const ALL_KEY: &str = "#all";
+
+/// A preset's entry for each ribbon tab that can have one, with the tab.
+const PRESET_TABS: &[(&str, &str)] = &[
+    ("vr.preset.tab.model", "MODEL"),
+    ("vr.preset.tab.surface", "SURFACE"),
+    ("vr.preset.tab.sheet_metal", "SHEET METAL"),
+    ("vr.preset.tab.weldments", "WELDMENTS"),
+    ("vr.preset.tab.assemble", "ASSEMBLE"),
+    ("vr.preset.tab.inspect", "INSPECT"),
+    ("vr.preset.tab.insert", "INSERT"),
+    ("vr.preset.tab.manage", "MANAGE"),
+    ("vr.preset.tab.view", "VIEW"),
+];
+
+/// The presets saved in the headset, as many as there can be: each one's entry and the key it is
+/// kept under.
+const PRESET_USER: &[(&str, &str)] = &[
+    ("vr.preset.user.1", "#1"),
+    ("vr.preset.user.2", "#2"),
+    ("vr.preset.user.3", "#3"),
+    ("vr.preset.user.4", "#4"),
+    ("vr.preset.user.5", "#5"),
+];
+
+/// Whether `key` (an `ArcLayout::tab`) is a preset's: the All preset's or a saved one's.
+fn is_preset_key(key: &str) -> bool {
+    key.starts_with('#')
+}
+
+/// Whether `id` is one of the presets' entries of the tool arc ([`PRESETS`] itself too), which
+/// start no command ([`choose_preset`] takes them).
+pub fn is_preset(id: &str) -> bool {
+    id == PRESETS || id.starts_with("vr.preset.")
+}
+
+/// The key of the preset the tool arc shows (`VrSettings::arc_preset`), where it can be shown
+/// now: the All preset; a saved one that is still kept; a tab the ribbon shows. `None`: the arc
+/// follows the tools window's tab.
+fn preset_key(app: &SolveApp) -> Option<&'static str> {
+    let chosen = app.preferences.vr.arc_preset.as_str();
+    if chosen == ALL_KEY {
+        return Some(ALL_KEY);
+    }
+    if let Some((_, key)) = PRESET_USER.iter().find(|(_, key)| *key == chosen) {
+        return app.preferences.vr.tool_arcs.iter().any(|l| l.tab == *key).then_some(*key);
+    }
+    let tabs = crate::workspace::visible_tabs(app);
+    PRESET_TABS.iter().map(|(_, tab)| *tab).find(|tab| *tab == chosen && tabs.contains(tab))
+}
+
+/// The presets saved in the headset: each one's entry and its number (from 1), in their order.
+pub fn saved_presets(app: &SolveApp) -> Vec<(&'static str, usize)> {
+    PRESET_USER
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, key))| app.preferences.vr.tool_arcs.iter().any(|l| l.tab == *key))
+        .map(|(n, (id, _))| (*id, n + 1))
+        .collect()
+}
+
+/// A saved preset's name: "Preset 3".
+fn saved_name(n: usize) -> String {
+    solidcraft_ui_text::format("vr.arc_preset_user", &[("n", &n.to_string())])
+}
+
+/// The presets' item at the end of the row `items` of the arc kept under `tab` (a tab's or a
+/// preset's; a context's arc has none, nor an empty one), with its entries among `entries`. Its
+/// own kind of card, not a tool: below it the presets that come with the app, All first, then one
+/// for each tab the ribbon shows (at most `max_column`); above it the ones saved in the headset,
+/// then Save, which keeps the arc shown now as the next free one, then the tabs that had no room
+/// below (with the specialty tabs turned on there are more tabs than a column holds). Taking one
+/// ([`choose_preset`]) makes it the arc that opens from then on. The entry standing for what the
+/// arc shows now.
+pub fn add_presets(app: &SolveApp, tab: &str, items: &mut Vec<ArcItem>, entries: &mut Vec<ToolEntry>, max_column: usize) -> Option<&'static str> {
+    if crate::vr_arc_contexts::ArcContext::of_key(tab).is_some() || items.is_empty() {
+        return None;
+    }
+    let tr = |key: &str| solidcraft_ui_text::tr(key).to_string();
+    let card = |id: &'static str, icon: Option<&'static str>, label: String| ToolEntry { id, icon, label, enabled: true, why: None, pressed: false };
+    let shown = crate::workspace::visible_tabs(app);
+    let mut made = vec![card(PRESETS, None, tr("vr.arc_presets")), card(PRESET_ALL, None, tr("vr.arc_preset_all"))];
+    let mut down = vec![PRESET_ALL];
+    let mut over: Vec<&'static str> = Vec::new();
+    for (id, of) in PRESET_TABS.iter().filter(|(_, of)| shown.contains(of)) {
+        if down.len() < max_column {
+            down.push(*id);
+        } else {
+            over.push(*id);
+        }
+        let icon = Some(crate::workspace::tab_icon(of)).filter(|icon| !icon.is_empty());
+        made.push(card(id, icon, app.tr_label(&crate::workspace::tab_name(of)).to_string()));
+    }
+    let mut up: Vec<&'static str> = Vec::new();
+    for (id, n) in saved_presets(app) {
+        if up.len() + 1 < max_column {
+            up.push(id);
+            made.push(card(id, None, saved_name(n)));
+        }
+    }
+    // Save, while a place is free; else it says why not.
+    let free = saved_presets(app).len() < PRESET_USER.len();
+    up.push(PRESET_SAVE);
+    made.push(ToolEntry { enabled: free, why: (!free).then(|| tr("vr.arc_preset_full")), ..card(PRESET_SAVE, None, tr("vr.arc_preset_save")) });
+    // The tabs with no room below, while there is room above; one with none has no card.
+    for id in over {
+        if up.len() < max_column {
+            up.push(id);
+        } else {
+            made.retain(|e| e.id != id);
+        }
+    }
+    items.retain(|item| item.id != PRESETS);
+    items.push(ArcItem { id: PRESETS, up, down });
+    entries.retain(|e| !is_preset(e.id));
+    entries.extend(made);
+    if tab == ALL_KEY {
+        return Some(PRESET_ALL);
+    }
+    PRESET_USER.iter().chain(PRESET_TABS).find(|(_, key)| *key == tab).map(|(id, _)| *id)
+}
+
+/// The presets' entry `id` taken in the tool arc showing the arc kept under `shown`: a preset
+/// becomes the arc that opens from now on (`VrSettings::arc_preset`); Save keeps the arc shown
+/// now as the next free saved preset ([`save_preset`]) and goes on with it. What to say at the
+/// hand; `None` for what is no preset's entry.
+pub fn choose_preset(app: &mut SolveApp, id: &str, shown: Option<&str>, max_row: usize, max_column: usize) -> Option<String> {
+    let tr = |key: &str| solidcraft_ui_text::tr(key).to_string();
+    if id == PRESETS {
+        return Some(tr("vr.arc_presets_hint"));
+    }
+    if id == PRESET_SAVE {
+        return Some(match shown.and_then(|shown| save_preset(app, shown, max_row, max_column)) {
+            Some(n) => solidcraft_ui_text::format("vr.arc_preset_saved", &[("name", &saved_name(n))]),
+            None => tr("vr.arc_preset_full"),
+        });
+    }
+    let (key, name) = if id == PRESET_ALL {
+        (ALL_KEY, tr("vr.arc_preset_all"))
+    } else if let Some((_, tab)) = PRESET_TABS.iter().find(|(preset, _)| *preset == id) {
+        (*tab, app.tr_label(&crate::workspace::tab_name(tab)).to_string())
+    } else {
+        let (n, (_, key)) = PRESET_USER.iter().enumerate().find(|(_, (preset, _))| *preset == id)?;
+        (*key, saved_name(n + 1))
+    };
+    app.preferences.vr.arc_preset = key.to_string();
+    Some(solidcraft_ui_text::format("vr.arc_preset_chosen", &[("name", &name)]))
+}
+
+/// The arc kept under `shown` (as arranged in the headset, else its own) saved as the next free
+/// preset, which is the arc that opens from now on; arranging that one later changes the preset,
+/// not what it was saved from. Its number (from 1); `None` when every place is taken or there is
+/// nothing to save.
+pub fn save_preset(app: &mut SolveApp, shown: &str, max_row: usize, max_column: usize) -> Option<usize> {
+    let kept = |key: &str| app.preferences.vr.tool_arcs.iter().any(|l| l.tab == key);
+    let (n, key) = PRESET_USER.iter().enumerate().find(|(_, (_, key))| !kept(key)).map(|(n, (_, key))| (n + 1, *key))?;
+    let (items, home) = custom_arc(app, shown, max_row, max_column).unwrap_or_else(|| (stock_arc(app, shown, max_row, max_column), None));
+    if items.is_empty() {
+        return None;
+    }
+    let ids = |list: &[&'static str]| list.iter().map(|id| id.to_string()).collect();
+    let row = items.iter().map(|item| crate::vr_settings::ArcLayoutItem { id: item.id.to_string(), up: ids(&item.up), down: ids(&item.down) }).collect();
+    keep_arc_layout(app, key, row, home.map(str::to_string), max_row, max_column, true);
+    app.preferences.vr.arc_preset = key.to_string();
+    Some(n)
+}
+
+/// Whether the preset saved under `key` (an `ArcLayout::tab`) is kept; `None` for what is no
+/// saved preset's key.
+pub fn preset_kept(app: &SolveApp, key: &str) -> Option<bool> {
+    PRESET_USER.iter().any(|(_, k)| *k == key).then(|| app.preferences.vr.tool_arcs.iter().any(|l| l.tab == key))
+}
+
+/// The saved preset with entry `id` taken out (its card removed while the arc was arranged): its
+/// layout dropped, and the arc follows the tools window's tab again where it was the one shown.
+pub fn delete_preset(app: &mut SolveApp, id: &str) {
+    let Some((_, key)) = PRESET_USER.iter().find(|(preset, _)| *preset == id) else { return };
+    app.preferences.vr.tool_arcs.retain(|l| l.tab != *key);
+    if app.preferences.vr.arc_preset == *key {
+        app.preferences.vr.arc_preset.clear();
+    }
+}
+
 /// The tool arc arranged in the headset for `tab` (`VrSettings::tool_arcs`), and the command it
 /// opens on: its commands the tab offers (others, a command renamed or gone, are left out, each
 /// once in the row and in each column), at most `max_row` in the row and `max_column` a column.
@@ -624,8 +1183,10 @@ fn layout_tools(app: &SolveApp, tab: &str) -> Vec<&'static str> {
     if let Some(context) = crate::vr_arc_contexts::ArcContext::of_key(tab) {
         return crate::vr_arc_contexts::palette(app, context);
     }
+    // A preset's arc may hold the tools of every tab shown.
+    let tabs = if is_preset_key(tab) { all_tabs(app) } else { vec![tab] };
     let mut tools: Vec<&'static str> = Vec::new();
-    for c in offered(app, tab).into_iter().flat_map(|(_, commands, _)| commands) {
+    for c in tabs.into_iter().flat_map(|tab| offered(app, tab)).flat_map(|(_, commands, _)| commands) {
         if !tools.contains(&c.id) {
             tools.push(c.id);
         }
@@ -711,6 +1272,8 @@ fn keep_arc_layout(
     let stock = stock_arc(app, tab, max_row, max_column);
     let same = |a: &[&str], b: &[String]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| *a == b.as_str());
     let own = stock.len() == row.len() && stock.iter().zip(&row).all(|(s, r)| s.id == r.id && same(&s.up, &r.up) && same(&s.down, &r.down));
+    // A preset saved in the headset is its layout: kept whatever it holds.
+    let always = always || PRESET_USER.iter().any(|(_, key)| *key == tab);
     let layouts = &mut app.preferences.vr.tool_arcs;
     layouts.retain(|l| l.tab != tab);
     if !own || always {
@@ -758,9 +1321,13 @@ pub fn picker_fits(app: &SolveApp, tab: &str, anchor: Option<&str>, id: &str) ->
     match anchor {
         Some(anchor) => match family_of(anchor) {
             Some(family) => family.contains(&id),
-            None => offered(app, picker_base(tab))
-                .iter()
-                .any(|(_, commands, _)| commands.iter().any(|c| c.id == anchor) && commands.iter().any(|c| c.id == id)),
+            None => {
+                let bases: Vec<&str> = if is_preset_key(tab) { all_tabs(app) } else { vec![picker_base(tab)] };
+                bases
+                    .into_iter()
+                    .flat_map(|base| offered(app, base))
+                    .any(|(_, commands, _)| commands.iter().any(|c| c.id == anchor) && commands.iter().any(|c| c.id == id))
+            }
         },
         None => match crate::vr_arc_contexts::ArcContext::of_key(tab) {
             Some(context) => crate::vr_arc_contexts::stock(app, context, usize::MAX, usize::MAX)
@@ -786,9 +1353,17 @@ pub fn arc_picker(app: &SolveApp, tab: &str, anchor: Option<&str>, offered_ids: 
             .collect();
         groups.push((solidcraft_ui_text::tr(context.words()).to_string(), own));
     }
-    for (panel, commands, _) in offered(app, picker_base(tab)) {
-        let name = app.tr_label(&crate::workspace::word_cased(panel)).to_string();
-        groups.push((name, commands.iter().map(|c| c.id).collect()));
+    if is_preset_key(tab) {
+        // A preset's arc holds the tools of every tab: a group a tab, under the tab's name.
+        for base in all_tabs(app) {
+            let name = app.tr_label(&crate::workspace::tab_name(base)).to_string();
+            groups.push((name, offered(app, base).into_iter().flat_map(|(_, commands, _)| commands).map(|c| c.id).collect()));
+        }
+    } else {
+        for (panel, commands, _) in offered(app, picker_base(tab)) {
+            let name = app.tr_label(&crate::workspace::word_cased(panel)).to_string();
+            groups.push((name, commands.iter().map(|c| c.id).collect()));
+        }
     }
     let wanted = |id: &str| offered_ids.iter().any(|o| o == id);
     let mut placed: Vec<&'static str> = Vec::new();
@@ -822,10 +1397,14 @@ pub fn arc_picker(app: &SolveApp, tab: &str, anchor: Option<&str>, offered_ids: 
 }
 
 /// Every tab's tool arc as its own again: the layouts arranged in the headset for the tabs dropped
-/// (Preferences › XR › VR › Tool arc › Reset tool arc layouts); the contexts' are kept
-/// (`vr_arc_contexts::reset_layouts`).
+/// (Preferences › XR › VR › Tool arc › Reset tool arc layouts), the All preset's too; the
+/// contexts' are kept (`vr_arc_contexts::reset_layouts`), and the presets saved in the headset
+/// (taken out there, while the arc is arranged).
 pub fn reset_arc_layouts(app: &mut SolveApp) {
-    app.preferences.vr.tool_arcs.retain(|l| crate::vr_arc_contexts::ArcContext::of_key(&l.tab).is_some());
+    app.preferences
+        .vr
+        .tool_arcs
+        .retain(|l| crate::vr_arc_contexts::ArcContext::of_key(&l.tab).is_some() || PRESET_USER.iter().any(|(_, key)| *key == l.tab));
 }
 
 /// The tabs, then the shown tab's tools panel by panel, a button each.
@@ -842,6 +1421,8 @@ fn palette(app: &mut SolveApp, ui: &mut egui::Ui, tools: &mut Tools) {
             crate::scenario::publish_target(&format!("vr_tools_tab:{id}"), response.rect);
             if response.clicked() && !chosen {
                 choose(tools, id);
+                // The tab chosen here is the newer choice: the tool arc follows it again.
+                app.preferences.vr.arc_preset.clear();
             }
         }
     });

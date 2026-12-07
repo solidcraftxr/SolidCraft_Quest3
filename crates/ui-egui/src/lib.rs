@@ -492,6 +492,7 @@ pub mod vr_browser_menu;
 mod vr_browser_menu_tests;
 #[cfg(test)]
 mod vr_browser_tests;
+pub mod vr_context_menu;
 pub mod vr_grab;
 pub mod vr_handles;
 #[cfg(test)]
@@ -501,6 +502,7 @@ pub mod vr_options;
 pub mod vr_pick;
 #[cfg(test)]
 mod vr_pick_tests;
+pub mod vr_pictures;
 pub mod vr_point;
 #[cfg(test)]
 mod vr_point_tests;
@@ -760,6 +762,12 @@ pub struct Services {
     /// The controllers' inputs as the running VR session reads them, for the headset's Controller
     /// inputs view, and the ask to show it (`vr_inputs`).
     pub vr_controller_inputs: vr_inputs::Shared,
+    /// The headset's context menu: its rows as the running VR session fills them, and what the
+    /// user changed in them (`vr_context_menu`).
+    pub vr_context: vr_context_menu::Shared,
+    /// The model's outline on the design's reference pictures as the running VR session works
+    /// it out, for the headset's reference view, and the ask to show it (`vr_pictures`).
+    pub vr_reference: vr_pictures::Shared,
     /// Preferences › XR asked to end the VR session: the host ends it and clears this.
     pub vr_disconnect: bool,
     /// What the running VR session's display offers and does (the eyes' pixels at each render

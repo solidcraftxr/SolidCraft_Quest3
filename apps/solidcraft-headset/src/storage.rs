@@ -40,6 +40,11 @@ impl Dirs {
     pub fn designs(&self) -> PathBuf {
         self.data.join("designs")
     }
+
+    /// Where the belt's File › Picture looks for reference pictures on a computer.
+    pub fn pictures(&self) -> PathBuf {
+        self.data.join("pictures")
+    }
 }
 
 /// The designs folder in the app's external files folder `files` (on a Quest
@@ -47,6 +52,13 @@ impl Dirs {
 /// so the belt's File › Open lists the designs put there from a computer.
 pub fn shared_designs(files: &Path) -> PathBuf {
     files.join("designs")
+}
+
+/// The pictures folder in the app's external files folder `files` (on a Quest
+/// `/sdcard/Android/data/<package>/files/pictures`): `adb push` writes there and the app reads it,
+/// so the belt's File › Picture lists the pictures put there from a computer.
+pub fn shared_pictures(files: &Path) -> PathBuf {
+    files.join("pictures")
 }
 
 /// Where a design saved as `name` goes: in `designs`, under only the file name `name` ends in

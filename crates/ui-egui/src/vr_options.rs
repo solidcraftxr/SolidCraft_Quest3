@@ -63,9 +63,30 @@ pub struct Pages {
     chosen: usize,
     /// The Controller inputs view shows in place of the pages ([`crate::vr_inputs`]).
     inputs: bool,
+    /// The reference view shows in place of the pages ([`crate::vr_pictures`]), and which of the
+    /// design's pictures it shows (its place among those shown).
+    reference: bool,
+    picture: usize,
+    /// The context menu shows in place of everything else ([`crate::vr_context_menu`]).
+    context: bool,
 }
 
 impl Pages {
+    /// Show the context menu in place of what the window shows; what it showed is kept.
+    pub fn show_context(&mut self) {
+        self.context = true;
+    }
+
+    /// Back from the context menu to what the window showed.
+    pub fn close_context(&mut self) {
+        self.context = false;
+    }
+
+    /// Whether the context menu shows.
+    pub fn context_shown(&self) -> bool {
+        self.context
+    }
+
     /// Show the Controller inputs view in place of the pages.
     pub fn show_inputs(&mut self) {
         self.inputs = true;
@@ -79,6 +100,31 @@ impl Pages {
     /// Whether the Controller inputs view shows.
     pub fn inputs_shown(&self) -> bool {
         self.inputs
+    }
+
+    /// Show the reference view in place of the pages.
+    pub fn show_reference(&mut self) {
+        (self.reference, self.inputs) = (true, false);
+    }
+
+    /// Back from the reference view to the pages, as they were.
+    pub fn close_reference(&mut self) {
+        self.reference = false;
+    }
+
+    /// Whether the reference view shows.
+    pub fn reference_shown(&self) -> bool {
+        self.reference
+    }
+
+    /// Which of the pictures shown the reference view shows (its place among them), and that
+    /// place changed.
+    pub fn picture(&self) -> usize {
+        self.picture
+    }
+
+    pub fn choose_picture(&mut self, picture: usize) {
+        self.picture = picture;
     }
 
     /// The page shown: the one chosen, while the headset shows it, else the first it shows.
@@ -100,9 +146,20 @@ impl Pages {
 pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, pages: &mut Pages) {
     // The pages' value fields read SolidCraft's expressions here as on the desktop.
     crate::params_dialog::install_expressions(ui.ctx());
+    // The left controller's menu button shows the context menu here.
+    if pages.context {
+        crate::vr_context_menu::show(app, ui);
+        return;
+    }
     // Controller inputs… (Preferences › XR › VR › Controllers) shows the controllers' inputs here.
     if pages.inputs {
         crate::vr_inputs::show(app, ui, pages);
+        return;
+    }
+    // The reference view (the belt's File › Picture, and Reference view) shows a picture of the
+    // design with the model's outline flat on it.
+    if pages.reference {
+        crate::vr_pictures::show(app, ui, pages);
         return;
     }
     let t = Tokens::get();

@@ -29,9 +29,10 @@ pub const LINE: &str = "sketch.line";
 /// geometry (`sketch_palette::apply_mode`). A name for the carousel only.
 pub const CONSTRUCTION_LINE: &str = "vr.construction_line";
 
-/// Select, first on the tool ring ([`FAMILIES`]): no drawing tool in hand. The right trigger then
-/// selects, adds, picks for a dimension, moves and changes values with the ray as the right grip
-/// does with the grab sphere. A name for the ring only, shown as the selection's own ("Select",
+/// Select: no drawing tool in hand, as a sketch starts and as the right B puts a tool down. The
+/// right trigger then selects, adds, picks for a dimension, moves and changes values with the ray
+/// as the right grip does with the grab sphere. Not one of the ring's tools to pick ([`FAMILIES`]:
+/// B is the way to it); a name for what the ring shows meanwhile, the selection's own ("Select",
 /// its icon).
 pub const SELECT: &str = "vr.select";
 
@@ -75,11 +76,13 @@ pub const CYCLE: [&str; 7] = [
 /// other ways of drawing it, the usual one first (a rectangle by two corners, then from its
 /// centre, by three points, from an edge's middle, rounded; a circle from its centre, through
 /// three points, across two; ...). The tools that draw by the trigger's gestures ([`draws`]):
-/// every one of a family's that does; and with the Line, the [`CONSTRUCTION_LINE`].
+/// every one of a family's that does; and with the Line, the [`CONSTRUCTION_LINE`]. After the
+/// window's kinds, the ellipse and the conic as one kind. Trim is with the lines, the last of
+/// them: the headset's own (it draws nothing, [`TRIM`]). (Not on it: Select, which the right B
+/// goes back to; the circles tangent to two and three curves, which pick curves and no points;
+/// and the point and the text, which a single click places.)
 pub const FAMILIES: [&[&str]; 8] = [
-    // Select, first: no drawing tool in hand (`SELECT`).
-    &[SELECT],
-    &[LINE, CONSTRUCTION_LINE],
+    &[LINE, CONSTRUCTION_LINE, "sketch.line.midpoint", TRIM],
     &[
         "sketch.rectangle.two_point",
         "sketch.rectangle.center",
@@ -87,12 +90,12 @@ pub const FAMILIES: [&[&str]; 8] = [
         "sketch.rectangle.edge_center",
         "sketch.rectangle.rounded",
     ],
-    &["sketch.circle.center", "sketch.circle.three_point", "sketch.circle.two_point"],
-    &["sketch.arc.three_point", "sketch.arc.center_point"],
-    &["sketch.slot.center_to_center", "sketch.slot.overall"],
+    &["sketch.circle.center", "sketch.circle.two_point", "sketch.circle.three_point"],
+    &["sketch.arc.three_point", "sketch.arc.center_point", "sketch.arc.tangent"],
+    &["sketch.slot.center_to_center", "sketch.slot.overall", "sketch.slot.center_point", "sketch.slot.arc_three_point", "sketch.slot.arc_center"],
     &["sketch.polygon.inscribed", "sketch.polygon.circumscribed", "sketch.polygon.edge"],
-    // Trim, after the shapes: the headset's own (it draws nothing, `TRIM`).
-    &[TRIM],
+    &["sketch.spline.fit_point", "sketch.spline.control_point", "sketch.spline.control_point_5"],
+    &["sketch.ellipse", "sketch.conic"],
 ];
 
 /// Where the tool `cmd` is among [`FAMILIES`]: its kind of shape, and which way of drawing it.
@@ -190,14 +193,31 @@ pub fn relate(app: &mut SolveApp, id: &str) -> Result<(), String> {
     app.run(id, params).map(|_| ())
 }
 
-/// Whether the tool `cmd` draws by the trigger's gestures: the Line tool, and every sketch tool
-/// that places two or three points on the sketch's plane (its first two by a drag). Not the 3D
-/// sketch's tools, nor the tools that take their own clicks (splines, text) or pick entities.
+/// The extra sketch tools (`sketch_tools`) that draw by the trigger's gestures: the ones that
+/// place points one after the other on the sketch's plane, as the others do (`tools::place`
+/// puts their points down too). A spline takes points until it is ended (the right B).
+const EXTRA: [&str; 10] = [
+    "sketch.line.midpoint",
+    "sketch.arc.tangent",
+    "sketch.slot.center_point",
+    "sketch.slot.arc_three_point",
+    "sketch.slot.arc_center",
+    "sketch.spline.fit_point",
+    "sketch.spline.control_point",
+    "sketch.spline.control_point_5",
+    "sketch.ellipse",
+    "sketch.conic",
+];
+
+/// Whether the tool `cmd` draws by the trigger's gestures: the Line tool, every sketch tool
+/// that places two or three points on the sketch's plane (its first two by a drag), and the
+/// extra tools that place points ([`EXTRA`]). Not the 3D sketch's tools, nor the tools a single
+/// click places (a point, text) or that pick entities.
 pub fn draws(cmd: &str) -> bool {
     if cmd.ends_with("3d") {
         return false;
     }
-    cmd == LINE || Tool::for_command(cmd).is_some_and(|t| matches!(t.kind, Kind::Draw(n) if n >= 2))
+    cmd == LINE || EXTRA.contains(&cmd) || Tool::for_command(cmd).is_some_and(|t| matches!(t.kind, Kind::Draw(n) if n >= 2))
 }
 
 /// Whether the right trigger draws now: a sketch on a plane is open in the view (not a 3D one),
@@ -256,7 +276,7 @@ pub fn on_sketch(app: &SolveApp, origin: [f64; 3], direction: [f64; 3]) -> Optio
     Some([local.x, local.y])
 }
 
-/// Trim on the tool ring (its own kind, after the shapes, [`FAMILIES`]): not run as the window's
+/// Trim on the tool ring (with the lines, the last of them, [`FAMILIES`]): not run as the window's
 /// tool, the headset trims with it itself: a click the piece nearest it ([`trim_nearest`],
 /// [`trim`]), a drag every piece its path crosses, with SolidCraft's own Trim Along Path
 /// ([`trim_path_preview`], [`trim_path`]).

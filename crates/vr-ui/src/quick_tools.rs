@@ -52,7 +52,7 @@ const QUICK_SHOWN_SECONDS: f64 = 1.5;
 const QUICK_POP_SECONDS: f64 = 0.1;
 
 /// The favourites out of the box.
-const FIRST: [&str; QUICK_TOOLS] = [bridge::SELECT, bridge::LINE, "sketch.rectangle.two_point", "sketch.circle.center"];
+const FIRST: [&str; QUICK_TOOLS] = [bridge::LINE, "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point"];
 
 /// The fewest favourites kept.
 const MIN: usize = 2;
@@ -226,6 +226,9 @@ pub(crate) struct QuickTools {
     at: usize,
     /// When a slide last picked one (the frame's time): the ring shows the favourites for a while.
     shown: Option<f64>,
+    /// The tool a slide put in hand, while it is still the one in hand: the laser's dashes are
+    /// the favourites' for as long ([`QuickTools::dashes`]).
+    slid_to: Option<&'static str>,
 }
 
 impl QuickTools {
@@ -241,7 +244,13 @@ impl QuickTools {
             // Off, or no tool ring: a setting under way is dropped, the favourites as they were.
             self.setup = None;
             self.shown = None;
+            self.slid_to = None;
             return did;
+        }
+        // Another tool in hand than the one a slide picked (the stick picked it): the favourites
+        // are no longer what is gone through.
+        if self.slid_to.is_some() && self.slid_to != draw.tool_shown(app) {
+            self.slid_to = None;
         }
         if let Some(setup) = self.setup.as_mut() {
             let ended = match click {
@@ -314,6 +323,7 @@ impl QuickTools {
             if draw.choose(app, cmd, direction, now).is_some() {
                 self.at = k;
                 self.shown = Some(now);
+                self.slid_to = Some(cmd);
                 return Some(cmd);
             }
         }
@@ -327,6 +337,16 @@ impl QuickTools {
         let tool = draw.tool_shown(app)?;
         let n = (setup.kept.len() + 1).min(QUICK_TOOLS);
         Some(solidcraft_ui_text::format("vr.quick_slot", &[("n", &n.to_string()), ("max", &QUICK_TOOLS.to_string()), ("tool", &bridge::name(app, tool))]))
+    }
+
+    /// The laser's dashes while the favourites are gone through (`laser_tip`): from a slide
+    /// putting one in hand until another tool is: one for each favourite, the one in hand in
+    /// gold.
+    pub(crate) fn dashes(&self, app: &SolveApp, draw: &SketchDraw) -> Option<crate::laser_tip::Dashes> {
+        let cmd = self.slid_to.filter(|cmd| draw.tool_shown(app) == Some(*cmd))?;
+        let list = favourites(app);
+        let active = list.iter().position(|k| *k == cmd)?;
+        Some(crate::laser_tip::Dashes { count: list.len(), active, favourite: true })
     }
 
     /// The tool ring just after a slide, at the frame's time `now`: the favourites in their order,

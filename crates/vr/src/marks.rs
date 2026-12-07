@@ -15,7 +15,7 @@ pub const BODY: [f64; 3] = [0.02, 0.015, 0.06];
 pub const RAY_HALF_WIDTH: f64 = 0.0007;
 
 /// How far the ray reaches (metres).
-pub const RAY_LENGTH: f64 = 3.0;
+pub const RAY_LENGTH: f64 = 4.0;
 
 /// One corner of a triangle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,6 +71,17 @@ pub fn marks(hands: &[HandInput; 2], held: [[bool; 2]; 2], reach: [Option<f64>; 
 /// The colour a ray is drawn in: its pressed colour while its trigger is held (`pressed`).
 pub fn ray_colour(pressed: bool, style: &Style) -> [f32; 3] {
     if pressed { style.ray_pressed } else { style.ray }
+}
+
+/// A piece of the ray from `aim`, from `near` to `far` out along it (metres), `half_width` each
+/// way across, in `colour`, shaded as the ray is ([`marks`]): what stands in for a part of a
+/// ray drawn shorter (the dashes near a laser's end, `laser_tip`). Nothing when the aim is not a
+/// pose or the piece has no length.
+pub fn ray_piece(out: &mut Vec<Vertex>, aim: &Pose, near: f64, far: f64, half_width: f64, colour: [f32; 3]) {
+    if !(near.is_finite() && far.is_finite() && half_width.is_finite() && far > near && half_width > 0.0) {
+        return;
+    }
+    cuboid(out, aim, [0.0, 0.0, -(near + far) * 0.5], [half_width, half_width, (far - near) * 0.5], colour);
 }
 
 /// Where the ray from `aim` ends, as [`marks`] draws it (the room, metres): where it stops

@@ -85,6 +85,9 @@ pub enum Look {
     /// fading in as the planes open and out when too small to read; its letters in `ink` (sRGB;
     /// white for the names, the axis's colour for the widget's X, Y and Z).
     FadedLabel { right: bool, fade: u8, ink: [u8; 3] },
+    /// The name of the tool just picked, lying on the laser (`laser_tip`): as [`Look::Label`],
+    /// its words in the picture's middle.
+    Name,
     /// The box around a group of slots (the belt): the dialog's body and border, `ratio` times as
     /// wide as tall (in tenths, so it can be compared and kept). The belt's box, handle and lock
     /// are its shape now ([`Look::BeltShape`]); these stay for what else may show them.
@@ -109,9 +112,11 @@ pub enum Look {
     /// A room window's move bar (`window_frame`): a long thin white pill, thicker and brighter
     /// while a ray is on it (`lit`).
     WindowBar { lit: bool },
-    /// A dot beside a room window's move bar (`window_frame`): a small white dot that, while a ray
-    /// is on it (`lit`), grows and shows its glyph: three dots (`more`) or an X.
-    WindowDot { more: bool, lit: bool },
+    /// A dot beside a room window's move bar (`window_frame`): a small white dot that, as a ray
+    /// comes onto it, grows into its glyph: three dots (`more`) or an X. `grown` of
+    /// [`DOT_STEPS`]: 0 at rest, all of them with the ray on it, between while it grows or
+    /// shrinks.
+    WindowDot { more: bool, grown: u8 },
     /// The resize handle at a room window's corner (`window_frame`): a white curved line round
     /// the corner, `corner` 0 to 3 (top left, top right, bottom right, bottom left).
     WindowCorner { corner: u8 },
@@ -200,7 +205,7 @@ impl Look {
             Look::Sign => SIGN_PX,
             Look::Bubble { .. } => BUBBLE_PX,
             Look::ArcIcon { .. } => ARC_ICON_PX,
-            Look::Label { .. } | Look::FadedLabel { .. } => LABEL_PX,
+            Look::Label { .. } | Look::FadedLabel { .. } | Look::Name => LABEL_PX,
             Look::Panel { ratio_tenths } => [(ratio_tenths.clamp(10, 200) * 128 / 10).min(2048), 128],
             Look::Handle { .. } => [256, 48],
             Look::Lock { .. } => [128, 128],
@@ -409,7 +414,7 @@ impl Painter {
                     }
                 }
                 Look::WindowBar { lit } => paint_window_bar(painter, screen, lit),
-                Look::WindowDot { more, lit } => paint_window_dot(painter, screen, more, lit),
+                Look::WindowDot { more, grown } => paint_window_dot(painter, screen, more, grown),
                 Look::WindowCorner { corner } => paint_window_corner(painter, screen, corner),
                 Look::MenuRow => {
                     let t = solidcraft_theme::Tokens::get();
@@ -707,6 +712,11 @@ impl Painter {
                     let x = if right { w as f32 - pad - galley.size().x } else { pad };
                     outlined(painter, egui::pos2(x, (h as f32 - galley.size().y) * 0.5), &galley, LABEL_FONT);
                 }
+                Look::Name => {
+                    let pad = LABEL_FONT * 0.3;
+                    let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), LABEL_FONT, egui::Color32::WHITE, w as f32 - pad * 2.0, 1));
+                    outlined(painter, egui::pos2((w as f32 - galley.size().x) * 0.5, (h as f32 - galley.size().y) * 0.5), &galley, LABEL_FONT);
+                }
                 Look::FadedLabel { right, fade, ink } => {
                     let a = f32::from(fade.min(100)) / 100.0;
                     let pad = LABEL_FONT * 0.3;
@@ -999,24 +1009,35 @@ fn paint_window_bar(painter: &egui::Painter, screen: egui::Rect, lit: bool) {
     painter.rect_filled(bar, thick * 0.5, if lit { egui::Color32::WHITE } else { CONTROL_REST });
 }
 
-/// A dot beside a room window's move bar ([`Look::WindowDot`]): small and plain at rest; lit,
-/// bigger with its glyph (three dots for More, an X for Close) in dark.
-fn paint_window_dot(painter: &egui::Painter, screen: egui::Rect, more: bool, lit: bool) {
+/// How many steps a window's dot grows into its glyph in ([`Look::WindowDot`]): each step is a
+/// picture painted again, so a few are enough for the tenth of a second it takes.
+pub const DOT_STEPS: u8 = 6;
+
+/// A dot beside a room window's move bar ([`Look::WindowDot`]): small and plain at rest; with a
+/// ray on it, bigger with its glyph (three dots for More, an X for Close) in dark; `grown` of
+/// [`DOT_STEPS`] of the way between, the dot growing and whitening and its glyph growing out of
+/// its middle with it, there from the first step on.
+fn paint_window_dot(painter: &egui::Painter, screen: egui::Rect, more: bool, grown: u8) {
     let c = screen.center();
     let side = screen.width().min(screen.height());
-    if !lit {
+    let share = f32::from(grown.min(DOT_STEPS)) / f32::from(DOT_STEPS);
+    if share <= 0.0 {
         painter.circle_filled(c, side * 0.14, CONTROL_REST);
         return;
     }
-    let r = side * 0.4;
-    painter.circle_filled(c, r, egui::Color32::WHITE);
+    let r = side * (0.14 + (0.4 - 0.14) * share);
+    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * share).round().clamp(0.0, 255.0) as u8;
+    let [r0, g0, b0, a0] = CONTROL_REST.to_array();
+    painter.circle_filled(c, r, egui::Color32::from_rgba_premultiplied(mix(r0, 255), mix(g0, 255), mix(b0, 255), mix(a0, 255)));
+    // The glyph as big as the dot is now would have it, and as strong as the dot has grown.
+    let glyph = CONTROL_GLYPH.gamma_multiply(share);
     if more {
         for k in [-1.0, 0.0, 1.0] {
-            painter.circle_filled(c + egui::vec2(k * r * 0.42, 0.0), r * 0.12, CONTROL_GLYPH);
+            painter.circle_filled(c + egui::vec2(k * r * 0.42, 0.0), r * 0.12, glyph);
         }
     } else {
         let arm = r * 0.36;
-        let stroke = egui::Stroke::new(r * 0.13, CONTROL_GLYPH);
+        let stroke = egui::Stroke::new(r * 0.13, glyph);
         painter.line_segment([c + egui::vec2(-arm, -arm), c + egui::vec2(arm, arm)], stroke);
         painter.line_segment([c + egui::vec2(-arm, arm), c + egui::vec2(arm, -arm)], stroke);
     }
@@ -1321,7 +1342,7 @@ mod tests {
         assert_eq!(Look::Panel { ratio_tenths: u32::MAX }.size(), [2048, 128], "never wider than a picture may be");
         assert_eq!(Look::Picture { size: [600, 900] }.size(), [600, 900]);
         assert_eq!(Look::WindowBar { lit: true }.size(), WINDOW_BAR_PX);
-        assert_eq!(Look::WindowDot { more: true, lit: false }.size(), [128, 128], "round");
+        assert_eq!(Look::WindowDot { more: true, grown: 0 }.size(), [128, 128], "round");
         assert_eq!(Look::WindowCorner { corner: 9 }.size(), [128, 128]);
         assert_eq!(Look::MenuRow.size(), MENU_ROW_PX);
         let row = Look::BrowserRow { icon: Some("body"), eye: Some(true), lit: true, picked: false, fade: 100 };

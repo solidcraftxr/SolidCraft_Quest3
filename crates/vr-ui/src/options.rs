@@ -23,6 +23,14 @@ pub const POINTS: egui::Vec2 = egui::vec2(720.0, 540.0);
 /// on). The window is then about 0.61 by 0.46 m, some 50° across.
 pub const POINT: f64 = 0.00085;
 
+/// The window's size in points while it shows the context menu (`context_menu`): a list of a
+/// few settings, about 0.36 by 0.44 m.
+pub const CONTEXT_POINTS: egui::Vec2 = egui::vec2(420.0, 520.0);
+
+/// How far to the left of straight ahead the context menu stands (radians): beside what it is
+/// about, not over it.
+pub const CONTEXT_LEFT: f64 = 0.55;
+
 /// How far in front of the eyes the window's middle stands, along the floor (metres).
 pub const DISTANCE: f64 = 0.65;
 
@@ -204,6 +212,11 @@ pub struct Options {
     /// Its controls (the bar that moves it, More, Close, the corners that resize it) and its
     /// size ([`window_frame`]).
     pub frame: Frame,
+    /// While it shows the context menu: whether it was open before, and where and how big it
+    /// stood (it is that again once the menu goes).
+    before_context: Option<(bool, Option<Place>, egui::Vec2)>,
+    /// The context menu just opened: the window is put where the menu stands.
+    summon_context: bool,
 }
 
 impl Options {
@@ -229,7 +242,24 @@ impl Options {
     /// where the settings put it by default).
     fn in_front(&self, head: [f64; 3], back: [f64; 3], belt: &Belt) -> Option<Place> {
         let size = self.frame.size();
+        // The context menu stands to the left of straight ahead: turned about the vertical.
+        let back = if self.pages.context_shown() {
+            let (sin, cos) = solidcraft_vr::tune!(CONTEXT_LEFT).clamp(-1.5, 1.5).sin_cos();
+            [back[0] * cos + back[2] * sin, back[1], back[2] * cos - back[0] * sin]
+        } else {
+            back
+        };
         Place::in_front_of_belt(head, back, [f64::from(size.x) * POINT, f64::from(size.y) * POINT], belt.at.unwrap_or_default())
+    }
+
+    /// Whether it shows the context menu (`context_menu`) in place of everything else.
+    pub fn context_shown(&self) -> bool {
+        self.pages.context_shown()
+    }
+
+    /// Whether it shows the reference view (`vr_pictures`) in place of the Preferences pages.
+    pub fn reference_shown(&self) -> bool {
+        self.pages.reference_shown()
     }
 
     /// How it is drawn now: at its size, as resized ([`Frame::drawable`]).
@@ -242,11 +272,51 @@ impl Options {
     /// is taken again ([`Belt::summon_options`]), as soon as the head is tracked; otherwise it
     /// stays where it is. Closed, it lets go of what it held and stands nowhere.
     pub fn stand(&mut self, app: &mut SolveApp, belt: &mut Belt, head: Option<[f64; 3]>, back: Option<[f64; 3]>) {
-        self.frame.fit(POINTS, window_frame::OPTIONS_MIN, window_frame::OPTIONS_MAX, POINT);
+        // The context menu (`context_menu`) shows in this window, at its own size and place,
+        // while the session says so; closed by the window's Close dot, it is put away. After
+        // it the window is as it was before: closed, or open where and as big as it stood.
+        if self.pages.context_shown() && !belt.options {
+            app.services.vr_context.shown = false;
+        }
+        match (app.services.vr_context.shown, self.pages.context_shown()) {
+            (true, false) => {
+                self.before_context = Some((belt.options, self.place, self.frame.size()));
+                self.pages.show_context();
+                (belt.options, self.summon_context) = (true, true);
+            }
+            (false, true) => {
+                self.pages.close_context();
+                self.summon_context = false;
+                let (open, place, size) = self.before_context.take().unwrap_or((false, None, POINTS));
+                self.frame.free(POINTS, size);
+                belt.options = open;
+                if open && place.is_some() {
+                    self.place = place;
+                }
+            }
+            _ => {}
+        }
+        if self.pages.context_shown() {
+            self.frame.fix(CONTEXT_POINTS, POINT);
+        } else {
+            self.frame.fit(POINTS, window_frame::OPTIONS_MIN, window_frame::OPTIONS_MAX, POINT);
+        }
         // Controller inputs… (Preferences › XR › VR › Controllers) shows the controllers' inputs
         // in this window: opened in front of the user where it was closed, else where it stands.
         if std::mem::take(&mut app.services.vr_controller_inputs.open) {
             self.pages.show_inputs();
+            if !belt.options {
+                belt.options = true;
+                belt.summon_options = true;
+            }
+        }
+        // The belt's File › Reference view, and a picture just placed, show the reference view
+        // in this window the same way; a picture just placed is the one it shows.
+        if std::mem::take(&mut app.services.vr_reference.open) {
+            self.pages.show_reference();
+            if std::mem::take(&mut app.services.vr_reference.newest) {
+                self.pages.choose_picture(solidcraft_ui_egui::vr_pictures::shown(app).len().saturating_sub(1));
+            }
             if !belt.options {
                 belt.options = true;
                 belt.summon_options = true;
@@ -259,15 +329,16 @@ impl Options {
             }
             // Options on the belt opens it on the Preferences pages again.
             self.pages.close_inputs();
+            self.pages.close_reference();
             self.frame.stands = None;
             return;
         }
-        if (belt.summon_options || self.place.is_none())
+        if (belt.summon_options || self.summon_context || self.place.is_none())
             && let (Some(head), Some(back)) = (head, back)
             && let Some(place) = self.in_front(head, back, belt)
         {
             self.place = Some(place);
-            belt.summon_options = false;
+            (belt.summon_options, self.summon_context) = (false, false);
         }
         self.frame.stands = self.place.map(Surface::Flat);
     }

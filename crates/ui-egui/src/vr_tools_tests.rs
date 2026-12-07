@@ -306,8 +306,8 @@ fn the_arc_offers_only_what_the_tools_window_shows() {
         } else {
             assert!(rows.contains(&"sketch.create") && rows.contains(&"solid.fillet") && rows.contains(&"construct.plane"), "{rows:?}");
         }
-        // Leaving out a row's front buttons for room puts them in the column below.
-        let pattern = arc.items.iter().find(|item| item.id == "solid.move").map(|item| item.down.clone());
+        // The patterns are a lowering away from Mirror, as the tab's arc is laid out.
+        let pattern = arc.items.iter().find(|item| item.id == "solid.mirror").map(|item| item.down.clone());
         if !sketch {
             assert!(pattern.is_some_and(|down| down.contains(&"solid.pattern.rectangular")), "{:?}", arc.items);
         }
@@ -335,7 +335,7 @@ fn an_arc_entry_starts_its_tool_as_the_windows_button_does() {
     // Nothing open: on the last pick, wherever it is (here a column's).
     let mut h = one_box();
     let arc = crate::vr_tools::arc_tools(&h.app, None, 12, 8, Some("solid.pattern.rectangular"));
-    assert_eq!(arc.items[arc.focus].id, "solid.move", "{:?}", arc.items);
+    assert_eq!(arc.items[arc.focus].id, "solid.mirror", "{:?}", arc.items);
     h.app.ui.tab = "NOT A TAB".into();
     assert_eq!(crate::vr_tools::arc_tools(&h.app, None, 12, 8, None).tab, crate::workspace::visible_tabs(&h.app).first().copied(), "the first tab");
 }
@@ -556,27 +556,26 @@ fn later_and_discard_all_in_the_headset_do_what_the_desktops_do() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Both ways along a tool of the tab's own arc lead somewhere: below, the rest of its panel (the
-/// ribbon's menu), as before; above, its family's other variants first, then the tab's other
-/// panels' tools that are not in the row, the nearest panel first (on MODEL, Fillet's starts with
-/// ARRANGE's, the panel to its right). A tool is in neither of its own columns, and in one of them
-/// at most.
+/// Both ways along a tool of a tab's own arc lead somewhere, where the tab is not laid out by use
+/// (ASSEMBLE; MODEL and SURFACE are): below, the rest of its panel (the ribbon's menu); above, its
+/// family's other variants first, then the tab's other panels' tools that are not in the row, the
+/// nearest panel first. A tool is in neither of its own columns, and in one of them at most.
 #[test]
 fn both_ways_along_a_tool_of_the_arc_lead_somewhere() {
     let h = one_box();
-    let arc = crate::vr_tools::arc_tools(&h.app, None, 12, 8, None);
-    assert!(!arc.custom);
-    let row: Vec<&str> = arc.items.iter().map(|item| item.id).collect();
-    for item in &arc.items {
-        assert!(!item.up.is_empty(), "nothing above {}: {:?}", item.id, arc.items);
+    let items = crate::vr_tools::stock_arc(&h.app, "ASSEMBLE", 12, 8);
+    assert!(items.len() > 1, "{items:?}");
+    let row: Vec<&str> = items.iter().map(|item| item.id).collect();
+    for item in &items {
+        assert!(!item.up.is_empty(), "nothing above {}: {items:?}", item.id);
         assert!(!item.up.contains(&item.id) && !item.down.contains(&item.id), "{item:?}");
         assert!(item.up.iter().all(|id| !item.down.contains(id)), "{item:?}: in both columns");
         assert!(item.up.iter().all(|id| !row.contains(id)), "{item:?}: above it only what the row has not");
     }
-    let of = |id: &str| arc.items.iter().find(|item| item.id == id).unwrap_or_else(|| panic!("{id} in the row: {row:?}"));
-    let arrange = &of("solid.move").down;
-    assert!(!arrange.is_empty());
-    assert!(of("solid.fillet").up.starts_with(arrange), "Fillet: ARRANGE's first: {:?}", of("solid.fillet").up);
+    // Above the first panel's tool: the next panel's menu first.
+    let first = items.first().expect("a row");
+    let next = items.iter().find(|item| item.down != first.down && !item.down.is_empty()).map(|item| &item.down).expect("a second panel");
+    assert!(first.up.starts_with(&next[..next.len().min(first.up.len())]), "{first:?}: the next panel's first: {next:?}");
 }
 
 /// A tool arc layout item as saved.
@@ -652,6 +651,163 @@ fn arranging_offers_every_tool_of_the_tab_and_resets_to_its_own_layout() {
         assert!(editing.tools.contains(&id), "{id} of the arc is offered");
     }
     assert!(editing.tools.len() > arc.items.len(), "more than the row");
+}
+
+/// The MODEL and SURFACE tabs' own arcs are laid out by use: MODEL's row is what a part is built
+/// with, in the order it is built, the tools used with each below it; every tool the layouts name
+/// is a command (a renamed one would fall out of its place unseen); and every tool a tab offers
+/// stands in its arc exactly once, so nothing is out of reach and nothing is repeated.
+#[test]
+fn the_model_and_surface_arcs_are_laid_out_by_use_and_hold_every_tool() {
+    let h = one_box();
+    for id in crate::vr_tools::laid_tools() {
+        assert!(solidcraft_engine::find_command(id).is_some(), "{id} is laid out but is no command");
+    }
+    let model = crate::vr_tools::stock_arc(&h.app, "MODEL", 12, 8);
+    let row: Vec<&str> = model.iter().map(|item| item.id).collect();
+    let wanted = [
+        "sketch.create",
+        "solid.extrude",
+        "solid.revolve",
+        "solid.hole",
+        "solid.box",
+        "solid.fillet",
+        "solid.chamfer",
+        "solid.shell",
+        "solid.combine",
+        "solid.move",
+        "solid.mirror",
+        "construct.plane",
+    ];
+    assert_eq!(row, wanted);
+    let of = |id: &str| model.iter().find(|item| item.id == id).unwrap_or_else(|| panic!("{id} in the row"));
+    assert!(of("solid.extrude").down.starts_with(&["solid.press_pull", "solid.sweep", "solid.loft"]), "{:?}", of("solid.extrude"));
+    assert!(of("solid.mirror").down.starts_with(&["solid.pattern.rectangular", "solid.pattern.circular", "solid.pattern.path"]));
+    assert_eq!(of("construct.plane").down.first(), Some(&"construct.plane.offset"));
+    for tab in ["MODEL", "SURFACE"] {
+        let arc = crate::vr_tools::stock_arc(&h.app, tab, 12, 8);
+        let editing = crate::vr_tools::arc_editing(&h.app, tab, 12, 8);
+        let all: Vec<&str> = arc.iter().flat_map(|i| std::iter::once(i.id).chain(i.up.iter().copied()).chain(i.down.iter().copied())).collect();
+        for id in &editing.tools {
+            assert_eq!(all.iter().filter(|a| *a == id).count(), 1, "{tab}: {id} stands once in the arc");
+        }
+        assert_eq!(all.len(), editing.tools.len(), "{tab}: and nothing else");
+        assert!(arc.len() <= 12 && arc.iter().all(|i| i.up.len() <= 8 && i.down.len() <= 8), "{tab}: within its size");
+    }
+    assert!(crate::vr_tools::stock_arc(&h.app, "MODEL", 0, 8).is_empty() || crate::vr_tools::arc_tools(&h.app, None, 0, 8, None).items.is_empty());
+}
+
+/// The tool arc as the headset opens it: the tab's (or the preset's) with the presets' item.
+fn arc_with_presets(h: &Harness, tools: Option<&mut Tools>) -> crate::vr_tools::ArcTools {
+    let mut arc = crate::vr_tools::arc_tools(&h.app, tools, 12, 8, None);
+    let tab = arc.tab.expect("an arc");
+    arc.preset = crate::vr_tools::add_presets(&h.app, tab, &mut arc.items, &mut arc.entries, 8);
+    arc
+}
+
+/// A tab's arc ends in the presets' item: below it All and a preset for each tab the ribbon
+/// shows, above it the saved ones and Save. A preset taken is the arc that opens from then on,
+/// whatever the tools window shows: a tab's tools, every tab's in one arc (All), or one saved in
+/// the headset, which Save makes from the arc shown and which reads back through the preferences
+/// file. Resetting the tabs' layouts keeps the saved presets; one taken out is gone, and the arc
+/// follows the tools window again; with every place taken Save says so. A tab chosen in the tools
+/// window is the newer choice, and the arc follows it again.
+#[test]
+fn a_preset_taken_in_the_arc_is_the_arc_that_opens_from_then_on() {
+    use crate::vr_tools::{PRESET_ALL, PRESET_SAVE, PRESETS, choose_preset, is_preset, saved_presets};
+    let mut h = one_box();
+    let arc = arc_with_presets(&h, None);
+    assert_eq!((arc.tab, arc.preset), (Some("MODEL"), Some("vr.preset.tab.model")));
+    assert_eq!(arc.items.len(), 13, "twelve tools and the presets");
+    assert!(arc.focus < 12, "it opens on a tool");
+    let presets = arc.items.last().unwrap().clone();
+    assert_eq!(presets.id, PRESETS);
+    let shown = crate::workspace::visible_tabs(&h.app);
+    // All and a preset a tab: as many below as a column holds, the rest above, past Save.
+    assert_eq!(presets.down.len() + presets.up.len(), 2 + shown.len(), "{presets:?} for {shown:?}");
+    assert!(presets.down.len() <= 8 && presets.up.len() <= 8);
+    assert_eq!(presets.down.first(), Some(&PRESET_ALL));
+    assert!(presets.down.contains(&"vr.preset.tab.model") && presets.down.contains(&"vr.preset.tab.surface"), "{:?}", presets.down);
+    assert_eq!(presets.up.first(), Some(&PRESET_SAVE), "nothing saved yet");
+    assert!(presets.up.iter().skip(1).all(|id| id.starts_with("vr.preset.tab.")), "{:?}", presets.up);
+    for id in std::iter::once(presets.id).chain(presets.up.iter().copied()).chain(presets.down.iter().copied()) {
+        assert!(is_preset(id) && solidcraft_engine::find_command(id).is_none(), "{id}: no command");
+        let entry: Vec<_> = arc.entries.iter().filter(|e| e.id == id).collect();
+        assert!(entry.len() == 1 && entry[0].enabled && !entry[0].pressed && !entry[0].label.is_empty(), "{id}: {entry:?}");
+    }
+    assert!(arc.entries.iter().any(|e| e.id == "vr.preset.tab.model" && e.icon == Some(crate::workspace::tab_icon("MODEL"))));
+    // A context's arc has no presets.
+    let mut edges = crate::vr_tools::context_arc(&h.app, crate::vr_arc_contexts::ArcContext::Edges, 12, 8, None);
+    assert_eq!(crate::vr_tools::add_presets(&h.app, "@edges", &mut edges.items, &mut edges.entries, 8), None);
+    assert!(edges.items.iter().all(|item| !is_preset(item.id)));
+
+    // The Surface preset.
+    assert!(choose_preset(&mut h.app, "vr.preset.tab.surface", arc.tab, 12, 8).is_some_and(|said| !said.is_empty()));
+    let surface = arc_with_presets(&h, None);
+    assert_eq!((surface.tab, surface.preset), (Some("SURFACE"), Some("vr.preset.tab.surface")));
+    assert_eq!(surface.items.iter().take(2).map(|i| i.id).collect::<Vec<_>>(), ["sketch.create", "surface.extrude"]);
+
+    // Saved: the same tools under a preset of its own, which is the one shown.
+    assert!(choose_preset(&mut h.app, PRESET_SAVE, surface.tab, 12, 8).is_some());
+    assert_eq!(saved_presets(&h.app), [("vr.preset.user.1", 1)]);
+    let saved = arc_with_presets(&h, None);
+    assert_eq!((saved.tab, saved.preset, saved.custom), (Some("#1"), Some("vr.preset.user.1"), true));
+    assert_eq!(saved.items[..saved.items.len() - 1], surface.items[..surface.items.len() - 1], "the tools it was saved from");
+    assert!(saved.items.last().unwrap().up.starts_with(&["vr.preset.user.1", PRESET_SAVE]));
+    let read = crate::prefs::lenient(&serde_json::to_value(&h.app.preferences).unwrap());
+    assert_eq!((read.vr.arc_preset.as_str(), &read.vr.tool_arcs), ("#1", &h.app.preferences.vr.tool_arcs), "through the preferences file");
+
+    // All: the tools of every tab in one arc, each once.
+    assert!(choose_preset(&mut h.app, PRESET_ALL, saved.tab, 12, 8).is_some());
+    let all = arc_with_presets(&h, None);
+    assert_eq!((all.tab, all.preset, all.custom), (Some("#all"), Some(PRESET_ALL), false));
+    let rows: Vec<&str> = all.items.iter().map(|i| i.id).collect();
+    assert_eq!(rows.len(), 13, "{rows:?}");
+    assert!(["solid.extrude", "surface.extrude", "inspect.measure"].iter().all(|id| rows.contains(id)), "{rows:?}");
+    let tools: Vec<&str> = all
+        .items
+        .iter()
+        .flat_map(|i| std::iter::once(i.id).chain(i.up.iter().copied()).chain(i.down.iter().copied()))
+        .filter(|id| !is_preset(id))
+        .collect();
+    assert!(tools.len() > 150, "{} tools", tools.len());
+    for id in &tools {
+        assert_eq!(tools.iter().filter(|t| *t == id).count(), 1, "{id} once");
+    }
+    assert!(all.items.iter().all(|i| i.up.len() <= 8 && i.down.len() <= 8));
+    // Arranged, it offers the tools of every tab, a group a tab in the picker.
+    let editing = crate::vr_tools::arc_editing(&h.app, "#all", 12, 8);
+    assert!(editing.tools.len() > 200 && editing.tools.contains(&"view.fit") && editing.tools.contains(&"solid.extrude"), "{}", editing.tools.len());
+    let picker = crate::vr_tools::arc_picker(&h.app, "#all", None, &["inspect.measure".to_string(), "solid.extrude".to_string()]);
+    let names: Vec<String> = ["MODEL", "INSPECT"].iter().map(|tab| h.app.tr_label(&crate::workspace::tab_name(tab)).to_string()).collect();
+    assert_eq!(picker.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), names);
+
+    // Back to the saved one; the tabs' reset keeps it; taken out, it is gone.
+    assert!(choose_preset(&mut h.app, "vr.preset.user.1", all.tab, 12, 8).is_some());
+    assert_eq!(arc_with_presets(&h, None).tab, Some("#1"));
+    crate::vr_tools::reset_arc_layouts(&mut h.app);
+    assert_eq!(saved_presets(&h.app).len(), 1, "reset keeps the saved presets");
+    crate::vr_tools::delete_preset(&mut h.app, "vr.preset.user.1");
+    assert!(saved_presets(&h.app).is_empty() && h.app.preferences.vr.arc_preset.is_empty());
+    assert_eq!(arc_with_presets(&h, None).tab, Some("MODEL"), "the tools window's tab again");
+
+    // Every place taken: Save says so and keeps nothing more.
+    for n in 1..=5 {
+        assert_eq!(crate::vr_tools::save_preset(&mut h.app, "MODEL", 12, 8), Some(n));
+    }
+    assert_eq!(crate::vr_tools::save_preset(&mut h.app, "MODEL", 12, 8), None);
+    let full = arc_with_presets(&h, None);
+    let above = &full.items.last().unwrap().up;
+    assert!(above.len() <= 8 && above.get(5) == Some(&PRESET_SAVE), "five saved, then Save: {above:?}");
+    assert!(full.entries.iter().any(|e| e.id == PRESET_SAVE && !e.enabled && e.why.is_some()));
+
+    // A tab chosen in the tools window: the arc follows it again.
+    assert!(choose_preset(&mut h.app, PRESET_ALL, full.tab, 12, 8).is_some());
+    let ctx = egui::Context::default();
+    let mut tools = Tools::default();
+    click(&mut h, &ctx, &mut tools, "vr_tools_tab:SURFACE");
+    assert!(h.app.preferences.vr.arc_preset.is_empty());
+    assert_eq!(arc_with_presets(&h, Some(&mut tools)).tab, Some("SURFACE"));
 }
 
 fn tools_tab(h: &mut Harness, tools: &mut Tools, tabs: &[&'static str]) -> Option<&'static str> {

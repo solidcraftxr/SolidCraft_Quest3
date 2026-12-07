@@ -4,10 +4,15 @@
 //! handle that shows while the ray is near it.
 //!
 //! - The bar moves the window: Select (or Grab) on it takes the window, which then follows the ray
-//!   at the distance it was taken at, its face turned to the head and its long side level; the
-//!   stick's up and down push it further or pull it nearer. Letting go leaves it there.
+//!   at the distance it was taken at, its face turned to the head about the vertical and its long
+//!   side level; it tilts back and forward with the hand (the ray's pitch), so pointing higher
+//!   or lower, or tipping the wrist as the hand moves, tilts it. The stick's up and down push it
+//!   further or pull it nearer. Letting go leaves it there.
 //! - Close closes the window. More opens a small menu under the bar: Move in front of me, Reset
-//!   size. Either dot names itself after the ray rests on it for a second.
+//!   size. Either dot grows into its glyph as the ray comes onto it (quickly, eased), and names
+//!   itself after the ray rests on it for a second.
+//! - A window of a fixed size ([`Frame::fix`]: the tool picker) has the bar and the dots only:
+//!   no corners, no Reset size.
 //! - A corner dragged with Select held resizes the window about its middle, within its limits:
 //!   the window's size in points changes, so its content reflows and its words keep their size.
 //!   Its picture is drawn again at the new size a few times a second while dragging, and once
@@ -71,6 +76,23 @@ const TIP_BELOW: f32 = 30.0;
 
 /// How long (seconds) the ray rests on a dot before its name shows.
 const TIP_AFTER: f64 = 1.0;
+
+/// How long (seconds) a dot takes to grow into its glyph as the ray comes onto it, and to shrink
+/// back: quick, so it reads as the dot answering the ray.
+pub(crate) const DOT_GROW: f64 = 0.09;
+
+/// The steepest a carried window is tilted from upright, each way (radians).
+const MOST_TILT: f64 = 1.4;
+
+/// How a carried window is turned: free (0), tilting with the hand that carries it, or as a
+/// billboard (1), its face straight at the eyes wherever it is carried.
+pub(crate) const BILLBOARD: f64 = 0.0;
+
+/// How far a ray along unit `dir` points up from level (radians; down: less than nothing).
+fn pitch(dir: [f64; 3]) -> f64 {
+    let p = dir[1].clamp(-1.0, 1.0).asin();
+    if p.is_finite() { p } else { 0.0 }
+}
 
 /// How often (seconds) the window's picture is drawn again at its new size while a corner is
 /// dragged: a new picture is made each time, so not every frame.
@@ -322,8 +344,10 @@ struct Held {
     grip: bool,
     /// How far along the ray the window was taken (metres).
     distance: f64,
-    /// How far its face was tilted up from upright when taken (radians): carried, it keeps it.
+    /// How far its face was tilted up from upright when taken (radians), and how far up the ray
+    /// that took it pointed: carried, it tilts from there as the ray's pitch changes.
     tilt: f64,
+    pitch: f64,
     /// Where on it the ray was when it was taken: metres from its middle, across and up.
     at: [f64; 2],
     /// Its size then (points).
@@ -352,6 +376,10 @@ pub struct Frame {
     held: Option<Held>,
     /// The More menu is open.
     menu: bool,
+    /// Its size is not the user's to change ([`Frame::fix`]): no corners, no Reset size.
+    fixed: bool,
+    /// How far each dot has grown into its glyph (0 to 1), More then Close.
+    dots: [f64; 2],
     /// The frame's time last given (seconds).
     now: f64,
     /// Where the window stands this frame, while it does.
@@ -381,9 +409,38 @@ impl Frame {
         }
     }
 
+    /// A window whose size is its owner's, `size` points big at `pm` metres a point: it has the
+    /// bar and the dots, no corners and no Reset size. A size or `pm` that is not a number
+    /// changes nothing.
+    pub fn fix(&mut self, size: egui::Vec2, pm: f64) {
+        if !(size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0 && pm.is_finite() && pm > 0.0) {
+            return;
+        }
+        self.fixed = true;
+        (self.min, self.max, self.default, self.size, self.drawn, self.pm) = (size, size, size, size, size, pm);
+    }
+
+    /// A window fixed before ([`Frame::fix`]) is its user's to resize again: `size` points big,
+    /// opening at `default` (what [`Frame::fit`] is then given). Sizes that are not numbers
+    /// change nothing.
+    pub fn free(&mut self, default: egui::Vec2, size: egui::Vec2) {
+        let whole = |v: egui::Vec2| v.x.is_finite() && v.y.is_finite() && v.x > 0.0 && v.y > 0.0;
+        if !(whole(default) && whole(size)) {
+            return;
+        }
+        self.fixed = false;
+        (self.default, self.size, self.drawn) = (default, size, size);
+        (self.min, self.max) = (self.min.min(size), self.max.max(size));
+    }
+
     /// Its size now (points).
     pub fn size(&self) -> egui::Vec2 {
         self.size
+    }
+
+    /// How far under the window's bottom edge its bar and its dots are found (metres).
+    pub fn band(&self) -> f64 {
+        f64::from(BAND) * self.pm
     }
 
     /// Its size now in the room (metres across and up).
@@ -429,7 +486,19 @@ impl Frame {
         let (uv, t) = surface.meet((origin, dir))?;
         let [x, y] = surface.offset(uv).map(|m| (m / self.pm) as f32);
         let [w, h] = surface.size().map(|m| (m / self.pm) as f32);
-        classify([x, y], egui::vec2(w * 0.5, h * 0.5), self.menu).map(|on| (on, t))
+        let half = egui::vec2(w * 0.5, h * 0.5);
+        let on = match classify([x, y], half, self.menu)? {
+            // A window of a fixed size has no corners and no Reset size: its content there, or
+            // nothing.
+            On::Handle(Handle::Corner(_) | Handle::Menu(MenuRow::ResetSize)) if self.fixed => {
+                if !(x.abs() <= half.x && y.abs() <= half.y) {
+                    return None;
+                }
+                On::Content([f64::from(0.5 + x / (2.0 * half.x)), f64::from(0.5 - y / (2.0 * half.y))])
+            }
+            on => on,
+        };
+        Some((on, t))
     }
 
     /// The controls the hands' rays are on this frame (`hover`, left first), at `now` (seconds).
@@ -444,8 +513,21 @@ impl Frame {
             }
         }
         self.hover = hover;
+        // Each dot grows toward its glyph while a ray is on it (More while its menu is open too),
+        // and back, a frame's share of [`DOT_GROW`] at a time.
+        let step = ((now - self.now) / solidcraft_vr::tune!(DOT_GROW).max(0.01)).clamp(0.0, 1.0);
+        let step = if step.is_finite() { step } else { 1.0 };
+        let lit = [self.lit(Handle::More) || self.menu, self.lit(Handle::Close)];
+        for (grown, lit) in self.dots.iter_mut().zip(lit) {
+            *grown = if lit { (*grown + step).min(1.0) } else { (*grown - step).max(0.0) };
+        }
         self.now = now;
         came
+    }
+
+    /// Whether a ray is on `handle` or a hand holds it.
+    fn lit(&self, handle: Handle) -> bool {
+        self.hover.iter().flatten().any(|(o, _)| *o == handle) || self.held.is_some_and(|x| x.handle == handle)
     }
 
     /// Each hand's Select and Grab this frame (left first), its ray (`rays`), at `now`: let go of
@@ -493,7 +575,8 @@ impl Frame {
                         && let Some((uv, t)) = surface.meet(ray)
                     {
                         let tilt = surface.tilt();
-                        self.held = Some(Held { hand: i, handle, grip: by_grip, distance: t, at: surface.offset(uv), size: self.size, tilt });
+                        let held = Held { hand: i, handle, grip: by_grip, distance: t, at: surface.offset(uv), size: self.size, tilt, pitch: pitch(ray.1) };
+                        self.held = Some(held);
                     }
                 }
             }
@@ -529,8 +612,9 @@ impl Frame {
 
     /// Where it stands this frame, on `surface`, with the hands' `rays` and the head at `head`,
     /// at `now`: carried by its bar it follows the ray that holds it, at the distance it was taken
-    /// at, its face turned to the head, its long side level; a corner dragged resizes it about its
-    /// middle. Where it then stands flat (carried, or flat already), at its size now; `None`
+    /// at, its face turned to the head about the vertical, its long side level, tilted from how it
+    /// was taken as far as the ray's pitch has changed since (the ray pointing lower tips its
+    /// face up, as if it were fixed to the ray); a corner dragged resizes it about its middle. Where it then stands flat (carried, or flat already), at its size now; `None`
     /// where it stays bent round the belt (its size goes there through the belt) or stands
     /// nowhere.
     pub fn step(&mut self, rays: [Option<Ray>; 2], head: Option<[f64; 3]>, surface: Option<Surface>, now: f64) -> Option<Place> {
@@ -541,14 +625,19 @@ impl Frame {
                 if let (Some((origin, dir)), Some(head)) = (rays.get(h.hand).copied().flatten(), head) {
                     let p = [0, 1, 2].map(|k| origin[k] + dir[k] * h.distance);
                     let size = self.metres();
+                    // Tilted with the hand: as far from how it was taken as the ray's pitch is.
+                    let tilt = (h.tilt - (pitch(dir) - h.pitch)).clamp(-MOST_TILT, MOST_TILT);
+                    // A billboard looks straight at the eyes instead, as high or low as it is.
+                    let billboard = solidcraft_vr::tune!(BILLBOARD) >= 0.5;
+                    let stand = |middle: [f64; 3]| if billboard { Place::facing(head, middle, size) } else { Place::upright(head, middle, size, tilt) };
                     // Its middle is where the point taken is from the ray's, along its own right and
-                    // up, which turn about the vertical to face the head from its middle (keeping
-                    // the tilt it had): a few rounds settle both, and the point taken stays
-                    // exactly on its face, under the ray.
-                    if let Some(mut place) = Place::upright(head, p, size, h.tilt) {
+                    // up, which turn about the vertical to face the head from its middle (at that
+                    // tilt): a few rounds settle both, and the point taken stays exactly on its
+                    // face, under the ray.
+                    if let Some(mut place) = stand(p) {
                         for _ in 0..4 {
                             let middle = [0, 1, 2].map(|k| p[k] - place.right[k] * h.at[0] - place.up[k] * h.at[1]);
-                            match Place::upright(head, middle, size, h.tilt) {
+                            match stand(middle) {
                                 Some(turned) => place = turned,
                                 None => break,
                             }
@@ -597,7 +686,13 @@ impl Frame {
         let pm = self.pm;
         let [w, h] = surface.size();
         let half = [w * 0.5 / pm, h * 0.5 / pm];
-        let on = |handle: Handle| self.hover.iter().flatten().any(|(o, _)| *o == handle) || self.held.is_some_and(|x| x.handle == handle);
+        let on = |handle: Handle| self.lit(handle);
+        // How far a dot has grown, eased out (quick at first), in the steps its picture has.
+        let grown = |k: usize| {
+            let share = self.dots.get(k).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - share).powi(3);
+            (eased * f64::from(super::sign::DOT_STEPS)).round() as u8
+        };
         let board = |look, at: [f64; 2], height: f32, lift: f64, text: String, fill, ink| {
             surface.point([at[0] * pm, at[1] * pm], lift).map(|p| super::Board {
                 text,
@@ -614,10 +709,10 @@ impl Frame {
         let bar_y = -half[1] - f64::from(BAR_BELOW);
         let control = |look, x: f64, height| board(look, [x, bar_y], height, 0.0, String::new(), t.dialog_body, t.form_ink);
         out[0] = control(super::sign::Look::WindowBar { lit: on(Handle::Bar) }, 0.0, BAR_BOARD);
-        out[1] = control(super::sign::Look::WindowDot { more: true, lit: on(Handle::More) || self.menu }, -f64::from(DOT_X), DOT_BOARD);
-        out[2] = control(super::sign::Look::WindowDot { more: false, lit: on(Handle::Close) }, f64::from(DOT_X), DOT_BOARD);
+        out[1] = control(super::sign::Look::WindowDot { more: true, grown: grown(0) }, -f64::from(DOT_X), DOT_BOARD);
+        out[2] = control(super::sign::Look::WindowDot { more: false, grown: grown(1) }, f64::from(DOT_X), DOT_BOARD);
         let corner = self.held.map(|x| x.handle).into_iter().chain(self.hover.iter().flatten().map(|(o, _)| *o)).find_map(|o| match o {
-            Handle::Corner(k) => Some(k),
+            Handle::Corner(k) if !self.fixed => Some(k),
             _ => None,
         });
         if let Some(k) = corner {
@@ -642,6 +737,9 @@ impl Frame {
         if self.menu {
             let half = egui::vec2(half[0] as f32, half[1] as f32);
             for (k, (row, words)) in ROWS.iter().enumerate() {
+                if self.fixed && *row == MenuRow::ResetSize {
+                    continue;
+                }
                 let [x, y] = row_middle(half, k);
                 let lit = on(Handle::Menu(*row));
                 let (fill, ink) = if lit { (t.accent, t.on_accent) } else { (t.dialog_body, t.form_ink) };
@@ -772,11 +870,17 @@ mod tests {
         let ray = ([0.0; 3], to.map(|v| v / l));
         let moved = f.step([Some(ray), None], Some([0.0; 3]), f.stands, 0.1).expect("stands flat");
         assert!(moved.right[1].abs() < 1e-9, "level: {moved:?}");
-        // Turned about the vertical to face the head, upright as it was taken (not tilted).
+        // Turned about the vertical to face the head, and tilted with the hand: taken upright,
+        // its face tips down as far as the ray now points higher.
         let n = moved.normal();
         let to_head = [-moved.middle[0], -moved.middle[2]];
         let cos = (n[0] * to_head[0] + n[2] * to_head[1]) / (n[0].hypot(n[2]) * to_head[0].hypot(to_head[1]));
-        assert!(cos > 1.0 - 1e-9 && n[1].abs() < 1e-9, "faces the head: {cos} {n:?}");
+        let tipped = -(pitch(ray.1) - pitch(grab.1));
+        assert!(tipped < -0.3, "the ray points higher: {tipped}");
+        assert!(cos > 1.0 - 1e-9 && (n[1] - tipped.sin()).abs() < 1e-9, "faces the head: {cos} {n:?}");
+        // Back where it was taken, it is upright again.
+        let back = f.step([Some(grab), None], Some([0.0; 3]), Some(Surface::Flat(moved)), 0.1).expect("flat");
+        assert!(back.normal()[1].abs() < 1e-9, "upright again: {back:?}");
         let (uv, t) = Surface::Flat(moved).meet(ray).expect("the ray meets it");
         assert!((t - grab.1[2].recip().abs()).abs() < 0.05, "at the distance taken: {t}");
         assert!((uv[1] - (0.5 + 0.296 / place.height)).abs() < 1e-6 && (uv[0] - 0.5).abs() < 1e-6, "the bar stays under the ray: {uv:?}");
@@ -871,6 +975,54 @@ mod tests {
         let boards = f.boards();
         assert!(boards[0].is_some() && boards[1].is_some() && boards[2].is_some());
         assert!(boards[3..].iter().all(Option::is_none));
+    }
+
+    /// A dot grows into its glyph while a ray is on it and shrinks back after, in a tenth of a
+    /// second or so, not at once.
+    #[test]
+    fn a_dot_grows_under_the_ray_and_shrinks_back() {
+        let (mut f, _) = window();
+        let grown = |f: &Frame, k: usize| match f.boards()[k].as_ref().map(|b| b.look.clone()) {
+            Some(crate::sign::Look::WindowDot { grown, .. }) => grown,
+            other => panic!("a dot: {other:?}"),
+        };
+        f.set_hover([None, None], 1.0);
+        assert_eq!((grown(&f, 1), grown(&f, 2)), (0, 0));
+        f.set_hover([Some((Handle::Close, 1.0)), None], 1.0);
+        f.set_hover([Some((Handle::Close, 1.0)), None], 1.0 + 0.3 * DOT_GROW);
+        let part = grown(&f, 2);
+        assert!(part > 0 && part < crate::sign::DOT_STEPS, "on its way: {part}");
+        f.set_hover([Some((Handle::Close, 1.0)), None], 1.0 + 1.5 * DOT_GROW);
+        assert_eq!((grown(&f, 1), grown(&f, 2)), (0, crate::sign::DOT_STEPS), "grown, the other not");
+        f.set_hover([None, None], 1.0 + 4.0 * DOT_GROW);
+        assert_eq!(grown(&f, 2), 0, "shrunk back");
+    }
+
+    /// A window whose size is its owner's has the bar and the dots, no corners and no Reset
+    /// size.
+    #[test]
+    fn a_fixed_window_has_its_bar_and_dots_and_no_corners() {
+        let mut f = Frame::default();
+        f.fix(egui::vec2(400.0, 300.0), 0.001);
+        let place = Place::facing([0.0; 3], [0.0, 0.0, -1.0], f.metres()).expect("a place");
+        f.stands = Some(Surface::Flat(place));
+        assert!((f.band() - f64::from(BAND) * 0.001).abs() < 1e-12);
+        let hit = |f: &Frame, x: f64, y: f64| {
+            let (from, way) = at(x, y);
+            f.hit(from, way).map(|(on, _)| on)
+        };
+        let below = -150.0 - f64::from(BAR_BELOW);
+        assert_eq!(hit(&f, 0.0, below), Some(On::Handle(Handle::Bar)));
+        assert_eq!(hit(&f, f64::from(DOT_X), below), Some(On::Handle(Handle::Close)));
+        assert_eq!(hit(&f, -f64::from(DOT_X), below), Some(On::Handle(Handle::More)));
+        for [sx, sy] in (0..4).map(corner_signs) {
+            assert_eq!(hit(&f, f64::from(sx) * 210.0, f64::from(sy) * 160.0), None, "no corner");
+        }
+        // Its menu has "Move in front of me" only.
+        f.set_hover([Some((Handle::More, 1.0)), None], 0.0);
+        f.press([pressed(), Button::default()], [Button::default(); 2], [None, None], 0.0);
+        let boards = f.boards();
+        assert!(f.menu && boards[5..].iter().filter(|b| b.is_some()).count() == 1, "one row");
     }
 
     /// A window bent round the belt: its controls stand on the curve under it, and the ray finds

@@ -1,0 +1,20 @@
+{
+  "en": {
+    "vr.belt_picture": "Picture",
+    "vr.belt_no_pictures": "No pictures to place: put .png or .jpg files in the headset's pictures folder",
+    "vr.belt_picture_placed": "{name} is behind the model",
+    "vr.belt_picture_failed": "{name} was not placed: {why}",
+    "vr.belt_reference": "Reference view",
+    "vr.reference_title": "Reference view",
+    "vr.reference_back": "Options",
+    "vr.reference_next": "Next picture",
+    "vr.reference_scale": "Scale",
+    "vr.reference_scale_cancel": "Cancel",
+    "vr.reference_scale_first": "Press Select on one end of a length you know on the picture",
+    "vr.reference_scale_second": "Now on its other end",
+    "vr.reference_scale_distance": "Its true length",
+    "vr.reference_scale_apply": "Apply",
+    "vr.reference_none": "No reference picture in this design: File › Picture places one",
+    "vr.reference_unreadable": "This picture cannot be shown"
+  }
+}

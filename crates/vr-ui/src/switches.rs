@@ -57,6 +57,13 @@ pub(crate) const ICONS_3D: f64 = 1.0;
 /// then the glass. Off: every part is drawn solid, once.
 pub(crate) const CONTROLLER_SHELL: f64 = 1.0;
 
+/// The straight lasers, the right one's dashes, and what is at their ends (the cursor's ring, the
+/// sketch tool's figure, the snap's mark) drawn last, over everything as a mouse's pointer is: the
+/// model, the windows, the belt, the sketch's numbers and relation glyphs; only the controllers
+/// are over them (their shapes are stamped into the depth first, `Controllers::stamp`). Off: they
+/// are drawn in the room's depth, hidden by what is nearer, as before 2026-12-07.
+pub(crate) const LASER_OVER: f64 = 1.0;
+
 /// The GPU's time for each frame (`gpu_time`): a few timestamps written and read back a frame or
 /// two later, for `vr.state` (`gpu_ms`) and the headset's frame report every 30 seconds (`gpu`).
 /// Off by default: taking them costs about 0.2 ms of the frame's CPU time on a Quest 3 (measured
@@ -104,6 +111,7 @@ pub(crate) struct Switches {
     pub(crate) veil: bool,
     pub(crate) icons_3d: bool,
     pub(crate) controller_shell: bool,
+    pub(crate) laser_over: bool,
     pub(crate) gpu_times: bool,
 }
 
@@ -121,6 +129,7 @@ impl Default for Switches {
             veil: true,
             icons_3d: true,
             controller_shell: true,
+            laser_over: true,
             gpu_times: false,
         }
     }
@@ -145,6 +154,7 @@ impl Switches {
             veil: on(solidcraft_vr::tune!(SPHERE_VEIL)),
             icons_3d: on(solidcraft_vr::tune!(ICONS_3D)),
             controller_shell: on(solidcraft_vr::tune!(CONTROLLER_SHELL)),
+            laser_over: on(solidcraft_vr::tune!(LASER_OVER)),
             gpu_times: on(solidcraft_vr::tune!(GPU_TIMES)),
         }
     }
@@ -162,6 +172,7 @@ impl Switches {
             "SPHERE_VEIL": self.veil,
             "ICONS_3D": self.icons_3d,
             "CONTROLLER_SHELL": self.controller_shell,
+            "LASER_OVER": self.laser_over,
             "GPU_TIMES": self.gpu_times,
         })
     }
@@ -188,11 +199,12 @@ mod tests {
                 && d.veil
                 && d.icons_3d
                 && d.controller_shell
+                && d.laser_over
         );
         assert!(!d.gpu_times, "the GPU's times are taken only when asked for");
         assert!(on(1.0) && on(0.51));
         assert!(!on(0.5) && !on(0.0) && !on(f64::NAN));
         let names: Vec<String> = d.json().as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
-        assert_eq!(names.len(), 11);
+        assert_eq!(names.len(), 12);
     }
 }

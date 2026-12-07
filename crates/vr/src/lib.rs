@@ -54,6 +54,7 @@ pub mod icon_models;
 pub mod labels;
 pub mod marks;
 pub mod model;
+pub mod picture;
 pub mod pull_off;
 pub mod room;
 pub mod scrub;

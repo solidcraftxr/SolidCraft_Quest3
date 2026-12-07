@@ -17,6 +17,13 @@ end, sizes said aloud") is described in Sections 3.15 to 3.18, in the notes it a
 3.5 and 3.13, and in Section 5, item 12. Of upstream's own files it touches only `Cargo.lock`.
 The counts in Sections 1 and 2 are not redone for it.
 
+The commit of 2026-12-07 ("VR: sketch tool list and laser figures, context menu, reference
+pictures, laser drawn over everything") is described in Sections 3.19 to 3.25, in the notes it
+adds to Sections 3.4 to 3.6, 3.9 to 3.11 and 3.15 to 3.18, in Section 4's row on the buttons, and
+in Section 5, item 13. Of upstream's own files it touches `crates/ui-egui/src/lib.rs` and
+`crates/ui-egui/src/ref_images.rs` (Section 2.5). The counts in Sections 1 and 2 are not redone
+for it either.
+
 Readers: developers who know SolidCraft but have not seen this fork. Section 2 is the checklist
 for every upstream upgrade.
 
@@ -205,7 +212,8 @@ the PR and the fork changed, only the fork's part is described.
 
 The file lists are the same as at 0.53.0: 34 files changed only by the fork, 12 shared with the
 PR, and 17 changed only by the PR. The 0.54.1 merge carried the fork's lines over unchanged,
-except in `fields.rs`.
+except in `fields.rs`. The 2026-12-07 commit adds a 35th file changed only by the fork,
+`crates/ui-egui/src/ref_images.rs` (Section 2.5); the counts in Section 1 leave it out.
 
 Each entry gives the following:
 - **Lines**: the raw diff against upstream for that file. For a shared file, the fork's share is
@@ -404,6 +412,11 @@ Each entry gives the following:
   - Gather the `Services` fields into one struct.
   - Move the body of `unseen_window_ui` into a `vr_*.rs` file.
   - Offer item 4 upstream.
+- Since the 2026-12-07 commit (+8 lines, not in the count above): two more module lines,
+  `vr_context_menu` and `vr_pictures`, and two more `Services` fields, `vr_context` (the context
+  menu's rows and what the user changed in them, Section 3.22) and `vr_reference` (the reference
+  view's request and the model's outline on each picture, Section 3.23). Both are filled by
+  `crates/vr-ui` and do nothing on the desktop.
 
 **`crates/ui-egui/src/browser.rs`** (shared). Fork's lines: +179. Upstream activity: 47 + 2.
 - What: a new section at the end of the file:
@@ -477,6 +490,19 @@ lines in Section 2.4. Upstream activity: 158 + 3.
   (merge message `973ef86de`).
 - To stop colliding: leave upstream's `show` untouched, and put `offered` and `choose` in a child
   module.
+
+**`crates/ui-egui/src/ref_images.rs`** (since the 2026-12-07 commit): +15 / −2. Upstream
+activity: 5 + 2.
+- What:
+  - The type `Decoded` and the function `pixels` (a canvas's decoded picture, from the file's
+    cache) become `pub(crate)`.
+  - New `free_canvases(app)`: the reference pictures drawn that lie on no face of the model, each
+    once, with its canvas id and its corners in the world.
+- Why: the headset's reference view draws the design's pictures in an `egui` context of its own
+  and lays the model's outline on them (caller `vr_pictures.rs`, Section 3.23).
+- Invasiveness: visibility, plus an addition.
+- To stop colliding: leave it, or move `free_canvases` into `vr_pictures.rs`, which would need
+  the private `placed_canvases` and `face_body` made `pub(crate)` instead.
 
 **`crates/ui-egui/src/selection_mode.rs`**: +11 / −2. Upstream activity: 2 + 0.
 - What: `picks()` returns `PickMode::Faces` while `viewport.stereo.pointing`.
@@ -768,6 +794,22 @@ and from `docs/vr.md`.
 - The model behind the arc is blurred, as an optional setting.
 - The 3D icons are read as hostile input.
 
+**Since the 2026-12-07 commit:**
+- A tab's arc ends in a presets item, and the MODEL and SURFACE tabs' own arcs are laid out by
+  use (Section 3.24).
+- The tool picker is a room window with a bar and dots, opens just in front of the arc, and a
+  press a little off its controls no longer closes it (Section 3.24).
+- The 3D icons of the tool arc, the tool picker, the tool in hand, the sketch tool ring and the
+  Browser menu paint their accent parts in the tool's own colour from SolidCraft's icon set
+  (`vr_tools::icon_accent`, `arc_icons::tint_of`): a sketch tool's green, a surface tool's
+  orange, a relation's red and so on. Icons of the set's base colours keep the VR accent.
+- The belt's File group gains Picture and, with a picture in the design, Reference view
+  (Section 3.23).
+- The windows' dots grow into their glyphs as a ray comes onto them, the belt's Cancel dot too
+  (Section 3.25).
+- The left menu button shows the context menu, except while the tool arc is held open or
+  arranged with no tool picker open, where it stays the arc's (Section 3.22).
+
 ### 3.5 Sketch: drawing, editing, dimensions, relations, Trim and Select
 
 **Files:**
@@ -810,6 +852,11 @@ and from `docs/vr.md`.
   - A size given to the shape under way is kept and becomes its dimension (`set_size`), which
     sizes said aloud use (Section 3.18).
   - Control mode B, the favourite tools and the figure at the laser's end: Sections 3.15 to 3.17.
+- **Since the 2026-12-07 commit:**
+  - Select is no longer one of the tool ring's tools. A sketch still starts on Select, and the
+    right B puts the tool down to it.
+  - Trim is the last tool of the Line's kind, no longer a kind of its own. The ring has eight
+    kinds and more tools in them (Section 3.19).
 
 **Design decisions:**
 - Every shape is its own tool's command, one undo step, using the desktop's inference and snaps.
@@ -827,6 +874,11 @@ and from `docs/vr.md`.
 - The widget is a fixed 50 mm in the room.
 - Since `1aa1b6359`, the laser stops on the centre dot.
 - Options › Original / Corner widget switches between this widget and the original origin.
+- Since the 2026-12-07 commit, a selected plane goes on past its square. Where the right laser
+  is on no window or belt, it stops on the plane when the plane is more than 1 mm nearer than
+  what it stops on in the design (`PLANE_STOP_NEARER` in `crates/vr-ui/src/lib.rs`), the cursor
+  ring lies on the plane there, and a press there is the widget's, as on its square
+  (`origin_widget::on_plane`).
 
 **Design decision:** the planes the view picks must match what the widget draws.
 
@@ -872,6 +924,17 @@ drawing is off by default.
 - Pages are drawn by Preferences' own `HostPage::draw`.
 - Constants stay constants; only their run-time uses read through `tune!`.
 
+**Since the 2026-12-07 commit:**
+- The Options window can show two more things in place of the Preferences pages: the context
+  menu (Section 3.22) and the reference view (Section 3.23). After the context menu the window
+  is as it was before: closed, or open where and as big as it stood.
+- Live tuning can be done in the headset: the context menu sets tuned numbers and the app
+  writes `tune.json` itself (`tune::set`, `tune::text`, `Poll::write`), so a value changed
+  there is still set at the next start.
+- The settings' layout is 14. Settings saved before it with the laser at the old default length
+  of 3 m get the new 4 m; a length the user set is kept (`vr_settings.rs`, `marks::RAY_LENGTH`).
+- A new setting, `arc_preset`, keeps the tool arc's preset (Section 3.24).
+
 ### 3.10 Performance work and renderer workarounds
 
 **Files:** `crates/vr-ui/src/switches.rs`, `gpu_time.rs`, `model_depth.rs`, `arc_blur.rs`,
@@ -896,6 +959,9 @@ repository:
 - Menu blur costs 1.2–1.8 ms of GPU time.
 - The model-depth pass costs 0.59 ms, and the floor grid 0.33 ms.
 
+The 2026-12-07 commit adds the live switch `LASER_OVER` and two more passes for the controllers
+(Section 3.21). Their cost has not been measured.
+
 ### 3.11 Remote control
 
 **Files:** `apps/solidcraft-headset/src/control.rs`, `crates/vr-ui/src/remote.rs`, and the
@@ -908,6 +974,10 @@ desktop request plus `vr.state` and scripted hands.
 - The channel listens on the headset's loopback only.
 - The token is in a folder that only the app and `adb shell` can read.
 - The store build has no channel.
+
+Since the 2026-12-07 commit, `vr.state` also reports `reference`: whether the reference view
+shows, whether an outline is being worked out or the worker failed, and how many lines the
+outline on each picture has (Section 3.23).
 
 ### 3.12 Other additions
 
@@ -1003,6 +1073,16 @@ button hardly does.
 picks the sketch tool (2026-12-04). The sensor could not be read reliably enough in the hand.
 Settings layout 13 is left over from that trial.
 
+**Since the 2026-12-07 commit:**
+- The right B held finishes the sketch after 0.3 s (was 0.4 s). The time is live-tunable
+  (`BACK_HOLD_SECONDS`) and is a row of the context menu's laser tools (Section 3.22).
+- **On trial (2026-12-06), mode A's light trigger.** In mode A each trigger now reads pressed
+  from 2 % of its travel (a touch of it) and let go under half of that, and reads fully pulled
+  or not at all, as mode B's does (`TRIGGER_PRESS_A` in `control_mode.rs`, live-tunable; set at
+  or above the usual press point, the trial is off and the trigger reads as the controller
+  gives it). It applies to both hands and everything the trigger does in mode A. The code marks
+  it as a trial; the repository holds no verdict on it.
+
 ### 3.16 Favourite tools by a thumb slide
 
 **Files:** `crates/vr-ui/src/quick_tools.rs` (new), `quick_tools` and `quick_tool_list` in
@@ -1018,6 +1098,14 @@ slide, off by default. In a sketch:
 
 **Reason:** the eyes stay on the drawing while the tool changes.
 
+**Since the 2026-12-07 commit:**
+- The favourites out of the box are Line, the rectangle by two corners, the circle from its
+  centre and the arc through three points. Select is no longer one of them (it is no longer on
+  the tool ring, Section 3.19).
+- After a slide, the right laser's dashes are the favourites', the one in hand in gold, until
+  another tool is put in hand (`QuickTools::dashes`, Section 3.20).
+- The favourite's name lies on the laser instead of the sign at the controller (Section 3.20).
+
 ### 3.17 The tool at the laser's end
 
 **Files:** `crates/vr-ui/src/laser_tip.rs` (new).
@@ -1032,6 +1120,11 @@ of the right laser:
   the accent is gone.
 
 **Reason:** the tool ring at the controller is seldom looked at while drawing.
+
+**Since the 2026-12-07 commit** the figure is upright as the user sees it and leans with the
+controller's roll, fades while a shape is drawn, and has figures for every tool on the ring; the
+laser is cut into dashes near its end and carries the tool's name; Select's arrow head has a size
+setting. Section 3.20 describes them.
 
 ### 3.18 Sizes said aloud
 
@@ -1076,6 +1169,275 @@ It does something only in a package built with the recogniser.
 **Not in the repository:** the recogniser's libraries, its model, and the owner's trials of
 recognisers and of understanding whole spoken commands.
 
+**Since the 2026-12-07 commit**, in control mode A the drawing trigger opens the microphone only
+when it is pulled all the way (past 98 % of its travel, `SPOKEN_TRIGGER_FULL`, live-tunable)
+while it draws (a drawing or trim held, or a shape under way), and the full pull counts until
+the trigger is let go: eased off a little, it still counts, so the microphone does not close in
+the middle of a word. Reason (module comment):
+in mode A a touch of the trigger draws (Section 3.15), so the full pull is free to mean "now I
+speak". In mode B the press that starts a shape opens it, as before. The thumb rest is
+unchanged.
+
+### 3.19 The sketch tool list
+
+**Files:** `FAMILIES` and `EXTRA` in `crates/ui-egui/src/vr_sketch_draw.rs`, `choose` in
+`crates/vr-ui/src/sketch_draw.rs`, and `FIRST` in `crates/vr-ui/src/quick_tools.rs`.
+
+**What it does for the user:** the tool ring holds eight kinds of shape. The right stick's left
+and right go through the kinds, and its up and down through the ways of drawing the kind in
+hand, the usual one first:
+
+| Kind | Ways of drawing it |
+|---|---|
+| Line | Line, construction line, midpoint line, Trim |
+| Rectangle | two corners, centre, three points, an edge's middle, rounded |
+| Circle | centre, two points, three points |
+| Arc | three points, centre, tangent |
+| Slot | centre to centre, overall, centre point, arc through three points, arc from its centre |
+| Polygon | inscribed, circumscribed, by an edge |
+| Spline | through points, by control points, by control points of degree 5 |
+| Ellipse and conic | ellipse, conic |
+
+- The tools new to the ring (the midpoint line, the tangent arc, three slots, three splines, the
+  ellipse and the conic; `EXTRA`) draw by presses of the trigger, one point a press, as the
+  others do. A spline takes points until the right B ends it. The tangent arc starts on the end
+  of a curve.
+- Not on the ring:
+  - Select. A sketch still starts on it, and the right B puts the tool in hand down to it.
+  - The circles tangent to two or three curves, which pick curves and no points.
+  - The point and the text, which a single click places.
+- Trim is the last of the Line's ways, no longer a kind of its own. Outside a sketch (on the
+  Origin widget's plane) it is passed over: up and down go on to the next way, left and right
+  to the kind's first.
+
+**Tested:** `the_extra_tools_of_the_ring_draw_by_presses` (`sketch_draw.rs`) draws each new tool
+by taps, and a tangent arc from a line's end.
+
+### 3.20 The laser's end: figures, dashes and the tool's name
+
+**Files:** `crates/vr-ui/src/laser_tip.rs`, `ray_piece` in `crates/vr/src/marks.rs`, `Look::Name`
+in `crates/vr-ui/src/sign.rs`, and where `crates/vr-ui/src/lib.rs` draws them. This extends
+Section 3.17.
+
+**What it does for the user**, in a sketch, at the right laser:
+- **A figure for every tool on the ring**, modelled on SolidCraft's own 2D tool icons
+  (`crates/look/icons/design/svg`). New figures: the rounded rectangle, the three new slots, the
+  three splines, the ellipse and the conic. Pale dots stand where the tool's points go. What
+  only guides the shape (the circle a polygon stands in or round, a spline's control polygon, an
+  arc slot's lines to its centre) is dotted, in the brown of construction geometry. The Line,
+  and a tool with no figure of its own, shows the laser alone.
+- **Upright as the user sees it.** The figure's up is up as the user sees it on the surface,
+  turned as far as the controller is rolled (`LASER_TIP_ROLL`: 1 as far as the roll, 0 not at
+  all). Before, its up was the way the laser crossed the surface.
+- **Away while a shape is drawn.** The figure fades out as a shape is begun and back once it is
+  made or ended (0.15 s each way, `fade`), so nothing lies over what is drawn. Select's arrow
+  head does not fade, and now has a size of its own (`LASER_TIP_CONE_SCALE`).
+- **Dashes.** A little back from its end, the laser is cut into dashes, one for each way of
+  drawing the kind in hand, the one in hand in a colour of its own (`dash_plan`). After a slide
+  to a favourite (Section 3.16) there is one for each favourite, the one in hand in gold. A kind
+  with one way has none. The more the laser is seen end on, the longer they are drawn, up to
+  three times (`LASER_DASH_FORESHORTEN`), so they look as long from anywhere.
+- **The tool's name on the laser.** When the stick or a favourite slide puts a tool in hand, its
+  name lies on the right laser behind the dashes for 1.5 s: white words outlined dark, tipped up
+  toward the user (20°), the laser cut away under it. It lies where six dashes would end,
+  whatever the kind, so it stays in one place as the stick goes through the kinds. It replaces
+  the sign at the controller for these picks.
+
+Each of these is a live-tuned number and a row of the context menu's laser tools (Section 3.22):
+the dashes' length, gap, distance from the tip, thickness and keeping their size end on; the
+size of the figure and dashes; how far the figure turns with the controller; the name on or
+off, its size, tilt and distance from the dashes; and the size of Select's arrow head.
+
+**Tested:** four tests in `laser_tip.rs` (the fade, the upright figure and its lean, a dash for
+each tool of the kind, the name behind the dashes).
+
+### 3.21 The lasers drawn over everything, and the controllers seen through the model
+
+**Files:** the draw in `crates/vr-ui/src/lib.rs` (`vs_mark_over`, the `marks_over` pipeline),
+`crates/vr-ui/src/controllers.rs` (`draw_hidden`, `stamp`, `CONTROLLER_HIDDEN_OPACITY`),
+`LASER_OVER` in `crates/vr-ui/src/switches.rs`, and `RAY_LENGTH` in `crates/vr/src/marks.rs`.
+
+**What it does for the user:**
+- **The lasers over everything.** The straight lasers, the right one's dashes and what is at
+  their ends (the cursor ring, the sketch tool's figure, the snap's mark) are drawn last, over
+  everything, as a mouse's pointer is: over the model, the windows, the belt, and the sketch's
+  numbers and relation glyphs. It is the live switch `LASER_OVER`, on by default. Off, they are
+  drawn in the room's depth, hidden by what is nearer, as before.
+- **But not over the controllers.** Just before the lasers, the controllers' shapes are stamped
+  into the depth at the nearest depth there is, with no colour (`Controllers::stamp`). The
+  lasers are drawn just behind that depth, so a controller stays in front of them.
+- **Controllers seen through the model.** Where the model hides a controller, it is drawn faint
+  over the model (`CONTROLLER_HIDDEN_OPACITY`, 0.35; at 0 it is not drawn there, as before).
+  Only its faces turned toward the head are drawn, so it is one layer. Reason (doc comment): it
+  is still found, but reads as hidden.
+- The signs at the controller that say what the hand did now stand a little over the laser
+  (`SAID_LIFT`), not on it.
+- The lasers reach 4 m (was 3 m). Settings saved at the old default are moved on (Section 3.9).
+
+**Status:** the lasers over everything, the controllers' stamp and the faint controllers were
+built on 2026-12-07. They have not been seen on a headset, and their frame time has not been
+measured.
+
+### 3.22 The context menu
+
+**Files:**
+- `crates/vr-ui/src/context_menu.rs` (new): what the menu is about, its rows, and the left
+  hand's controls while it shows.
+- `crates/ui-egui/src/vr_context_menu.rs` (new): the list and how it is drawn.
+- The Options window: `crates/vr-ui/src/options.rs`, `Pages` in `crates/ui-egui/src/vr_options.rs`.
+- Writing the tuning file: `Poll::write` in `crates/vr-ui/src/tune.rs`, `set` and `text` in
+  `crates/vr/src/tune.rs`.
+- `assets/locales/pending/vr-context-menu.json`.
+
+**What it does for the user:**
+- The left menu button shows a short list of settings for what the user is in or points at, and
+  the button again puts it away. It shows in the Options window's place, at its own size (about
+  0.36 by 0.44 m), to the left of straight ahead (`CONTEXT_LEFT`), beside what it is about.
+  Afterwards the Options window is as it was.
+- There are three contexts: the tool picker (while it is open), the windows (the right ray on a
+  window or its controls), and the laser tools (in a sketch, or with the Origin widget's plane
+  ready for one). With none of these, the one shown last. Another context can be picked in the
+  menu.
+- While it shows, the left stick is the menu's: up and down step through the rows, across
+  changes the row it is on. The ray changes any row as on a Preferences page: a slider, a value
+  dragged, a switch, a colour.
+- The rows:
+  - Tool picker: background opacity, item size, height over the tool row, distance in front of
+    the tools, the miss margin round its bar, and billboard while moved (Section 3.24).
+  - Windows: billboard while moved, and the dots' growing time (Section 3.25).
+  - Laser tools: the rows of Section 3.20, the lasers drawn over everything and the controllers'
+    opacity inside the model (Section 3.21), and how long B is held to finish a sketch (Section
+    3.15).
+- The button stays the tool arc's while the arc is held open (it pins the arc) and while the arc
+  is arranged with no tool picker open (it keeps the layout). The hand that arranges the arc can
+  reach the menu too.
+
+**How values are kept:** every row is a live-tuned number (Section 3.9). A change is set at once
+(`tune::set`; a row back at its default is unset), and the app writes `tune.json` a second after
+the last change and when the menu goes away: the whole file beside it, then renamed. So a value
+changed in the headset is still set at the next start, and can be read from the file. These are
+tuned numbers, not preferences: they are not in the preferences file.
+
+**Design decision:** the menu is only the list and how it is drawn. The VR session fills the rows
+for a context and takes the changed values where they belong, so anything can be given a context
+menu by naming its numbers in `context_menu::entries`.
+
+**Tested:** `the_left_menu_button_shows_the_context_menu_and_puts_it_away`
+(`crates/vr-ui/src/lib.rs`), and one test each in `context_menu.rs` and `vr_context_menu.rs`.
+
+### 3.23 Reference pictures
+
+**Files:**
+- `crates/vr/src/picture.rs` (new): where a picture goes, and the model's outline on it.
+- `crates/vr-ui/src/pictures.rs` (new): the outline worked out beside the frames.
+- `crates/ui-egui/src/vr_pictures.rs` (new): placing the picture, and the reference view.
+- The belt's File items in `crates/vr-ui/src/belt.rs` (`Act::Picture`, `Act::PictureFile`,
+  `Act::Reference`, `picture_files`, `open_pictures_from`), and `belt_place_picture` in
+  `crates/vr-ui/src/lib.rs`.
+- `ref_images.rs` (Section 2.5); the pictures folder in the headset app's `storage.rs`,
+  `android.rs` and `host.rs`; `assets/locales/pending/vr-pictures.json`.
+
+**What it does for the user:**
+- **File › Picture** lists the `.png`, `.jpg` and `.jpeg` files in the headset's pictures folder
+  in place of File's items. On a Quest that is the folder `pictures` of the app's external files
+  folder, filled with `adb push`; on a computer, `pictures` in the app's data folder.
+- **A pick places the picture in the design** as SolidCraft's own Canvas (`canvas.insert`, one
+  undo step). It is kept in the design, listed in the Browser, and drawn by the design view as
+  on the desktop.
+- **Where it goes** (`picture::place`): on the origin plane the user looks at the model most
+  squarely against (Front, Top or Right, or their far sides, mirrored to read from where the user
+  is), behind the model as seen from the head, its middle behind the model's middle. It is 1.5
+  times as wide as the model's larger extent in that plane (200 mm in an empty design), and
+  stands behind the model by 5 % of the model's diagonal (at least 1 mm). Placing it opens the
+  reference view on it.
+- **The reference view** (File › Reference view, offered when the design has a picture; shown
+  in the Options window): the picture, as large as fits, with the model's outline laid flat on
+  it in the accent. The outline is where the shown bodies' surfaces turn from facing the
+  picture to facing away, seen straight along the picture's normal with no perspective, laid on
+  the picture's own plane. Picture and outline are then one flat drawing and line up from
+  wherever the head is, "which a model standing in front of its picture never does" (module
+  comment). Next picture steps through the design's pictures. Scale takes two points picked on
+  the picture and their true length, and scales the picture to it (`canvas.calibrate`, one undo
+  step). Pictures that lie on a face of the model are not shown in the view.
+
+**Design decisions:**
+- A picture is upstream's Canvas, not something of the headset's own.
+- The outline is taken from the bodies' display meshes: it is a drawing to compare by eye, and
+  decides nothing about the model.
+- It is worked out on a worker thread, one question at a time, and asked again only when the
+  design, its revision, the world shown or a picture's place changed. Nothing is asked while
+  the view is closed. A picture's outline is drawn with at most 40,000 lines. A panic in the
+  kernel loses only that body's outline.
+
+**Tested:** `belt_picture_lists_the_pictures_and_a_pick_places_one_behind_the_model`
+(`crates/vr-ui/src/lib.rs`), three tests in `pictures.rs` and seven in `picture.rs`.
+
+### 3.24 Tool arc presets and the tool picker's window
+
+**Files:** `crates/ui-egui/src/vr_tools.rs` (`add_presets`, `choose_preset`, `save_preset`,
+`delete_preset`, `MODEL_ARC`, `SURFACE_ARC`, `ALL_ARC`, `icon_accent`), `arc_preset` in
+`vr_settings.rs`, `MAX_ROW` in `crates/vr/src/tool_arc.rs`, `crates/vr/src/tool_picker.rs`,
+`picker_step` and `picker_home` in `crates/vr-ui/src/lib.rs`, the tint in
+`crates/vr-ui/src/arc_icons.rs`, and `assets/locales/pending/vr-arc-presets.json`.
+
+**What it does for the user:**
+- **Presets.** A tab's tool arc ends in a presets item, a card of its own kind: a bubble with its
+  name under its tab's icon, lit for the preset the arc shows.
+  - Below it are the presets that come with the app: All (the tools of every tab in one arc),
+    then one for each tab the ribbon shows.
+  - Above it are up to five presets saved in the headset ("Preset 1" and so on), then Save,
+    which keeps the arc shown now as the next free one, then the tabs that had no room below.
+  - Letting go on a preset starts no command. The preset becomes the arc that opens from then on
+    (`VrSettings::arc_preset`), whatever tab the tools window shows. Choosing a tab in the tools
+    window's palette clears it, and the arc follows that tab again.
+  - A saved preset whose card is taken out while the arc is arranged (B on it) is dropped. Reset
+    tool arc layouts resets the All preset's arrangement and keeps the saved presets.
+  - To make room for the item, the row holds twelve tools and the presets item (`MAX_ROW` is 13).
+- **The All preset's arc**: seven items for the solid and surface tools by family (sketching,
+  features, holes and joints, edges and faces, moving and repeating, surfaces, Form and meshes),
+  then an item for each other tab while the row has room. Arranging a preset's arc offers every
+  tab's tools, grouped by tab in the tool picker.
+- **The MODEL and SURFACE tabs' arcs are laid out by use.** MODEL's row is what a part is mostly
+  built with, in the order it is built: sketch, the features from it, the shapes with no sketch,
+  the edges, the shell, bodies together, moved and repeated, and a plane to go on from. Under
+  each tool is what is used with it or in its place, the commoner nearer the row; above it the
+  rarer kin. A tool the tab offers that the layout does not name goes at the end of a column
+  with room, so nothing is out of reach. The other tabs keep their arcs in the ribbon's order.
+- **The tool picker is a room window.** It opens just in front of the arc (4 cm nearer than its
+  nearest card, but no nearer the eyes than 25 cm), its bottom edge a little under the row's
+  middle, facing the eyes. Before, it opened at eye level, 0.55 m from the head toward the arc.
+  It has a window's bar and dots but no corners (Section 3.25): the bar carries it on the ray,
+  Close closes it as B does, and More's "Move in front of me" puts it back in front of the arc.
+  A press that misses those controls by up to 3.5 cm, or lands on the window's margin under its
+  grid, closes nothing (`PICKER_BUFFER`). Its background is more opaque (`PICKER_FILL`, 0.9, was
+  0.72).
+- **Icons in their tools' colours**: Section 3.4.
+
+**Tested:** `the_model_and_surface_arcs_are_laid_out_by_use_and_hold_every_tool` and
+`a_preset_taken_in_the_arc_is_the_arc_that_opens_from_then_on` (`vr_tools_tests.rs`),
+`letting_go_on_a_preset_chooses_it_and_starts_nothing` (`crates/vr-ui/src/lib.rs`), and two
+tests in `tool_picker.rs` (where the window opens, and the margin round its controls).
+
+### 3.25 Room windows: the bar, the dots and the tilt
+
+**Files:** `crates/vr-ui/src/window_frame.rs`, `Look::WindowDot` in `crates/vr-ui/src/sign.rs`.
+
+**What it does for the user**, for the Browser window, the Options window and the tool picker:
+- **A carried window tilts with the hand.** Carried by its bar, a window still turns to the head
+  about the vertical and keeps its long side level. It now also tilts back and forward as far as
+  the ray's pitch has changed since it was taken (at most 1.4 radians from upright each way), so
+  pointing higher or lower, or tipping the wrist, tilts it. Before, it kept the tilt it was
+  taken with. A live-tuned number, `BILLBOARD` (off by default), makes a carried window face the
+  eyes straight on instead.
+- **The dots grow into their glyphs** (the three dots of More, the X of Close) as a ray comes
+  onto them, quickly and eased (0.09 s, `DOT_GROW`), and shrink back after. Before, they changed
+  at once. The belt's Cancel dot looks the same.
+- **A window of a fixed size** (`Frame::fix`: the tool picker, and the Options window while it
+  shows the context menu) has the bar and the dots, but no corners and no Reset size.
+
+**Tested:** `a_dot_grows_under_the_ray_and_shrinks_back` and
+`a_fixed_window_has_its_bar_and_dots_and_no_corners` (`window_frame.rs`).
+
 ---
 
 ## 4. Behaviour that deliberately differs from desktop SolidCraft
@@ -1097,7 +1459,7 @@ desktop app's VR view, which share `crates/vr-ui`.
 | A release commits where the hand was just before the finger let go, and right A commits a held drawing, drag or pull at once | VR; `Rollback` in `crates/vr-ui/src/lib.rs` (live switch `ROLLBACK`), `SketchDraw::commits`, `SketchEdit::commits`, `Handles::commit` | releasing a trigger or grip moves the controller a little (doc comment; `1aa1b6359` "Release wobble") |
 | A dragged sketch point snaps onto the sketch origin with no modifier, and is tied to it with Coincident when let go there | VR; `crates/vr-ui/src/sketch_edit.rs` (`ORIGIN_SNAP`, 1.5°) | `1aa1b6359` message. Reason: the owner expected a dragged corner to catch the sketch origin as a drawn point does; before, drag snapping ran only with the right trigger held during a grip drag and never for a laser drag |
 | With the Select tool, a tap inside a closed shape selects the whole shape (sides, corners and the shape); relation glyphs are picked before curves; B deletes a relations-only selection | VR; `vr_sketch_edit` (`shape`, `delete_selected_relations`), `crates/vr-ui/src/sketch_edit.rs` | `1aa1b6359` message. Reason: the owner wants to remove a whole drawn shape in one go; relation icons are drawn over everything, so they are picked before everything, and with nothing else to do with a selected relation B deletes it |
-| Buttons: left stick left/right is Undo/Redo nearly everywhere; left Y accepts; right B goes back a step and never undoes; right A in a sketch accepts and applies; left X toggles the Browser menu; left stick click opens the History list; left trigger held is the Dimension tool in a sketch | VR; `vr_settings.rs` defaults, `crates/vr-ui` | the owner's button scheme since 2026-12-02, not yet confirmed as final (owner's notes) |
+| Buttons: left stick left/right is Undo/Redo nearly everywhere; left Y accepts; right B goes back a step and never undoes; right A in a sketch accepts and applies; left X toggles the Browser menu; left stick click opens the History list; left trigger held is the Dimension tool in a sketch; since the 2026-12-07 commit the left menu button shows the context menu (Section 3.22), and in a sketch the right B puts the tool down to Select, which is no longer on the tool ring (Section 3.19) | VR; `vr_settings.rs` defaults, `crates/vr-ui` | the owner's button scheme since 2026-12-02, not yet confirmed as final (owner's notes) |
 | Each design's own "Certify geometry" is followed | headset; `follow_designs` in `host.rs` | not a difference: this makes the headset match the desktop since 0.54 (Section 3.1) |
 | Delete Sketch Entities with part of the open sketch selected deletes the selection | **also the desktop** (Section 2.5, `lib.rs`) | the tool arc offers Delete for a sketch selection |
 | A sketch entity plus a body edge or vertex takes relations from the selection | **also the desktop** (Section 2.2) | relations from the grab sphere to the workpiece |
@@ -1201,6 +1563,22 @@ on 2026-12-01: the targeted test suites, clippy and fmt were green, about 925 te
       granted over adb.
     - The store manifest keeps `RECORD_AUDIO`, whether or not the package is built with speech:
       only the network permission is taken out of it.
+13. **The 2026-12-07 commit** (Sections 3.19 to 3.25) is fast-lane work as well.
+    - Tests: 26 were added, 12 in the new files and 14 in existing ones. Existing tests were
+      changed to the new behaviour (among them the favourites out of the box, the time B is held
+      and the number of live switches). The tests of what each round changed were run and pass
+      (`laser_tip`, `controllers`, `switches`, `context_menu`, `control_mode`'s B hold, the
+      shader's validation, the favourites and the extra tools of the ring); the whole suite was
+      not run at this commit, and tests known to fail before it were left as they were.
+    - Strings: 3 more pending files with 54 strings, English only.
+    - `docs/vr.md` describes none of it, although `context_menu.rs` and `vr_context_menu.rs`
+      cite it for the context menu.
+    - Not seen on a headset and not measured: the lasers drawn over everything, the controllers'
+      stamp and the faint controllers (Section 3.21).
+    - On trial: mode A's light trigger (Section 3.15).
+    - Translation calls: the new code adds 27 lines with `tr(…)` and 5 with `tr_label`, and none
+      with `tr!` (counted as in Section 6, comments left out).
+    - It adds no `unsafe` and no dependencies.
 
 ---
 

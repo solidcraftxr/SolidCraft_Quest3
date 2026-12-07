@@ -1,0 +1,32 @@
+{
+  "en": {
+    "vr.context_menu": "Context menu",
+    "vr.context_hint": "Left stick: up and down to choose, across to change. Menu button to close.",
+    "vr.context_reset": "Reset",
+    "vr.context_picker": "Tool picker",
+    "vr.context_windows": "Windows",
+    "vr.context_picker_fill": "Background opacity",
+    "vr.context_picker_tile": "Item size (m)",
+    "vr.context_picker_rise": "Height over the tool row (m)",
+    "vr.context_picker_gap": "Distance in front of the tools (m)",
+    "vr.context_picker_buffer": "Miss margin round the pill (m)",
+    "vr.context_billboard": "Face me while moved (billboard)",
+    "vr.context_dot_grow": "Dot animation time (s)",
+    "vr.context_laser": "Laser tools",
+    "vr.context_dash_length": "Dash length",
+    "vr.context_dash_gap": "Gap between dashes",
+    "vr.context_dash_from_tip": "Distance from the tool tip",
+    "vr.context_dash_width": "Dash thickness",
+    "vr.context_dash_foreshorten": "Keep size when seen end on",
+    "vr.context_tip_scale": "Size of figure and dashes",
+    "vr.context_tip_roll": "Figure turns with the controller",
+    "vr.context_name": "Tool name on the laser",
+    "vr.context_name_size": "Tool name size",
+    "vr.context_name_tilt": "Tool name tilt up (degrees)",
+    "vr.context_name_gap": "Tool name distance from the dashes",
+    "vr.context_laser_over": "Laser drawn over everything",
+    "vr.context_controller_hidden": "Controller opacity inside the model",
+    "vr.context_cone_scale": "Size of the Select arrow head",
+    "vr.context_back_hold": "Hold B to finish the sketch (s)"
+  }
+}

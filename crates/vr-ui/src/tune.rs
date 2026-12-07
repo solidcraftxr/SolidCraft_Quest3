@@ -74,6 +74,38 @@ impl Poll {
     }
 }
 
+impl Poll {
+    /// Write what is set now to the tuning file, in place of what it held (whole beside it, then
+    /// named): what the headset's own controls changed (`context_menu`) is then still set the
+    /// next time the app starts, and can be read from the file. The file is not read again for
+    /// it. Nothing without a file.
+    pub(crate) fn write(&mut self) {
+        let Some(file) = FILE.get() else { return };
+        let written = (|| {
+            let folder = file.parent().ok_or_else(|| "the tuning file has no folder".to_string())?;
+            let part = folder.join("tune.json.part");
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+            let text = tune::text();
+            std::fs::write(&part, &text).map_err(|e| e.to_string())?;
+            // Where the part cannot take the file's name (a file another user pushed there),
+            // the file is written over as it stands.
+            std::fs::rename(&part, file).or_else(|_| {
+                let _ = std::fs::remove_file(&part);
+                std::fs::write(file, &text)
+            })
+            .map_err(|e| e.to_string())
+        })();
+        match written {
+            Ok(()) => {
+                self.stamp = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+                // What each name is now changed: the list says so.
+                self.listed = 0;
+            }
+            Err(why) => log::warn!("VR tuning: {} not written: {why}", file.display()),
+        }
+    }
+}
+
 /// The file's text, when it is no longer than a tuning text may be.
 fn read(file: &Path) -> Result<String, String> {
     let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();

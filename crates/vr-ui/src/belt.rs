@@ -26,6 +26,14 @@ pub enum Act {
     Open,
     /// Opens the design file at this place of the list Open shows ([`Belt::files`]).
     OpenFile(usize),
+    /// Shows the picture files there are to place ([`picture_files`]) in place of File's items.
+    Picture,
+    /// Places the picture file at this place of the list Picture shows ([`Belt::files`]) in the
+    /// design, as a reference picture (SolidCraft's Canvas).
+    PictureFile(usize),
+    /// Opens the reference view: a picture of the design with the model's outline flat on it,
+    /// in the Options window.
+    Reference,
     Passthrough,
     PutBack,
     Undo,
@@ -103,6 +111,10 @@ pub struct State {
     pub can_redo: bool,
     /// The design files File › Open lists ([`Belt::files`]), by name, while it lists them.
     pub files: Option<Vec<String>>,
+    /// That list is File › Picture's: picture files to place ([`Belt::pictures`]).
+    pub pictures: bool,
+    /// The design has a reference picture: File offers the reference view.
+    pub reference: bool,
 }
 
 /// A group's own bubble.
@@ -142,13 +154,21 @@ pub fn items(group: Group, state: &State) -> Vec<Item> {
                 .iter()
                 .take(MAX_ITEMS)
                 .enumerate()
-                .map(|(k, name)| Item { act: Act::OpenFile(k), words: name.clone(), icon: None, on: true, current: false })
+                .map(|(k, name)| {
+                    let act = if state.pictures { Act::PictureFile(k) } else { Act::OpenFile(k) };
+                    Item { act, words: name.clone(), icon: None, on: true, current: false }
+                })
                 .collect(),
-            None => vec![
-                item(Act::Save, "vr.belt_save", Some("save"), true),
-                item(Act::Close, "vr.belt_close", Some("close"), true),
-                item(Act::Open, "vr.belt_open", Some("open"), true),
-            ],
+            None => {
+                let mut out = vec![item(Act::Save, "vr.belt_save", Some("save"), true), item(Act::Close, "vr.belt_close", Some("close"), true)];
+                // With a picture in the design, the view that shows the model's outline on it.
+                if state.reference {
+                    out.push(item(Act::Reference, "vr.belt_reference", None, true));
+                }
+                out.push(item(Act::Picture, "vr.belt_picture", Some("canvas"), true));
+                out.push(item(Act::Open, "vr.belt_open", Some("open"), true));
+                out
+            }
         },
         Group::Room => vec![
             Item {
@@ -210,6 +230,9 @@ pub struct Belt {
     /// [`MAX_ITEMS`]): read from the folders when Open is taken, dropped when a group opens or
     /// closes.
     pub files: Option<Vec<DesignFile>>,
+    /// What [`Belt::files`] lists is File › Picture's (picture files to place in the design), not
+    /// File › Open's.
+    pub pictures: bool,
     /// The design File › Open is opening, until it is in or fails.
     pub opening: Option<Opening>,
     /// How far the belt has opened from its resting circle into the bar (0 to 1, not eased:
@@ -307,18 +330,47 @@ pub fn design_folders() -> Vec<std::path::PathBuf> {
     DESIGN_FOLDERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
+/// The folders File › Picture reads ([`open_pictures_from`]).
+static PICTURE_FOLDERS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// File › Picture lists the picture files in `folder`: set by the host (on a headset, the folder
+/// `pictures` of the app's external files, which `adb push` writes to). A folder given again is
+/// read once.
+pub fn open_pictures_from(folder: std::path::PathBuf) {
+    let mut folders = PICTURE_FOLDERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !folders.contains(&folder) && folders.len() < MOST_FOLDERS {
+        folders.push(folder);
+    }
+}
+
+/// The folders File › Picture reads, in the order they were given.
+pub fn picture_folders() -> Vec<std::path::PathBuf> {
+    PICTURE_FOLDERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
 /// The design files (`.sc`, `.solidcraft`) in `folders`, newest first, at most `most`: only
 /// regular files (no folders, links or devices), at most [`SCAN_MOST`] entries of each folder
 /// looked at, names that are not text or are empty passed over. A folder that is not there or
 /// cannot be read gives nothing.
 pub fn design_files(folders: &[std::path::PathBuf], most: usize) -> Vec<DesignFile> {
+    files_of(folders, most, &["sc", "solidcraft"])
+}
+
+/// The picture files a reference picture can be made of (`.png`, `.jpg`, `.jpeg`: what
+/// SolidCraft's Canvas reads as it is) in `folders`, chosen and ordered as [`design_files`].
+pub fn picture_files(folders: &[std::path::PathBuf], most: usize) -> Vec<DesignFile> {
+    files_of(folders, most, &["png", "jpg", "jpeg"])
+}
+
+/// The files of `folders` whose name ends in one of `kinds` (whatever its case), as
+/// [`design_files`] says.
+fn files_of(folders: &[std::path::PathBuf], most: usize, kinds: &[&str]) -> Vec<DesignFile> {
     let mut out: Vec<DesignFile> = Vec::new();
     for folder in folders {
         let Ok(entries) = std::fs::read_dir(folder) else { continue };
         for entry in entries.take(SCAN_MOST).flatten() {
             let file = entry.path();
-            let design =
-                file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("sc") || e.eq_ignore_ascii_case("solidcraft"));
+            let design = file.extension().and_then(|e| e.to_str()).is_some_and(|e| kinds.iter().any(|kind| e.eq_ignore_ascii_case(kind)));
             // The entry's own kind: a link is not followed.
             if !design || !entry.file_type().is_ok_and(|kind| kind.is_file()) {
                 continue;

@@ -21,9 +21,11 @@
 //!
 //! The words come from the recogniser's thread through a channel ([`SpokenSizes::listen`]), read
 //! every frame; nothing here listens or recognises. That thread is asked to open the microphone
-//! ([`SpokenSizes::hold`]) for as long as the right trigger holds the press that starts a shape
-//! (the sizes said meanwhile go into the shape as they are understood; no other press of it
-//! opens the microphone), and for as long as the right thumb is on its rest, anywhere
+//! ([`SpokenSizes::hold`]) while the right trigger draws: in control mode A once the trigger is
+//! pulled all the way ([`SPOKEN_TRIGGER_FULL`], [`SpokenSizes::pulled`]: a touch of it draws
+//! there, so the full pull is free to say "now I speak") until it is let go; in mode B for as
+//! long as it holds the press that starts a shape. The sizes said meanwhile go into the shape as
+//! they are understood. And for as long as the right thumb is on its rest, anywhere
 //! ([`SPOKEN_THUMB_REST`]); it reads what was said at each pause and when the microphone
 //! closes. Words with no size in them from a drawing press say nothing, and so does a
 //! single word from the thumb's rest (a recogniser makes one of a breath); sizes that come once
@@ -46,6 +48,10 @@ const SPOKEN_THUMB_REST: f64 = 1.0;
 /// The right thumb held on its rest this long (seconds) opens the microphone, where it does: at
 /// once.
 const SPOKEN_HOLD_SECONDS: f64 = 0.0;
+
+/// In control mode A the right trigger pulled further than this (0 to 1, as the controller gives
+/// it) while it draws opens the microphone.
+const SPOKEN_TRIGGER_FULL: f64 = 0.98;
 
 /// The microphone's level (the root mean square of its sound, 1 the loudest) that shows as none
 /// and as full, and how fast the level shown falls back (a share of it a second).
@@ -218,6 +224,8 @@ pub(crate) struct SpokenSizes {
     /// (0 to 1, at the frame's time).
     level: Option<Arc<AtomicU32>>,
     shown: (f64, f64),
+    /// The right trigger was pulled all the way and is not let go yet ([`SpokenSizes::pulled`]).
+    pulled: bool,
 }
 
 impl SpokenSizes {
@@ -228,6 +236,15 @@ impl SpokenSizes {
         self.words = Some(words);
         self.ask = Some(ask);
         self.level = Some(level);
+    }
+
+    /// The right trigger as the controller gives it (`pull`, 0 to 1) and whether it still reads
+    /// pressed (`held`): whether it was pulled all the way ([`SPOKEN_TRIGGER_FULL`]) and is not
+    /// let go since. Eased off a little it still counts, so the microphone does not close in the
+    /// middle of a word.
+    pub(crate) fn pulled(&mut self, pull: f64, held: bool) -> bool {
+        self.pulled = held && (self.pulled || pull > solidcraft_vr::tune!(SPOKEN_TRIGGER_FULL).clamp(0.05, 0.999));
+        self.pulled
     }
 
     /// At the frame's time `now`: the right trigger holds a press that draws (`drawing`), the

@@ -100,6 +100,31 @@ pub fn load(text: &str) -> Result<Loaded, String> {
     Ok(loaded)
 }
 
+/// Set `name` to `value` from now on, beside what else is set, or with `None` unset it (the
+/// constant is its own value again): what a control in the headset changes. Whether it was done:
+/// not for a number that is not one, nor for one more name past [`MAX_VALUES`].
+pub fn set(name: &str, value: Option<f64>) -> bool {
+    let Ok(mut table_now) = table().write() else { return false };
+    match value {
+        Some(v) if v.is_finite() && (table_now.set.len() < MAX_VALUES || table_now.set.contains_key(name)) => {
+            table_now.set.insert(name.to_string(), v);
+            true
+        }
+        Some(_) => false,
+        None => {
+            table_now.set.remove(name);
+            true
+        }
+    }
+}
+
+/// What is set now as a tuning text ([`load`] reads it back): a JSON object of name to number.
+pub fn text() -> String {
+    let Ok(table_now) = table().read() else { return "{}".to_string() };
+    let entries: serde_json::Map<String, serde_json::Value> = table_now.set.iter().map(|(name, value)| (name.clone(), serde_json::json!(value))).collect();
+    serde_json::to_string_pretty(&serde_json::Value::Object(entries)).unwrap_or_else(|_| "{}".to_string())
+}
+
 /// Every name read so far: its default, and what it is now.
 pub fn known() -> Vec<(&'static str, f64, f64)> {
     let Ok(table_now) = table().read() else { return Vec::new() };

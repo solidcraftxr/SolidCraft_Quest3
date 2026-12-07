@@ -85,8 +85,9 @@ pub const COLUMN_PULSE: Pulse = Pulse { amplitude: 0.5, seconds: 0.05 };
 /// than jumping, and the clocks stay small numbers.
 pub const LONGEST_STEP: f64 = 0.25;
 
-/// The most tools the row takes while it is arranged: past it, the "+" at its ends adds no more.
-pub const MAX_ROW: usize = 12;
+/// The most items the row takes while it is arranged: past it, the "+" at its ends adds no more.
+/// Twelve tools and the one item the app adds to a tab's row itself (its presets).
+pub const MAX_ROW: usize = 13;
 
 /// The most tools of the palette one column offers while the arc is arranged.
 pub const MAX_PALETTE: usize = 24;

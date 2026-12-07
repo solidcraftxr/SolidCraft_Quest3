@@ -29,6 +29,11 @@ const VERTEX: u64 = 36;
 /// Below this opacity a part is drawn see-through, after the solid ones.
 const OPAQUE: f32 = 0.999;
 
+/// How opaque a controller is where the model hides it (0 to 1): the part of it inside or behind
+/// the model is drawn that faint over the model, so it is still found but reads as hidden. At 0
+/// it is not drawn there at all, as before 2026-12-07.
+pub(crate) const CONTROLLER_HIDDEN_OPACITY: f64 = 0.35;
+
 /// How much lighter a part pressed all the way is (its colour toward white).
 const PRESS_LIGHTEN: f32 = 0.4;
 
@@ -705,6 +710,15 @@ pub struct Controllers {
     /// The see-through parts' depth alone, drawn before them: only their nearest surface is then
     /// drawn, so a mesh not made to be seen through (its inner faces) shows as one clean glass.
     shell_depth: wgpu::RenderPipeline,
+    /// The controllers where what was drawn before them (the model) is nearer: faint
+    /// ([`CONTROLLER_HIDDEN_OPACITY`]), blended over it, writing no depth; only the faces turned
+    /// toward the head, so it is one layer.
+    through: wgpu::RenderPipeline,
+    /// The controllers' shapes alone, at the nearest depth there is: what is drawn after it with
+    /// a depth test is not drawn on them ([`Controllers::stamp`]).
+    stamp: wgpu::RenderPipeline,
+    /// Whether the hidden parts are drawn this frame ([`CONTROLLER_HIDDEN_OPACITY`] over 0).
+    hidden_shown: bool,
     layout: wgpu::BindGroupLayout,
     /// A white picture for meshes without one.
     white: wgpu::TextureView,
@@ -767,14 +781,14 @@ impl Controllers {
         const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32];
         // The solid parts write the depth; the see-through ones are blended over them and the
         // room (colours multiplied by their opacity) and leave it.
-        let make =
-            |fragment: &str, blend: Option<wgpu::BlendState>, writes_depth: bool, compare: wgpu::CompareFunction, write_mask: wgpu::ColorWrites| {
+        let make_with =
+            |vertex: &str, fragment: &str, blend: Option<wgpu::BlendState>, writes_depth: bool, compare: wgpu::CompareFunction, write_mask: wgpu::ColorWrites| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("sc_vr_ctrl"),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
                         module,
-                        entry_point: Some("vs_ctrl"),
+                        entry_point: Some(vertex),
                         buffers: &[Some(wgpu::VertexBufferLayout {
                             array_stride: VERTEX,
                             step_mode: wgpu::VertexStepMode::Vertex,
@@ -797,6 +811,9 @@ impl Controllers {
                 })
             };
         use wgpu::{ColorWrites, CompareFunction};
+        let make = |fragment: &str, blend, writes_depth, compare, write_mask| make_with("vs_ctrl", fragment, blend, writes_depth, compare, write_mask);
+        let through = make("fs_ctrl_through", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), false, CompareFunction::Greater, ColorWrites::ALL);
+        let stamp = make_with("vs_ctrl_stamp", "fs_ctrl_stamp", None, true, CompareFunction::Always, ColorWrites::empty());
         let pipeline = make("fs_ctrl", None, true, CompareFunction::Less, ColorWrites::ALL);
         let shell_depth = make("fs_ctrl_shell", None, true, CompareFunction::Less, ColorWrites::empty());
         let shell = make("fs_ctrl_shell", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), false, CompareFunction::LessEqual, ColorWrites::ALL);
@@ -805,6 +822,9 @@ impl Controllers {
             pipeline,
             shell,
             shell_depth,
+            through,
+            stamp,
+            hidden_shown: false,
             layout,
             white,
             uploaded: HashMap::new(),
@@ -835,6 +855,9 @@ impl Controllers {
         self.pictures.retain(|id, _| live.contains(id));
         self.shown.clear();
         self.see_through = false;
+        let hidden = solidcraft_vr::tune!(CONTROLLER_HIDDEN_OPACITY);
+        let hidden = if hidden.is_finite() { hidden.clamp(0.0, 1.0) as f32 } else { 0.0 };
+        self.hidden_shown = hidden > 0.004;
         for draw in draws {
             if !self.pictures.contains_key(&draw.key.0) {
                 let used = self.pictures.values().map(|p| p.bytes).fold(0, u64::saturating_add);
@@ -867,7 +890,7 @@ impl Controllers {
                         .map_or(model::IDENTITY, |motion| part_motion(part, motion, look, &grip_to_mesh))
                 });
                 let world = model::mul(&draw.pose, place);
-                rs.queue.write_buffer(&mesh.uniform, 0, &mesh_uniform(&world, mesh.colour, mesh.plain, look, head, &motions));
+                rs.queue.write_buffer(&mesh.uniform, 0, &mesh_uniform(&world, mesh.colour, mesh.plain, look, head, hidden, &motions));
                 self.shown.push((draw.key, i));
             }
         }
@@ -941,6 +964,36 @@ impl Controllers {
             .collect()
     }
 
+    /// One `pipeline` over each of this frame's meshes.
+    fn each(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline) {
+        pass.set_pipeline(pipeline);
+        for (key, i) in &self.shown {
+            let Some(mesh) = self.uploaded.get(key).and_then(|u| u.meshes.get(*i)) else { continue };
+            pass.set_bind_group(0, &mesh.bind, &[]);
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.count, 0, 0..1);
+        }
+    }
+
+    /// This frame's meshes where what is in `pass`'s depth buffer already is nearer (the model,
+    /// drawn before them): faint over it ([`CONTROLLER_HIDDEN_OPACITY`]), writing no depth. Before
+    /// [`Controllers::draw`], whose own depth would otherwise count as what hides them.
+    pub fn draw_hidden(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.hidden_shown && !self.shown.is_empty() {
+            self.each(pass, &self.through);
+        }
+    }
+
+    /// This frame's meshes' shapes into `pass`'s depth buffer at the nearest depth there is, no
+    /// colour: what is drawn after this with a depth test (the lasers over everything) is not
+    /// drawn on a controller. The last thing but those in a pass: the depth is no use after it.
+    pub fn stamp(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if !self.shown.is_empty() {
+            self.each(pass, &self.stamp);
+        }
+    }
+
     /// Draw this frame's meshes ([`Controllers::prepare`]) into `pass`, whose depth buffer is
     /// [`DEPTH`].
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -966,14 +1019,15 @@ impl Controllers {
 
 /// A mesh's uniform as the shader takes it ([`MESH_UNIFORM`]): where it is in the room (`world`,
 /// its columns one after another), its colour (white for a mesh painted by `look`: its picture
-/// was lost: `plain`), where the `head` is, then each part's paint and glow. A mesh with a picture of its
+/// was lost: `plain`), where the `head` is and with it how opaque the mesh is where the model
+/// hides it (`hidden`), then each part's paint and glow. A mesh with a picture of its
 /// own keeps its colours: only the paint's opacity and the glow apply to it. Then how each part
 /// moves within the model (`motions`, the identity for any not given).
-fn mesh_uniform(world: &Mat4, colour: [f32; 4], plain: bool, look: &Look, head: [f64; 3], motions: &[Mat4]) -> Vec<u8> {
+fn mesh_uniform(world: &Mat4, colour: [f32; 4], plain: bool, look: &Look, head: [f64; 3], hidden: f32, motions: &[Mat4]) -> Vec<u8> {
     let mut bytes: Vec<u8> = world.iter().flatten().flat_map(|v| (*v as f32).to_le_bytes()).collect();
     let colour = if plain { [1.0; 4] } else { colour };
     bytes.extend(colour.iter().flat_map(|v| v.to_le_bytes()));
-    bytes.extend([head[0] as f32, head[1] as f32, head[2] as f32, 1.0].iter().flat_map(|v| v.to_le_bytes()));
+    bytes.extend([head[0] as f32, head[1] as f32, head[2] as f32, hidden].iter().flat_map(|v| v.to_le_bytes()));
     for paint in look.paint {
         let paint = if plain { paint } else { [1.0, 1.0, 1.0, paint[3]] };
         bytes.extend(paint.iter().flat_map(|v| v.to_le_bytes()));
@@ -1036,11 +1090,11 @@ mod tests {
         let float = |bytes: &[u8], at: usize| f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
         let mut lean = model::IDENTITY;
         lean[3] = [0.0, 0.0, -0.5, 1.0];
-        let bytes = mesh_uniform(&world, [0.5, 0.6, 0.7, 1.0], false, &look, [1.0, 2.0, 3.0], &[model::IDENTITY, lean]);
+        let bytes = mesh_uniform(&world, [0.5, 0.6, 0.7, 1.0], false, &look, [1.0, 2.0, 3.0], 0.25, &[model::IDENTITY, lean]);
         assert_eq!(bytes.len() as u64, MESH_UNIFORM);
         assert_eq!([48, 52, 56, 60].map(|at| float(&bytes, at)), [0.1, 0.2, 0.3, 1.0], "the move in the last column");
         assert_eq!([float(&bytes, 64), float(&bytes, 76)], [0.5, 1.0], "the colour after the matrix");
-        assert_eq!([80, 84, 88].map(|at| float(&bytes, at)), [1.0, 2.0, 3.0], "the head after it");
+        assert_eq!([80, 84, 88, 92].map(|at| float(&bytes, at)), [1.0, 2.0, 3.0, 0.25], "the head after it, and the hidden opacity");
         assert_eq!([96, 100, 108].map(|at| float(&bytes, at)), [1.0, 1.0, 0.5], "a picture's own colours, the paint's opacity");
         let glow = 96 + 16 * PART_SLOTS + 16 * Part::Trigger.index();
         assert_eq!(float(&bytes, glow), 0.9, "the parts' glow after their paint");
@@ -1048,9 +1102,9 @@ mod tests {
         assert_eq!([0, 5, 10].map(|k| float(&bytes, motions + 4 * k)), [1.0, 1.0, 1.0], "the first part stays");
         assert_eq!(float(&bytes, motions + 64 + 56), -0.5, "the second moves");
         assert_eq!(float(&bytes, motions + 64 * 7), 1.0, "parts not given stay");
-        let plain = mesh_uniform(&world, [0.5, 0.6, 0.7, 1.0], true, &look, [0.0; 3], &[]);
+        let plain = mesh_uniform(&world, [0.5, 0.6, 0.7, 1.0], true, &look, [0.0; 3], 0.0, &[]);
         assert_eq!([64, 96, 100].map(|at| float(&plain, at)), [1.0, 0.2, 0.3], "a lost picture: painted by the look");
-        assert_eq!(mesh_uniform(&[[f64::NAN; 4]; 4], [f32::INFINITY; 4], true, &look, [f64::NAN; 3], &[]).len() as u64, MESH_UNIFORM);
+        assert_eq!(mesh_uniform(&[[f64::NAN; 4]; 4], [f32::INFINITY; 4], true, &look, [f64::NAN; 3], 0.0, &[]).len() as u64, MESH_UNIFORM);
         assert_eq!(std::mem::size_of::<[f32; 9]>() as u64, VERTEX);
     }
 

@@ -596,6 +596,13 @@ impl SketchDraw {
         self.gesture.as_ref().is_some_and(Gesture::owns)
     }
 
+    /// Whether something is being drawn: the right trigger holds a drawing or a trim, or a shape
+    /// is under way between its presses. The tool's figure at the laser's end is away meanwhile
+    /// (`laser_tip::fade`).
+    pub(crate) fn busy(&self) -> bool {
+        self.holding() || self.shape
+    }
+
     /// Whether the left hand is the drawing's: the right trigger holds a drawing (not a trim,
     /// which snaps nothing and leaves the left hand alone), or a shape it began is under way.
     fn active(&self) -> bool {
@@ -1098,18 +1105,20 @@ impl SketchDraw {
             }
             _ => return None,
         };
+        let variants = families.get(family)?;
+        let ways = variants.len();
+        let variant = variant.unwrap_or_else(|| self.variants.get(family).copied().unwrap_or(0)).min(ways.saturating_sub(1));
         // Trim only once a sketch is there to trim: passed over outside one (the Origin widget's
-        // plane).
-        let family = if families.get(family).is_some_and(|ways| ways.contains(&bridge::TRIM)) && !bridge::can_draw(app) {
+        // plane), up and down going on to the way after it, left and right to the kind's first.
+        let variant = if variants.get(variant) == Some(&bridge::TRIM) && !bridge::can_draw(app) {
             match direction {
-                Direction::Left => (family + n - 1) % n,
-                _ => (family + 1) % n,
+                Direction::Up => (variant + ways - 1) % ways,
+                Direction::Down => (variant + 1) % ways,
+                Direction::Left | Direction::Right => 0,
             }
         } else {
-            family
+            variant
         };
-        let variants = families.get(family)?;
-        let variant = variant.unwrap_or_else(|| self.variants.get(family).copied().unwrap_or(0)).min(variants.len().saturating_sub(1));
         let next = *variants.get(variant)?;
         self.choose(app, next, direction, now)
     }
@@ -1117,8 +1126,9 @@ impl SketchDraw {
     /// The tool ring's entry `next` (`vr_sketch_draw::FAMILIES`) put in hand at the frame's time
     /// `now`, as the stick's flick `direction` onto it does ([`SketchDraw::flick`]; the favourite
     /// tools too, `quick_tools`): a shape under way changes at once, keeping its first point; the
-    /// ring wakes and slides. The tool, when it is another one and could be taken (not Select or
-    /// Trim under a shape, nor Trim outside a sketch).
+    /// ring wakes and slides. The tool, when it is another one and could be taken (not Trim under
+    /// a shape, nor outside a sketch; nor Select, which is not on the ring: the right B puts the
+    /// tool down, [`SketchDraw::back`]).
     pub(crate) fn choose(&mut self, app: &mut SolveApp, next: &'static str, direction: Direction, now: f64) -> Option<&'static str> {
         if !self.picks_tools(app) || self.tool_shown(app) == Some(next) {
             return None;
@@ -1131,27 +1141,6 @@ impl SketchDraw {
         // The construction line draws with the Line (a line under way stays and becomes
         // construction), the sketch's construction mode on; any other tool turns it off.
         let tool = bridge::tool_of(next);
-        if tool == bridge::SELECT {
-            // Select: the drawing tool put down (one with a shape under way keeps it).
-            if !bridge::points(app).is_empty() {
-                return None;
-            }
-            bridge::stop(app);
-            if app.tool.is_some() {
-                return None;
-            }
-            self.ours = None;
-            self.set_construction(app, false);
-            self.none = true;
-            if let Some(kept) = self.variants.get_mut(family) {
-                *kept = 0;
-            }
-            self.fine = None;
-            self.snapped_at = None;
-            self.pick_at(false, now);
-            self.slid = Some((direction, now));
-            return Some(next);
-        }
         if tool == bridge::TRIM {
             // Trim is the headset's own: a drawing tool running with no shape under way stops (one
             // with a shape under way keeps it).
@@ -2189,9 +2178,8 @@ pub(crate) fn carousel_models(
         let across = if outer { item.across * spread } else { item.across };
         // A command's icon; an item that is no command names its icon itself (the Select other
         // ring's sketch, face and body).
-        let (Some((spot, axes)), Some(icon)) =
-            (maths::ring_spot(ring, shape, across, item.down), icons.and_then(|i| i.of(bridge::icon(item.cmd).unwrap_or(item.cmd))))
-        else {
+        let named = bridge::icon(item.cmd).unwrap_or(item.cmd);
+        let (Some((spot, axes)), Some(icon)) = (maths::ring_spot(ring, shape, across, item.down), icons.and_then(|i| i.of(named))) else {
             continue;
         };
         // Drawn back in, it shrinks with the way it goes, as big as its own place has it out.
@@ -2203,7 +2191,9 @@ pub(crate) fn carousel_models(
         let glow = if item.middle && carousel.awake && !unpicked { CAROUSEL_GLOW } else { 0.0 };
         let fade = if unpicked { solidcraft_vr::tune!(CAROUSEL_NONE_FADE) } else { 1.0 };
         let alpha = if outer { others * spot.fade } else if item.middle { 1.0 } else { spot.fade } * appear;
-        draws.push(crate::arc_icons::Draw { icon, world, opacity: fade as f32, glow, alpha: alpha as f32 });
+        // In the tool's own colour, as SolidCraft's icon set has it (a relation's red, construction's brown).
+        let tint = crate::arc_icons::tint_of(named);
+        draws.push(crate::arc_icons::Draw { icon, world, opacity: fade as f32, glow, alpha: alpha as f32, tint });
         modelled |= item.middle;
     }
     // The front tool's other ways of drawing: two dots, drawn back into the front tool with the
@@ -2218,7 +2208,8 @@ pub(crate) fn carousel_models(
         for (at, side) in maths::ring_dots(ring, shape) {
             let at = [0, 1, 2].map(|k| middle[k] + (at[k] - middle[k]) * dots);
             if let Some(world) = solidcraft_vr::icon_models::placement(at, front_axes, side * scale * dots, 0.0) {
-                draws.push(crate::arc_icons::Draw { icon: dot, world, opacity: 1.0, glow: 0.0, alpha: (dot_alpha * appear) as f32 });
+                let tint = crate::arc_icons::NO_TINT;
+                draws.push(crate::arc_icons::Draw { icon: dot, world, opacity: 1.0, glow: 0.0, alpha: (dot_alpha * appear) as f32, tint });
             }
         }
     }
@@ -2577,6 +2568,61 @@ mod tests {
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Left, rig.now), Some("sketch.polygon.inscribed"), "round again past the first");
     }
 
+    /// Every tool of the ring that the window's extra sketch tools draw (`vr_sketch_draw::EXTRA`)
+    /// draws by presses of the trigger, a point each: picked on the ring, tapped where its points
+    /// go (a spline then ended by B), it makes its curves.
+    #[test]
+    fn the_extra_tools_of_the_ring_draw_by_presses() {
+        let taps: [(&str, &[[f64; 3]]); 9] = [
+            ("sketch.line.midpoint", &[[0.0, 0.0, 0.0], [10.0, 4.0, 0.0]]),
+            ("sketch.slot.center_point", &[[0.0, 0.0, 0.0], [12.0, 0.0, 0.0], [12.0, 5.0, 0.0]]),
+            ("sketch.slot.arc_three_point", &[[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 11.0, 0.0]]),
+            ("sketch.slot.arc_center", &[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 13.0, 0.0]]),
+            ("sketch.ellipse", &[[0.0, 0.0, 0.0], [12.0, 0.0, 0.0], [0.0, 5.0, 0.0]]),
+            ("sketch.conic", &[[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 8.0, 0.0]]),
+            ("sketch.spline.fit_point", &[[0.0, 0.0, 0.0], [8.0, 6.0, 0.0], [16.0, 0.0, 0.0], [24.0, 6.0, 0.0]]),
+            ("sketch.spline.control_point", &[[0.0, 0.0, 0.0], [8.0, 6.0, 0.0], [16.0, 0.0, 0.0], [24.0, 6.0, 0.0]]),
+            ("sketch.spline.control_point_5", &[[0.0, 0.0, 0.0], [6.0, 6.0, 0.0], [12.0, 0.0, 0.0], [18.0, 6.0, 0.0], [24.0, 0.0, 0.0], [30.0, 6.0, 0.0]]),
+        ];
+        for (tool, places) in taps {
+            assert!(bridge::draws(tool) && bridge::ring_entry(tool).is_some(), "{tool}");
+            let mut rig = Rig::sketch();
+            let curves = |rig: &Rig| {
+                let sid = rig.h.app.session.active_sketch.unwrap();
+                rig.h.app.session.doc.sketch(sid).unwrap().curves.len()
+            };
+            let before = curves(&rig);
+            // A frame first: a sketch just opened starts on Select.
+            rig.frame(at(60.0, 60.0, 0.0));
+            assert_eq!(rig.draw.choose(&mut rig.h.app, tool, Direction::Right, rig.now), Some(tool), "{tool}");
+            assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(tool));
+            for place in places {
+                rig.tap(*place);
+            }
+            if tool.starts_with("sketch.spline") {
+                assert_eq!(bridge::points(&rig.h.app).len(), places.len(), "{tool}: a point a press");
+                rig.frame(Hands { b: true, ..at(40.0, 0.0, 0.0) });
+                rig.frame(at(40.0, 0.0, 0.0));
+            }
+            assert!(curves(&rig) > before, "{tool}: {} curves, {before} before; status {:?}", curves(&rig), rig.h.app.status);
+            assert!(bridge::points(&rig.h.app).is_empty(), "{tool}: no shape left under way");
+        }
+        // The tangent arc goes on from the end of a line: pressed on that end, then where it ends.
+        let mut rig = Rig::sketch();
+        rig.frame(at(60.0, 60.0, 0.0));
+        assert_eq!(rig.draw.choose(&mut rig.h.app, LINE, Direction::Right, rig.now), Some(LINE));
+        rig.drag([0.0, 0.0, 0.0], [10.0, 0.0, 0.0]);
+        assert_eq!(rig.lines().len(), 1);
+        let tool = "sketch.arc.tangent";
+        assert_eq!(rig.draw.choose(&mut rig.h.app, tool, Direction::Right, rig.now), Some(tool));
+        rig.tap([10.0, 0.0, 0.0]);
+        assert_eq!(bridge::points(&rig.h.app).len(), 1, "on the line's end: {:?}, status {:?}", rig.draw.last, rig.h.app.status);
+        rig.tap([15.0, 5.0, 0.0]);
+        let sid = rig.h.app.session.active_sketch.unwrap();
+        let arcs = rig.h.app.session.doc.sketch(sid).unwrap().curves.iter().filter(|c| matches!(c.kind, solidcraft_engine::sketch::CurveKind::Arc { .. })).count();
+        assert_eq!(arcs, 1, "the arc is made: {:?}, status {:?}", rig.draw.last, rig.h.app.status);
+    }
+
     /// The favourite tools (`quick_tools`): the right thumb going from the thumb rest onto A puts
     /// the next one in hand and from A onto the rest the one before, round past the ends; a double
     /// click of the stick sets them, a click keeping the tool in hand, and the double click that
@@ -2592,9 +2638,9 @@ mod tests {
         rig.frame(at(0.0, 0.0, 0.0));
         let mut quick = QuickTools::default();
         let first = crate::quick_tools::favourites(&rig.h.app);
-        assert_eq!(first, [bridge::SELECT, LINE, "sketch.rectangle.two_point", "sketch.circle.center"], "out of the box");
-        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(bridge::SELECT));
-        // From the rest onto A: the next one, said and felt.
+        assert_eq!(first, [LINE, "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point"], "out of the box");
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(bridge::SELECT), "a sketch starts on Select, which is no favourite");
+        // From the rest onto A: the first one, said and felt.
         assert_eq!(step(&mut rig, &mut quick, rest, false, 10.0), Did::default());
         let did = step(&mut rig, &mut quick, a, false, 10.05);
         assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(LINE));
@@ -2603,10 +2649,10 @@ mod tests {
         // Back onto the rest: the one before. Lifted back onto A (late: no slide), then onto the
         // rest again: round past the first to the last.
         step(&mut rig, &mut quick, rest, false, 10.5);
-        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(bridge::SELECT));
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some("sketch.arc.three_point"));
         step(&mut rig, &mut quick, off, false, 11.0);
         step(&mut rig, &mut quick, a, false, 12.0);
-        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(bridge::SELECT), "put down, not slid");
+        assert_eq!(rig.draw.tool_shown(&rig.h.app), Some("sketch.arc.three_point"), "put down, not slid");
         step(&mut rig, &mut quick, rest, false, 12.05);
         assert_eq!(rig.draw.tool_shown(&rig.h.app), Some("sketch.circle.center"));
         // A double click sets them: the arc and the slot kept by a click each.

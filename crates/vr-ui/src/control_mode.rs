@@ -25,9 +25,15 @@
 use solidcraft_ui_egui::vr_settings::ControlMode as Mode;
 use solidcraft_xr::input::{Hand, HandInput, PRESS, RELEASE};
 
+/// On trial (2026-12-06): in mode A a trigger is pressed from this far down (0 to 1), a touch of
+/// it, and let go under half of that; it then reads fully pulled or not at all, as mode B's
+/// does. At or above [`PRESS`] the trial is off and the trigger reads as the controller gives
+/// it.
+const TRIGGER_PRESS_A: f64 = 0.02;
+
 /// The right B held this long in a sketch (seconds) is the left Y; let go sooner it is B, read
 /// held for [`BACK_TAP_SECONDS`] from then.
-const BACK_HOLD_SECONDS: f64 = 0.4;
+pub(crate) const BACK_HOLD_SECONDS: f64 = 0.3;
 const BACK_TAP_SECONDS: f64 = 0.05;
 
 /// The right B in a sketch, between frames.
@@ -178,23 +184,32 @@ pub(crate) struct ControlMode {
     mode: Option<Mode>,
     /// Each hand's trigger read as a button (with `Button`'s gap), for mode B.
     down: [bool; 2],
+    /// Each hand's trigger read as a button at mode A's light press ([`TRIGGER_PRESS_A`]).
+    light: [bool; 2],
 }
 
 impl ControlMode {
     /// The controllers as the rest of the frame reads them in `mode`, from `real` (as the
     /// runtime reports them). In mode B each hand's trigger reads 1 while its lower face button
     /// is held and 0 otherwise, and its lower face button reads held while the trigger is pulled
-    /// ([`PRESS`], [`RELEASE`]). And whether the mode changed since the last frame (what was held
+    /// ([`PRESS`], [`RELEASE`]). In mode A each hand's trigger reads 1 from [`TRIGGER_PRESS_A`]
+    /// down and 0 otherwise. And whether the mode changed since the last frame (what was held
     /// then is not held by the same input now).
     pub(crate) fn apply(&mut self, real: [HandInput; 2], mode: Mode) -> ([HandInput; 2], bool) {
         let changed = self.mode.is_some_and(|m| m != mode);
         self.mode = Some(mode);
         let mut hands = real;
-        for (hand, down) in hands.iter_mut().zip(self.down.iter_mut()) {
+        let light_press = solidcraft_vr::tune!(TRIGGER_PRESS_A) as f32;
+        let light_on = light_press.is_finite() && light_press < PRESS;
+        let light_press = light_press.max(0.005);
+        for ((hand, down), light) in hands.iter_mut().zip(self.down.iter_mut()).zip(self.light.iter_mut()) {
             *down = if *down { hand.trigger > RELEASE } else { hand.trigger >= PRESS };
+            *light = if *light { hand.trigger > light_press * 0.5 } else { hand.trigger >= light_press };
             if mode == Mode::B {
                 hand.trigger = if hand.primary { 1.0 } else { 0.0 };
                 hand.primary = *down;
+            } else if light_on {
+                hand.trigger = if *light { 1.0 } else { 0.0 };
             }
         }
         (hands, changed)
@@ -213,6 +228,12 @@ mod tests {
         let mut mode = ControlMode::default();
         let (a, _) = mode.apply([pulled, pressed], Mode::A);
         assert_eq!(a, [pulled, pressed]);
+        // Mode A's trigger is pressed by a touch of it, and let go under half of that.
+        let at = |trigger: f32| HandInput { trigger, ..HandInput::NONE };
+        let read = |mode: &mut ControlMode, trigger: f32| mode.apply([at(trigger), pressed], Mode::A).0[0].trigger;
+        let mut light = ControlMode::default();
+        let pulls = [0.0, 0.015, 0.02, 0.3, 0.012, 0.009, 0.015, 0.0].map(|t| read(&mut light, t));
+        assert_eq!(pulls, [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
         let (b, changed) = mode.apply([pulled, pressed], Mode::B);
         assert!(changed);
         assert_eq!((b[0].trigger, b[0].primary), (0.0, true), "the trigger pulled is the button");
@@ -278,11 +299,11 @@ mod tests {
         assert_eq!(read(&mut hold, up, true, 0.2), (true, false, false));
         assert_eq!(read(&mut hold, up, true, 0.22), (true, false, false));
         assert_eq!(read(&mut hold, up, true, 0.3), (false, false, false));
-        // A hold: Y from 0.4 s until B is let go, B never; the sketch closing meanwhile changes
+        // A hold: Y from 0.3 s until B is let go, B never; the sketch closing meanwhile changes
         // nothing.
         assert_eq!(read(&mut hold, b, true, 1.0), (false, false, false));
-        assert_eq!(read(&mut hold, b, true, 1.39), (false, false, false));
-        assert_eq!(read(&mut hold, b, true, 1.41), (false, true, true));
+        assert_eq!(read(&mut hold, b, true, 1.29), (false, false, false));
+        assert_eq!(read(&mut hold, b, true, 1.31), (false, true, true));
         assert_eq!(read(&mut hold, b, false, 1.6), (false, true, false));
         assert_eq!(read(&mut hold, up, false, 1.7), (false, false, false));
         // Outside a sketch: B as it is.

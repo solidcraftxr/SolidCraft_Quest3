@@ -175,6 +175,26 @@ pub struct Draw {
     /// How see-through it is drawn (1: solid; less: all of it blended over what is behind, with
     /// the glass, writing no depth).
     pub alpha: f32,
+    /// The colour its accent parts are painted in (linear; [`tint_of`]): the tool's own in
+    /// SolidCraft's icon set. [`NO_TINT`] (no opacity): the VR accent, as the rest of the
+    /// headset's own things.
+    pub tint: [f32; 4],
+}
+
+/// No colour of its own ([`Draw::tint`]): the accent parts in the VR accent.
+pub const NO_TINT: [f32; 4] = [0.0; 4];
+
+/// The tint of the icon `icon` (an icon id): the colour SolidCraft's icon set gives it as its
+/// own (`vr_tools::icon_accent`: sketch, surface, mesh, form, relations, construction), else
+/// [`NO_TINT`].
+pub fn tint_of(icon: &str) -> [f32; 4] {
+    match solidcraft_ui_egui::vr_tools::icon_accent(icon) {
+        Some(colour) => {
+            let l = egui::Rgba::from(colour.to_opaque());
+            [l.r(), l.g(), l.b(), 1.0]
+        }
+        None => NO_TINT,
+    }
 }
 
 /// The most icons drawn in a frame: a card for every place of the arc (its row, a column above
@@ -213,8 +233,9 @@ pub fn colours(t: &solidcraft_theme::Tokens, accent: egui::Color32) -> Colours {
 }
 
 /// The icons' uniform: the head (`vec4<f32>`), the colours ([`Colours`], six `vec4<f32>`), then
-/// for each drawn icon its place (`mat4x4<f32>`) and its look (`vec4<f32>`: its opacity).
-const UNIFORM: u64 = 16 + 6 * 16 + MAX_SHOWN as u64 * (64 + 16);
+/// for each drawn icon its place (`mat4x4<f32>`), its look (`vec4<f32>`: its opacity, its
+/// highlight, how see-through) and its tint (`vec4<f32>`).
+const UNIFORM: u64 = 16 + 6 * 16 + MAX_SHOWN as u64 * (64 + 16 + 16);
 
 /// How many bytes of the icons go to the GPU in a frame, until all are there.
 const UPLOAD_PER_FRAME: usize = 1 << 20;
@@ -223,7 +244,7 @@ const SHADER: &str = r#"
 struct V { view_proj: mat4x4<f32> };
 @group(0) @binding(0) var<uniform> v: V;
 
-struct Item { world: mat4x4<f32>, look: vec4<f32> };
+struct Item { world: mat4x4<f32>, look: vec4<f32>, tint: vec4<f32> };
 struct Icons {
     head: vec4<f32>,
     // light, mid, dark, accent, glass, then the card's body.
@@ -261,7 +282,12 @@ fn shade(i: O) -> vec4<f32> {
     let toward = normalize(icons.head.xyz - i.at + vec3<f32>(0.0, 1e-6, 0.0));
     let key = normalize(toward + vec3<f32>(0.0, 0.9, 0.0));
     let light = 0.3 + 0.55 * max(dot(n, key), 0.0) + 0.15 * (0.5 + 0.5 * n.y);
-    let paint = icons.colours[i.role];
+    // The accent parts in the tool's own colour, where it has one.
+    let tint = icons.items[i.item].tint;
+    var paint = icons.colours[i.role];
+    if (i.role == 3u && tint.a > 0.5) {
+        paint = vec4<f32>(tint.rgb, paint.a);
+    }
     let lit = paint.rgb * light;
     let opacity = clamp(icons.items[i.item].look.x, 0.0, 1.0);
     let grey = vec3<f32>(dot(lit, vec3<f32>(0.2126, 0.7152, 0.0722)));
@@ -580,6 +606,8 @@ fn uniform_bytes(head: [f64; 3], colours: &Colours, items: &[Draw]) -> Vec<u8> {
         let glow = if item.glow.is_finite() { item.glow.clamp(0.0, 1.0) } else { 0.0 };
         let alpha = if item.alpha.is_finite() { item.alpha.clamp(0.0, 1.0) } else { 1.0 };
         bytes.extend([opacity, glow, alpha, 0.0].iter().flat_map(|v| v.to_le_bytes()));
+        let tint = if item.tint.iter().all(|v| v.is_finite()) { item.tint } else { NO_TINT };
+        bytes.extend(tint.iter().flat_map(|v| v.to_le_bytes()));
     }
     bytes
 }
@@ -597,7 +625,7 @@ mod tests {
         let colours = colours(&solidcraft_theme::Tokens::get(), egui::Color32::from_rgb(255, 0, 0));
         let mut world = solidcraft_vr::model::IDENTITY;
         world[3] = [0.1, 0.2, 0.3, 1.0];
-        let mut draws = vec![Draw { icon: 0, world, opacity: f32::NAN, glow: f32::NAN, alpha: 1.0 }; MAX_SHOWN + 3];
+        let mut draws = vec![Draw { icon: 0, world, opacity: f32::NAN, glow: f32::NAN, alpha: 1.0, tint: NO_TINT }; MAX_SHOWN + 3];
         draws[1].glow = 3.0;
         let bytes = uniform_bytes([1.0, 2.0, 3.0], &colours, &draws);
         assert_eq!(bytes.len() as u64, UNIFORM);
@@ -608,7 +636,8 @@ mod tests {
         let first = 16 + 6 * 16;
         assert_eq!([float(first + 48), float(first + 52), float(first + 56)], [0.1, 0.2, 0.3], "the place's move");
         assert_eq!(float(first + 64), 1.0, "not a number: opaque");
-        assert_eq!((float(first + 68), float(first + 80 + 68)), (0.0, 1.0), "the highlight: none, then held to 1");
+        assert_eq!((float(first + 68), float(first + 96 + 68)), (0.0, 1.0), "the highlight: none, then held to 1");
+        assert_eq!(float(first + 80 + 12), 0.0, "no tint of its own: the accent");
     }
 
     /// Each vertex's outline way is the sum of the normals of the same icon's vertices at its

@@ -195,6 +195,7 @@ impl Host {
         // folder is the user's to put files in, it is the only one).
         if let Some(dirs) = dirs {
             solidcraft_vr_ui::open_designs_from(dirs.designs());
+            solidcraft_vr_ui::open_pictures_from(dirs.pictures());
         }
         let mut app = SolveApp::new(solidcraft_engine::Session::default(), services(dirs.map(Dirs::designs)));
         // A rebuild goes on beside the frames, which the headset needs on time: the frame never

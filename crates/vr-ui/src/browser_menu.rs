@@ -1212,7 +1212,8 @@ impl BrowserMenu {
                         0.0,
                     ));
                     if let Some((icon, world)) = model {
-                        draws.push(arc_icons::Draw { icon, world, opacity: 1.0, glow: if card.lit { 1.0 } else { 0.0 }, alpha: 1.0 });
+                        let tint = arc_icons::tint_of(group.icon);
+                        draws.push(arc_icons::Draw { icon, world, opacity: 1.0, glow: if card.lit { 1.0 } else { 0.0 }, alpha: 1.0, tint });
                         continue;
                     }
                     let ring = if card.lit { sign::Ring::Glow(sign::GLOW_STEPS) } else { sign::Ring::None };

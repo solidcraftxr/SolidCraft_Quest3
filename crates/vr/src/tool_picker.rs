@@ -1,6 +1,6 @@
 //! The arranged tool arc's tool picker: a "+" with room selected ([`crate::tool_arc::ToolArc::take_ask`])
-//! opens a window at eye level toward the arc, facing the head: a row of tabs of the product's tool
-//! groups across its top (dragged sideways where they do not fit), under them a grid of tools that
+//! opens a window just in front of the arc, facing the head (the host may move it: [`Picker::stand`]):
+//! a row of tabs of the product's tool groups across its top (dragged sideways where they do not fit), under them a grid of tools that
 //! scrolls, those that fit the place being added to first and the rest greyed (still choosable).
 //! The ray of the hand holding the arc hovers; its trigger pressed and let go on a tab shows it,
 //! pressed and dragged scrolls the grid (following the ray's travel on the window, gliding on a
@@ -43,7 +43,7 @@ pub const PICKER_HOVER_GROWTH: f64 = 1.15;
 pub const PICKER_HOVER_LIFT: f64 = 0.008;
 
 /// How opaque the window's dark background is (0 to 1).
-pub const PICKER_FILL: f64 = 0.72;
+pub const PICKER_FILL: f64 = 0.9;
 
 /// How much of its strength the arc keeps while the picker stands over it (0 to 1), while
 /// [`PICKER_BLUR_ARC`] is on.
@@ -54,15 +54,22 @@ pub const PICKER_ARC_DIM: f64 = 0.25;
 /// ([`PICKER_ARC_DIM`]) rather than blurred.
 pub const PICKER_BLUR_ARC: f64 = 1.0;
 
-/// How far from the head the window stands, toward the arc (metres)...
-pub const PICKER_DISTANCE: f64 = 0.55;
-
-/// ...how far above the eyes its middle stands (below them, less than 0)...
-pub const PICKER_HEIGHT: f64 = -0.05;
-
-/// ...and how far nearer the head than the arc's nearest card it stays at least (metres): never
-/// through the arc.
+/// How far nearer the head than the arc's nearest card the window opens (metres): just in front
+/// of the arc, never through it...
 pub const PICKER_DEPTH_GAP: f64 = 0.04;
+
+/// ...and how near the head it opens at most (metres).
+pub const PICKER_NEAREST: f64 = 0.25;
+
+/// How far above the middle of the arc's row the window's bottom edge opens (metres; less than
+/// nothing: below it). A little below: the window stands over the row's upper side, the bar
+/// that moves it just under the row.
+pub const PICKER_ROW_RISE: f64 = -0.03;
+
+/// How far round the controls under the window (the host's: the bar that moves it and its dots)
+/// a press that misses them closes nothing (metres): the buffer round them, and the window's own
+/// margin under its grid with it.
+pub const PICKER_BUFFER: f64 = 0.035;
 
 /// How far off a "+" the ray may pass and still drop a carried tool on it (metres; a card's own
 /// size counts too).
@@ -339,31 +346,63 @@ pub struct Picker {
     /// that opened the picker does nothing in it.
     trigger_was: bool,
     back_was: bool,
+    /// How far under the window's bottom edge the host's controls reach (metres): a press there,
+    /// or within [`PICKER_BUFFER`] of there, closes nothing ([`Picker::keep_clear`]).
+    controls: f64,
 }
 
 impl Picker {
+    /// Where a window `height` metres tall opens for an arc whose row's middle is `middle`, seen
+    /// from the head at `head`: just in front of the arc and just above its row. The middle of
+    /// its bottom edge stands on the line from the row's middle to the eyes, [`PICKER_DEPTH_GAP`]
+    /// nearer than the arc's nearest card (`front`: how far toward the eyes from its middle the
+    /// arc reaches, metres) but no nearer the eyes than [`PICKER_NEAREST`], and
+    /// [`PICKER_ROW_RISE`] above there; its face is turned to the eyes from its own middle, its
+    /// long side level. Its middle and its right, up and out. `None` with the eyes at the arc's
+    /// middle or straight above or below it, or where a number is not one.
+    pub fn home(middle: [f64; 3], head: [f64; 3], front: f64, height: f64) -> Option<([f64; 3], [[f64; 3]; 3])> {
+        if !finite(middle) || !finite(head) || !height.is_finite() {
+            return None;
+        }
+        let between = sub(head, middle);
+        let length = dot(between, between).sqrt();
+        let toward = unit(between)?;
+        let front = if front.is_finite() { front.max(0.0) } else { 0.0 };
+        let nearest = crate::tune!(PICKER_NEAREST).clamp(0.1, 1.0);
+        let step = (front + crate::tune!(PICKER_DEPTH_GAP).max(0.0)).min((length - nearest).max(0.0));
+        let rise = crate::tune!(PICKER_ROW_RISE).clamp(-0.5, 0.5);
+        let foot = add(add(middle, scale(toward, step)), scale(UP, rise));
+        // Its middle is half its height up its own face from its foot, and its face looks at
+        // the eyes from its middle: a few rounds settle both.
+        let half = height.max(0.0) * 0.5;
+        let facing = |centre: [f64; 3]| {
+            let out = unit(sub(head, centre))?;
+            let right = unit(cross(UP, out))?;
+            Some([right, cross(out, right), out])
+        };
+        let mut axes = facing(foot)?;
+        let mut centre = add(foot, scale(axes[1], half));
+        for _ in 0..4 {
+            axes = facing(centre)?;
+            centre = add(foot, scale(axes[1], half));
+        }
+        Some((centre, axes))
+    }
+
     /// The picker for the "+" that adds `to` a place, with `tabs` (empty ones left out, at most
-    /// [`MAX_TABS`]), on tab `tab`, at eye level in front of the head at `head`, toward the arc
-    /// whose middle is `middle`: [`PICKER_DISTANCE`] from the head across the floor (but at least
-    /// [`PICKER_DEPTH_GAP`] nearer than `nearest`, the arc's nearest card that way, so never
-    /// through the arc), [`PICKER_HEIGHT`] above the eyes, upright and facing the head; it stays
-    /// there while open. `None` with nothing to show or no way to face.
-    pub fn open(to: AddTo, tabs: Vec<Tab>, tab: usize, middle: [f64; 3], head: [f64; 3], nearest: Option<f64>) -> Option<Picker> {
+    /// [`MAX_TABS`]), on tab `tab`, standing where [`Picker::home`] puts it for the arc whose
+    /// middle is `middle`, the head at `head` and the arc reaching `front` toward it; it stays
+    /// there while open, unless the host moves it ([`Picker::stand`]). `None` with nothing to
+    /// show or no way to face.
+    pub fn open(to: AddTo, tabs: Vec<Tab>, tab: usize, middle: [f64; 3], head: [f64; 3], front: f64) -> Option<Picker> {
         let mut tabs = tabs;
         tabs.retain(|t| !t.tiles.is_empty());
         tabs.truncate(MAX_TABS);
-        if tabs.is_empty() || !finite(middle) || !finite(head) {
+        if tabs.is_empty() {
             return None;
         }
-        let ahead = unit([middle[0] - head[0], 0.0, middle[2] - head[2]])?;
-        let out = scale(ahead, -1.0);
-        let right = unit(cross(UP, out))?;
         let grid = Grid::now(&tabs.iter().map(|t| t.name.as_str()).collect::<Vec<_>>());
-        let mut distance = crate::tune!(PICKER_DISTANCE).clamp(0.2, 2.0);
-        if let Some(nearest) = nearest.filter(|n| n.is_finite()) {
-            distance = distance.min(nearest - crate::tune!(PICKER_DEPTH_GAP).max(0.0)).max(0.2);
-        }
-        let centre = add(add(head, scale(ahead, distance)), scale(UP, crate::tune!(PICKER_HEIGHT)));
+        let (centre, axes) = Picker::home(middle, head, front, grid.height)?;
         let tab = tab.min(tabs.len().saturating_sub(1));
         Some(Picker {
             to,
@@ -371,7 +410,7 @@ impl Picker {
             tab,
             grid,
             centre,
-            axes: [right, UP, out],
+            axes,
             scroll: 0.0,
             glide: 0.0,
             tab_scroll: 0.0,
@@ -381,7 +420,36 @@ impl Picker {
             press: None,
             trigger_was: true,
             back_was: true,
+            controls: 0.0,
         })
+    }
+
+    /// The window stands at `centre` on `axes` (its right, up and out toward the head) from now
+    /// on: moved by the host (its bar). What is not numbers, or not three directions of length
+    /// one, changes nothing.
+    pub fn stand(&mut self, centre: [f64; 3], axes: [[f64; 3]; 3]) {
+        let unit_long = |v: [f64; 3]| finite(v) && (dot(v, v) - 1.0).abs() < 1e-3;
+        if finite(centre) && axes.iter().all(|v| unit_long(*v)) {
+            (self.centre, self.axes) = (centre, axes);
+        }
+    }
+
+    /// The host's controls reach `below` metres under the window's bottom edge (the bar that
+    /// moves it and its dots): a press there that takes none of them, or within
+    /// [`PICKER_BUFFER`] of there, or on the window's own margin under its grid, closes nothing,
+    /// so a hand a little off the bar does not lose the window.
+    pub fn keep_clear(&mut self, below: f64) {
+        self.controls = if below.is_finite() { below.max(0.0) } else { 0.0 };
+    }
+
+    /// Whether `uv` is in the buffer round the host's controls ([`Picker::keep_clear`]): from
+    /// the grid's bottom edge down past the controls, as wide as the window and the buffer.
+    fn buffered(&self, uv: [f64; 2]) -> bool {
+        let g = &self.grid;
+        let buffer = crate::tune!(PICKER_BUFFER).max(0.0);
+        let top = g.top - g.rows as f64 * g.row_pitch;
+        let bottom = -g.height * 0.5 - self.controls - buffer;
+        self.controls > 0.0 && uv[0].abs() <= g.width * 0.5 + buffer && uv[1] <= top && uv[1] >= bottom
     }
 
     /// Where the chosen tool goes.
@@ -594,6 +662,8 @@ impl Picker {
         self.trigger_was = trigger;
         if pressed {
             match (on, spot) {
+                // Off the window: closed, unless it is by the host's controls (the buffer).
+                (None, _) if uv.is_some_and(|uv| self.buffered(uv)) => {}
                 (None, _) => return Some(Event::Outside),
                 (Some(at), spot) => {
                     let tile = match spot {
@@ -605,7 +675,7 @@ impl Picker {
                         _ => None,
                     };
                     let tabs = self.on_tab_row(at).then_some(self.tab_scroll);
-                    let empty = tile.is_none() && tab.is_none();
+                    let empty = tile.is_none() && tab.is_none() && !self.buffered(at);
                     self.press = Some(Press { at, scroll: self.scroll, tile, held: 0.0, dragging: false, empty, tabs, tab });
                     self.glide = 0.0;
                 }
@@ -701,4 +771,77 @@ pub fn drop_on(from: [f64; 3], way: [f64; 3], at: [f64; 3], size: f64) -> Option
 /// How long a carried tool let go off a "+" fades before the window is back (seconds).
 pub fn drop_fade() -> f64 {
     crate::tune!(PICKER_DROP_FADE).clamp(0.0, 2.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tabs() -> Vec<Tab> {
+        vec![Tab { name: "Model".into(), tiles: (0..5).map(|k| Tile { id: format!("tool.{k}"), fits: true }).collect() }]
+    }
+
+    /// A ray straight at the window's face, at `across` and `up` from its middle (metres).
+    fn at(picker: &Picker, across: f64, up: f64) -> Option<([f64; 3], [f64; 3])> {
+        let (centre, [right, upward, out]) = picker.frame();
+        let from = add(add(add(centre, scale(right, across)), scale(upward, up)), scale(out, 0.4));
+        Some((from, scale(out, -1.0)))
+    }
+
+    /// The window opens with its bottom edge's middle on the line from the row's middle to
+    /// the eyes, a gap nearer than the arc reaches and a little under the row's middle, the
+    /// window above there, facing the eyes; never nearer the eyes than its nearest.
+    #[test]
+    fn the_window_opens_just_in_front_of_the_arc_above_its_row_facing_the_eyes() {
+        let (middle, head, height) = ([0.1, 1.0, -0.7], [0.0, 1.5, 0.0], 0.3);
+        let (centre, [right, up, out]) = Picker::home(middle, head, 0.06, height).expect("a place");
+        let between = sub(head, middle);
+        let toward = scale(between, 1.0 / dot(between, between).sqrt());
+        let foot = sub(centre, scale(up, height * 0.5));
+        let want = add(add(middle, scale(toward, 0.06 + PICKER_DEPTH_GAP)), scale(UP, PICKER_ROW_RISE));
+        let off = sub(foot, want);
+        assert!(dot(off, off).sqrt() < 1e-9, "its bottom edge in front of the row: {foot:?} {want:?}");
+        assert!(centre[1] > middle[1] + 0.1, "the window above the row: {centre:?}");
+        let to_eyes = sub(head, centre);
+        let to_eyes = scale(to_eyes, 1.0 / dot(to_eyes, to_eyes).sqrt());
+        assert!((dot(out, to_eyes) - 1.0).abs() < 1e-6 && right[1].abs() < 1e-9 && up[1] > 0.0, "facing the eyes, level");
+        // An arc close to the eyes: the window's foot keeps its distance from them.
+        let near = [0.0, 1.4, -0.3];
+        let (centre, [_, up, _]) = Picker::home(near, head, 0.2, height).expect("a place");
+        let from_eyes = sub(sub(sub(centre, scale(up, height * 0.5)), scale(UP, PICKER_ROW_RISE)), head);
+        assert!(dot(from_eyes, from_eyes).sqrt() >= PICKER_NEAREST - 1e-9, "not in the face");
+        assert_eq!(Picker::home(head, head, 0.0, height), None);
+        assert_eq!(Picker::home([f64::NAN, 0.0, 0.0], head, 0.0, height), None);
+    }
+
+    /// A press off the window closes it, but not one by the host's controls under it: there is
+    /// a buffer round them. The host moves the window with `stand`.
+    #[test]
+    fn a_press_by_the_controls_under_the_window_closes_nothing() {
+        let open = || Picker::open(AddTo::End { right: true }, tabs(), 0, [0.0, 1.0, -0.7], [0.0, 1.5, 0.0], 0.05).expect("a picker");
+        let mut picker = open();
+        let half = picker.grid().height * 0.5;
+        // No controls: a press under the window is outside it.
+        assert_eq!(picker.update(at(&picker, 0.0, -half - 0.03), false, 0.01), None);
+        assert_eq!(picker.update(at(&picker, 0.0, -half - 0.03), true, 0.01), Some(Event::Outside));
+        let mut picker = open();
+        picker.keep_clear(0.045);
+        for (across, down) in [(0.0, 0.03), (0.1, 0.044), (picker.grid().width * 0.5 + 0.02, 0.02), (0.0, 0.045 + 0.8 * PICKER_BUFFER)] {
+            assert_eq!(picker.update(at(&picker, across, -half - down), false, 0.01), None);
+            assert_eq!(picker.update(at(&picker, across, -half - down), true, 0.01), None, "{across} {down}");
+            assert_eq!(picker.update(at(&picker, across, -half - down), false, 0.01), None, "let go: {across} {down}");
+        }
+        // Further down, and above the window, it is outside as before.
+        assert_eq!(picker.update(at(&picker, 0.0, -half - 0.045 - 2.0 * PICKER_BUFFER), true, 0.01), Some(Event::Outside));
+        let mut picker = open();
+        picker.keep_clear(0.045);
+        assert_eq!(picker.update(at(&picker, 0.0, half + 0.03), false, 0.01), None);
+        assert_eq!(picker.update(at(&picker, 0.0, half + 0.03), true, 0.01), Some(Event::Outside));
+        // Moved by the host, it stands where it was put.
+        let mut picker = open();
+        picker.stand([1.0, 1.2, -0.5], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        assert_eq!(picker.frame(), ([1.0, 1.2, -0.5], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]));
+        picker.stand([f64::NAN, 0.0, 0.0], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        assert_eq!(picker.frame().0, [1.0, 1.2, -0.5], "a place that is not one changes nothing");
+    }
 }

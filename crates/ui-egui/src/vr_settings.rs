@@ -126,7 +126,7 @@ impl Binding {
 
 /// The layout of the buttons the defaults are for: saved settings of an older layout get the
 /// buttons (and the stick) of this one once, the rest kept.
-pub const LAYOUT: u32 = 13;
+pub const LAYOUT: u32 = 14;
 
 /// One hand's controller moved by hand on top of where the VR software puts it (its grip): its
 /// model, and what stands around it (the grab sphere, the tool arc's hovered name) with it, about
@@ -706,6 +706,11 @@ pub struct VrSettings {
     /// [`ARC_LAYOUTS`]); a tab without one shows its own tools. Missing in settings saved before
     /// the arc could be arranged.
     pub tool_arcs: Vec<ArcLayout>,
+    /// The tool arc's preset chosen in the headset (`vr_tools::choose_preset`): a ribbon tab's id
+    /// (its tools whatever the tools window shows), "#all" (the tools of every tab in one arc),
+    /// "#1" to "#5" (one saved in the headset, kept among [`VrSettings::tool_arcs`] under that
+    /// key); empty, and missing in settings saved before it: the tab the tools window shows.
+    pub arc_preset: String,
     /// While the tool arc shows, the model is blurred in a band round its cards and its icons
     /// are drawn over the model there, never half inside it (docs/vr.md); missing in settings
     /// saved before it: on.
@@ -1012,13 +1017,14 @@ impl Default for VrSettings {
             stick_labels: false,
             stick_label_gap: 0.03,
             stick_label_lift: 0.01,
-            ray_length: 3.0,
+            ray_length: 4.0,
             haptics: 1.0,
             first_distance: 0.6,
             first_size: 0.4,
             first_drop: 0.3,
             push_speed: 1.0,
             tool_arcs: Vec::new(),
+            arc_preset: String::new(),
             arc_blur: true,
             arc_blur_method: BlurMethod::DualKawase,
             arc_tuning: ArcTuning::STOCK,
@@ -1196,6 +1202,11 @@ impl VrSettings {
         }
         // Layout 13: the settings of the trigger scroll wheel, tried and taken out again (settings
         // saved with it are at 13).
+        // Layout 14: the lasers reach 4 m. A length saved at the first default (3 m) takes the new
+        // one; a length the user set is kept.
+        if self.layout < 14 && (self.ray_length - 3.0).abs() < 1e-3 {
+            self.ray_length = d.ray_length;
+        }
         self.layout = self.layout.max(LAYOUT);
     }
 
@@ -1269,6 +1280,7 @@ impl VrSettings {
                 id(home);
             }
         }
+        id(&mut self.arc_preset);
         // The favourite tools: at most as many as are kept, each an id.
         self.quick_tool_list.truncate(QUICK_TOOLS);
         self.quick_tool_list.iter_mut().for_each(id);

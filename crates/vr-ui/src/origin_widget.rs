@@ -625,15 +625,29 @@ pub(crate) fn up_switch_margin() -> f64 {
     solidcraft_vr::tune!(UP_SWITCH_MARGIN).max(0.0)
 }
 
-/// Where the ray from `from` along `way` (the design) meets plane `k` ([`NAMES`] order) within its
-/// square (−`half`..`half` on its two axes), ahead of it; `None` off the square.
-pub(crate) fn on_square(k: usize, from: [f64; 3], way: [f64; 3], half: f64) -> Option<[f64; 3]> {
-    // The axis across the plane: Z for XY, Y for XZ, X for YZ.
-    let n = match k {
+/// The axis across plane `k` ([`NAMES`] order): Z for XY, Y for XZ, X for YZ.
+fn across(k: usize) -> usize {
+    match k {
         0 => 2,
         1 => 1,
         _ => 0,
-    };
+    }
+}
+
+/// Plane `k`'s normal ([`NAMES`] order; the design's directions).
+pub(crate) fn normal(k: usize) -> [f64; 3] {
+    let mut n = [0.0; 3];
+    if let Some(v) = n.get_mut(across(k)) {
+        *v = 1.0;
+    }
+    n
+}
+
+/// Where the ray from `from` along `way` (the design) meets plane `k` ([`NAMES`] order), ahead
+/// of it, however far from the origin: the plane goes on past its square. `None` for a ray along
+/// the plane or away from it.
+pub(crate) fn on_plane(k: usize, from: [f64; 3], way: [f64; 3]) -> Option<[f64; 3]> {
+    let n = across(k);
     let (o, d) = (from.get(n).copied()?, way.get(n).copied()?);
     if d.abs() < 1e-12 {
         return None;
@@ -643,6 +657,14 @@ pub(crate) fn on_square(k: usize, from: [f64; 3], way: [f64; 3], half: f64) -> O
         return None;
     }
     let at = add(from, scale(way, t));
+    at.iter().all(|v| v.is_finite()).then_some(at)
+}
+
+/// Where the ray from `from` along `way` (the design) meets plane `k` ([`NAMES`] order) within its
+/// square (−`half`..`half` on its two axes), ahead of it; `None` off the square.
+pub(crate) fn on_square(k: usize, from: [f64; 3], way: [f64; 3], half: f64) -> Option<[f64; 3]> {
+    let n = across(k);
+    let at = on_plane(k, from, way)?;
     let inside = (0..3).filter(|i| *i != n).all(|i| at.get(i).is_some_and(|v| v.abs() <= half));
     inside.then_some(at)
 }
