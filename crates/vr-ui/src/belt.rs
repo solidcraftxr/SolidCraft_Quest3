@@ -80,8 +80,9 @@ pub enum Group {
     Options,
 }
 
-/// The groups, left to right.
-pub const GROUPS: [Group; 7] = [Group::Browser, Group::Designs, Group::File, Group::Room, Group::Edit, Group::Tools, Group::Options];
+/// The groups, left to right. Edit (Undo and Redo) is not among them: the left stick undoes and
+/// redoes (the user's decision, 2026-12-09).
+pub const GROUPS: [Group; 6] = [Group::Browser, Group::Designs, Group::File, Group::Room, Group::Tools, Group::Options];
 
 /// The most items a group opens (the open designs past it are left out).
 pub const MAX_ITEMS: usize = 8;

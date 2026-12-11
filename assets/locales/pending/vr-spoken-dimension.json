@@ -1,0 +1,7 @@
+{
+  "en": {
+    "vr.does_say_size": "Say its size",
+    "vr.spoken_wants_angle": "This dimension is an angle: say degrees",
+    "vr.spoken_wants_length": "This dimension is a length"
+  }
+}

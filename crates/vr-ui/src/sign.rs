@@ -152,6 +152,9 @@ pub enum Look {
     /// opaque, `ratio_tenths` tenths as wide as tall (narrower than tall too), its corners round
     /// at any shape.
     Popup { ratio_tenths: u32, alpha: u8 },
+    /// A light popup's background (the relation list at the laser, `relation_popup`): a rounded
+    /// rectangle in the board's fill, `alpha` of 255 opaque, shaped as [`Look::Popup`].
+    Ground { ratio_tenths: u32, alpha: u8 },
     /// A tab of the tool picker: its name on one line, its letters `text_share` percent of the
     /// picture's height; the shown one (`lit`) on a pill of the accent's tint, the others plain
     /// white words (brighter where the ray is, `hovered`). `ratio_tenths` as for [`Look::Popup`].
@@ -219,7 +222,7 @@ impl Look {
             Look::BrowserMore { .. } => BROWSER_MORE_PX,
             Look::Progress { .. } | Look::RollbackDot { .. } => [128, 128],
             Look::RollbackBar { .. } => BROWSER_ROW_PX,
-            Look::Popup { ratio_tenths, .. } => shaped(ratio_tenths, 512),
+            Look::Popup { ratio_tenths, .. } | Look::Ground { ratio_tenths, .. } => shaped(ratio_tenths, 512),
             // 96 pixels tall, as wide as its shape.
             Look::PickerTab { ratio_tenths, .. } => [(ratio_tenths.clamp(1, 160) * 96 / 10).clamp(24, 1536), 96],
             Look::TileName { .. } => [384, 128],
@@ -612,6 +615,11 @@ impl Painter {
                     let fill = egui::Color32::from_rgba_premultiplied((16.0 * a) as u8, (18.0 * a) as u8, (22.0 * a) as u8, alpha);
                     let edge = egui::Color32::from_rgba_premultiplied(40, 40, 44, 40);
                     painter.rect(screen.shrink(short * 0.004), short * 0.09, fill, egui::Stroke::new(short * 0.004, edge), egui::StrokeKind::Inside);
+                }
+                Look::Ground { alpha, .. } => {
+                    let short = (w as f32).min(h as f32);
+                    let ground = fill.gamma_multiply(f32::from(alpha) / 255.0);
+                    painter.rect_filled(screen.shrink(short * 0.004), short * 0.16, ground);
                 }
                 Look::PickerTab { lit, hovered, text_share, fade, .. } => {
                     let mut painter = painter.clone();

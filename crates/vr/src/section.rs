@@ -1,6 +1,8 @@
 //! The section plane held in the hand: it cuts away what lies on the hand's side of it, so the
-//! controller pushed into the model shows the inside at its tip. Held, it goes with the
-//! controller; left in place, it stays where it was in the model and moves with it.
+//! controller pushed into the model shows the inside just ahead of its tip. Held, it goes with
+//! the controller; placed, it is one of the design's own section planes, which stay where they
+//! are in the model and move with it. Where a plane is, a small rounded rectangle in dashes is
+//! drawn ([`outline`]): the held one's turns with the hand.
 
 use solidcraft_xr::view::Pose;
 
@@ -8,14 +10,29 @@ use crate::marks::Vertex;
 use crate::room::Transform;
 use crate::vector::{add, cross, dot, finite, scale, sub, turn, unit};
 
-/// Half the side of the square drawn where the plane is (metres).
-pub const HALF_SIDE: f64 = 0.15;
+/// How far ahead of the controller's tip the held plane is (metres).
+pub const AHEAD: f64 = 0.05;
 
-/// Half the width of the square's edges (metres).
-pub const EDGE_HALF_WIDTH: f64 = 0.0015;
+/// Half the width and half the height of the rounded rectangle drawn where a plane is, and its
+/// corners' radius (metres).
+pub const HALF_WIDTH: f64 = 0.06;
+pub const HALF_HEIGHT: f64 = 0.04;
+pub const CORNER: f64 = 0.012;
 
-/// The vertices [`outline`] makes: four edges, each a quad seen from both sides.
-pub const OUTLINE_VERTICES: usize = 4 * 12;
+/// The rectangle's dashes: how long each is and the gap to the next (metres).
+pub const DASH: f64 = 0.008;
+pub const GAP: f64 = 0.005;
+
+/// Half the width of the rectangle's line (metres).
+pub const EDGE_HALF_WIDTH: f64 = 0.0008;
+
+/// The straight pieces a corner's quarter turn is drawn in.
+const CORNER_STEPS: usize = 4;
+
+/// The most pieces of line [`outline`] makes, and the vertices they take: each a quad seen from
+/// both sides.
+pub const OUTLINE_PIECES: usize = 96;
+pub const OUTLINE_VERTICES: usize = OUTLINE_PIECES * 12;
 
 /// A plane: a point on it and the direction it cuts toward (unit). What lies on the side the
 /// normal points to is cut away.
@@ -26,11 +43,13 @@ pub struct Plane {
 }
 
 impl Plane {
-    /// The plane at the tip of the controller `aim` points with (its −Z), cutting toward the
-    /// hand: across the pointing direction. `None` when the pose is not one.
-    pub fn at_tip(aim: &Pose) -> Option<Plane> {
-        let [_, _, back] = aim.axes()?;
-        Some(Plane { origin: aim.position, normal: back })
+    /// The plane in front of the controller `aim` points with (its −Z): [`AHEAD`] past its tip,
+    /// across the pointing direction, cutting toward the hand. With it the controller's right,
+    /// which the rectangle drawn there turns with. `None` when the pose is not one.
+    pub fn ahead(aim: &Pose) -> Option<(Plane, [f64; 3])> {
+        let [right, _, back] = aim.axes()?;
+        let ahead = crate::tune!(AHEAD).clamp(0.0, 1.0);
+        Some((Plane { origin: sub(aim.position, scale(back, ahead)), normal: back }, right))
     }
 
     /// The room plane in the model's units, `transform` placing the model. `None` when a number
@@ -63,25 +82,75 @@ impl Plane {
     }
 }
 
-/// A square of [`HALF_SIDE`] where room plane `plane` is, its edges in `colour` (linear light),
-/// seen from both sides. Upright where the plane allows.
-pub fn outline(plane: &Plane, colour: [f32; 3]) -> Vec<Vertex> {
-    let mut out = Vec::with_capacity(OUTLINE_VERTICES);
+/// The rounded rectangle's line, in the plane's own two directions about its middle: closed,
+/// from the right edge round by the top. `w` and `h`: half its width and height; `r`: its
+/// corners' radius.
+fn rounded(w: f64, h: f64, r: f64) -> Vec<[f64; 2]> {
+    let r = r.clamp(0.0, w.min(h));
+    let mut path = Vec::with_capacity(4 * (CORNER_STEPS + 1) + 1);
+    for (k, (cx, cy)) in [(w - r, h - r), (r - w, h - r), (r - w, r - h), (w - r, r - h)].into_iter().enumerate() {
+        for step in 0..=CORNER_STEPS {
+            let angle = (k as f64 + step as f64 / CORNER_STEPS as f64) * std::f64::consts::FRAC_PI_2;
+            path.push([cx + r * angle.cos(), cy + r * angle.sin()]);
+        }
+    }
+    if let Some(first) = path.first().copied() {
+        path.push(first);
+    }
+    path
+}
+
+/// The line through `path` cut into dashes `dash` long with `gap` between: the pieces drawn, a
+/// dash that goes round a bend in several. At most [`OUTLINE_PIECES`].
+fn dashes(path: &[[f64; 2]], dash: f64, gap: f64) -> Vec<[[f64; 2]; 2]> {
+    let (dash, gap) = (dash.max(1e-4), gap.max(0.0));
+    let period = dash + gap;
+    let mut pieces = Vec::new();
+    let mut phase = 0.0;
+    for pair in path.windows(2) {
+        let [a, b] = [pair[0], pair[1]];
+        let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+        if !(length > 1e-9) {
+            continue;
+        }
+        let at = |t: f64| [a[0] + (b[0] - a[0]) * t / length, a[1] + (b[1] - a[1]) * t / length];
+        let mut done = 0.0;
+        while done < length && pieces.len() < OUTLINE_PIECES {
+            // To the end of the dash or the gap the line is in, or of this piece of the path.
+            let left = if phase < dash { dash - phase } else { period - phase };
+            let step = left.min(length - done);
+            if phase < dash && step > 1e-9 {
+                pieces.push([at(done), at(done + step)]);
+            }
+            done += step;
+            phase = (phase + step) % period;
+        }
+    }
+    pieces
+}
+
+/// A rounded rectangle in dashes where room plane `plane` is, about its origin ([`HALF_WIDTH`]
+/// by [`HALF_HEIGHT`]), in `colour` (linear light), seen from both sides. Its width lies along
+/// `right` where one is given (the hand's, as much of it as lies in the plane); else it stands
+/// upright where the plane allows.
+pub fn outline(plane: &Plane, right: Option<[f64; 3]>, colour: [f32; 3]) -> Vec<Vertex> {
+    let mut out = Vec::new();
     let Some(n) = unit(plane.normal) else { return out };
-    let Some(right) = unit(cross([0.0, 1.0, 0.0], n)).or_else(|| unit(cross(n, [0.0, 0.0, 1.0]))) else { return out };
+    if !finite(plane.origin) {
+        return out;
+    }
+    let along = right.filter(|r| finite(*r)).and_then(|r| unit(sub(r, scale(n, dot(r, n)))));
+    let Some(right) = along.or_else(|| unit(cross([0.0, 1.0, 0.0], n))).or_else(|| unit(cross(n, [0.0, 0.0, 1.0]))) else { return out };
     let up = cross(n, right);
-    let at = |x: f64, y: f64| add(add(plane.origin, scale(right, x)), scale(up, y));
-    let (h, w) = (HALF_SIDE, EDGE_HALF_WIDTH);
-    // Each edge from one corner to the next, as a strip `w` wide inward and outward.
-    let corners = [(-h, -h), (h, -h), (h, h), (-h, h)];
-    for k in 0..4 {
-        let (ax, ay) = corners[k];
-        let (bx, by) = corners[(k + 1) % 4];
-        // Outward across the edge: the edge's direction turned a quarter in the plane.
-        let (dx, dy) = ((bx - ax) / (2.0 * h), (by - ay) / (2.0 * h));
-        let (ox, oy) = (dy * w, -dx * w);
-        let quad = [at(ax - ox, ay - oy), at(bx - ox, by - oy), at(bx + ox, by + oy), at(ax + ox, ay + oy)];
-        let colour = [colour[0], colour[1], colour[2], 1.0];
+    let at = |p: [f64; 2]| add(add(plane.origin, scale(right, p[0])), scale(up, p[1]));
+    let (w, h) = (crate::tune!(HALF_WIDTH).clamp(1e-3, 1.0), crate::tune!(HALF_HEIGHT).clamp(1e-3, 1.0));
+    let edge = crate::tune!(EDGE_HALF_WIDTH).clamp(1e-5, 0.01);
+    let colour = [colour[0], colour[1], colour[2], 1.0];
+    for [a, b] in dashes(&rounded(w, h, crate::tune!(CORNER)), crate::tune!(DASH), crate::tune!(GAP)) {
+        let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+        // Across the piece: its direction turned a quarter in the plane.
+        let (ox, oy) = ((b[1] - a[1]) / length * edge, -(b[0] - a[0]) / length * edge);
+        let quad = [at([a[0] - ox, a[1] - oy]), at([b[0] - ox, b[1] - oy]), at([b[0] + ox, b[1] + oy]), at([a[0] + ox, a[1] + oy])];
         for i in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2] {
             out.push(Vertex { position: quad[i].map(|v| v as f32), colour });
         }
@@ -104,22 +173,23 @@ mod tests {
         Pose { position, orientation: [0.0, 0.0, 0.0, 1.0] }
     }
 
-    /// The plane at the controller's tip faces back toward the hand: what lies past the tip is
+    /// The plane ahead of the controller's tip faces back toward the hand: what lies past it is
     /// kept, what lies between it and the hand is cut away.
     #[test]
     fn the_held_plane_cuts_toward_the_hand() {
-        let plane = Plane::at_tip(&ahead([0.1, 1.0, -0.5])).unwrap();
-        assert_eq!(plane.origin, [0.1, 1.0, -0.5]);
-        assert!(close(plane.normal, [0.0, 0.0, 1.0]));
-        assert!(plane.keeps([0.1, 1.0, -0.9]), "past the tip");
-        assert!(plane.keeps([5.0, -3.0, -0.5]), "on the plane");
-        assert!(!plane.keeps([0.1, 1.0, -0.4]), "toward the hand");
-        assert_eq!(plane.clip(), [0.0, 0.0, 1.0, -0.5]);
+        let (plane, right) = Plane::ahead(&ahead([0.1, 1.0, -0.5])).unwrap();
+        assert!(close(plane.origin, [0.1, 1.0, -0.5 - AHEAD]), "{:?}", plane.origin);
+        assert!(close(plane.normal, [0.0, 0.0, 1.0]) && close(right, [1.0, 0.0, 0.0]));
+        assert!(plane.keeps([0.1, 1.0, -0.9]), "past the plane");
+        assert!(plane.keeps([5.0, -3.0, -0.5 - AHEAD]), "on the plane");
+        assert!(!plane.keeps([0.1, 1.0, -0.5]), "at the tip, toward the hand");
         // The controller turned a quarter to the left (pointing down −X): the plane turns with it.
         let (s, c) = std::f64::consts::FRAC_PI_4.sin_cos();
-        let left = Plane::at_tip(&Pose { position: [0.0; 3], orientation: [0.0, s, 0.0, c] }).unwrap();
+        let (left, _) = Plane::ahead(&Pose { position: [0.0; 3], orientation: [0.0, s, 0.0, c] }).unwrap();
         assert!(close(left.normal, [1.0, 0.0, 0.0]), "{:?}", left.normal);
+        assert!(close(left.origin, [-AHEAD, 0.0, 0.0]), "{:?}", left.origin);
         assert!(left.keeps([-1.0, 0.0, 0.0]) && !left.keeps([1.0, 0.0, 0.0]));
+        assert_eq!(Plane { origin: [0.1, 1.0, -0.5], normal: [0.0, 0.0, 1.0] }.clip(), [0.0, 0.0, 1.0, -0.5]);
     }
 
     /// The plane in the model's units and back: the same plane, and a point is kept in the
@@ -164,8 +234,8 @@ mod tests {
     /// size or no place, has none in the other's units.
     #[test]
     fn a_plane_from_numbers_that_are_not_any_is_refused() {
-        assert_eq!(Plane::at_tip(&Pose { position: [0.0; 3], orientation: [0.0; 4] }), None);
-        assert_eq!(Plane::at_tip(&ahead([f64::NAN, 0.0, 0.0])), None);
+        assert_eq!(Plane::ahead(&Pose { position: [0.0; 3], orientation: [0.0; 4] }), None);
+        assert_eq!(Plane::ahead(&ahead([f64::NAN, 0.0, 0.0])), None);
         let flat = Plane { origin: [0.0; 3], normal: [0.0; 3] };
         assert_eq!(flat.to_model(&Transform::MILLIMETRES), None);
         assert_eq!(flat.to_room(&Transform::MILLIMETRES), None);
@@ -176,14 +246,22 @@ mod tests {
         assert_eq!(Plane { normal: [f64::NAN; 3], ..plane }.to_model(&Transform::MILLIMETRES), None);
     }
 
-    /// The outline is a square [`HALF_SIDE`] from the middle each way, its edges
-    /// [`EDGE_HALF_WIDTH`] either side, all in the plane, upright, and seen from both sides.
+    /// The outline is a rounded rectangle [`HALF_WIDTH`] by [`HALF_HEIGHT`] from the middle, in
+    /// dashes [`EDGE_HALF_WIDTH`] either side of its line, all in the plane, upright, and seen
+    /// from both sides.
     #[test]
-    fn the_outline_is_an_upright_square_in_the_plane() {
+    fn the_outline_is_an_upright_rounded_rectangle_in_dashes() {
         let plane = Plane { origin: [0.0, 1.0, -0.5], normal: [0.0, 0.0, 1.0] };
-        let out = outline(&plane, [0.2, 0.4, 0.6]);
-        assert_eq!(out.len(), OUTLINE_VERTICES);
-        let reach = (HALF_SIDE + EDGE_HALF_WIDTH) as f32;
+        let out = outline(&plane, None, [0.2, 0.4, 0.6]);
+        assert!(!out.is_empty() && out.len() % 12 == 0 && out.len() <= OUTLINE_VERTICES, "{}", out.len());
+        // Dashes, not a whole line: about the share of the way round that a dash is of its period.
+        let round = 4.0 * (HALF_WIDTH + HALF_HEIGHT) - (8.0 - 2.0 * std::f64::consts::PI) * CORNER;
+        let drawn: f64 = out.chunks(12).map(|q| {
+            let [a, b] = [q[0].position, q[1].position].map(|p| p.map(f64::from));
+            sub(b, a).iter().map(|v| v * v).sum::<f64>().sqrt()
+        }).sum();
+        assert!((drawn / round - DASH / (DASH + GAP)).abs() < 0.05, "{drawn} of {round}");
+        let reach = [(HALF_WIDTH + EDGE_HALF_WIDTH) as f32, (HALF_HEIGHT + EDGE_HALF_WIDTH) as f32];
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
         for v in &out {
             assert!((v.position[2] + 0.5).abs() < 1e-6, "in the plane: {:?}", v.position);
@@ -193,9 +271,13 @@ mod tests {
                 hi[k] = hi[k].max(v.position[k]);
             }
         }
-        // Right is the room's X and up its Y: the square stands upright.
-        assert!((lo[0] + reach).abs() < 1e-6 && (hi[0] - reach).abs() < 1e-6, "{lo:?} {hi:?}");
-        assert!((lo[1] - (1.0 - reach)).abs() < 1e-6 && (hi[1] - (1.0 + reach)).abs() < 1e-6, "{lo:?} {hi:?}");
+        // Right is the room's X and up its Y: the rectangle stands upright, wider than high.
+        assert!((lo[0] + reach[0]).abs() < 1e-5 && (hi[0] - reach[0]).abs() < 1e-5, "{lo:?} {hi:?}");
+        assert!((lo[1] - (1.0 - reach[1])).abs() < 1e-5 && (hi[1] - (1.0 + reach[1])).abs() < 1e-5, "{lo:?} {hi:?}");
+        // Given the hand's right, its width lies along that (here the room's Y).
+        let turned = outline(&plane, Some([0.0, 1.0, 0.3]), [1.0; 3]);
+        let wide = turned.iter().map(|v| (v.position[1] - 1.0).abs()).fold(0.0, f32::max);
+        assert!((wide - reach[0]).abs() < 1e-5, "{wide}");
         // Seen from both sides: half the triangles face along the normal, half against it.
         let facing: Vec<f64> = out
             .chunks(3)
@@ -204,8 +286,8 @@ mod tests {
                 dot(cross(sub(b, a), sub(c, a)), plane.normal)
             })
             .collect();
-        assert_eq!(facing.iter().filter(|f| **f > 0.0).count(), 8);
-        assert_eq!(facing.iter().filter(|f| **f < 0.0).count(), 8);
+        assert_eq!(facing.iter().filter(|f| **f > 0.0).count(), out.len() / 6);
+        assert_eq!(facing.iter().filter(|f| **f < 0.0).count(), out.len() / 6);
     }
 
     /// A plane facing straight up has no upright: its square lies flat, still in the plane; a
@@ -213,13 +295,17 @@ mod tests {
     #[test]
     fn a_flat_plane_still_has_an_outline_and_no_plane_has_none() {
         let floor = Plane { origin: [0.0, 0.8, 0.0], normal: [0.0, 1.0, 0.0] };
-        let out = outline(&floor, [1.0; 3]);
-        assert_eq!(out.len(), OUTLINE_VERTICES);
+        let out = outline(&floor, None, [1.0; 3]);
+        assert!(!out.is_empty());
         assert!(out.iter().all(|v| (v.position[1] - 0.8).abs() < 1e-6));
-        assert!(outline(&Plane { normal: [0.0; 3], ..floor }, [1.0; 3]).is_empty());
-        assert!(outline(&Plane { normal: [f64::NAN, 1.0, 0.0], ..floor }, [1.0; 3]).is_empty());
-        // A normal not of length 1 is made so: the square is the same size.
-        let long = outline(&Plane { normal: [0.0, 5.0, 0.0], ..floor }, [1.0; 3]);
+        assert!(outline(&Plane { normal: [0.0; 3], ..floor }, None, [1.0; 3]).is_empty());
+        assert!(outline(&Plane { normal: [f64::NAN, 1.0, 0.0], ..floor }, None, [1.0; 3]).is_empty());
+        assert!(outline(&Plane { origin: [f64::INFINITY, 0.0, 0.0], ..floor }, None, [1.0; 3]).is_empty());
+        // A normal not of length 1 is made so: the rectangle is the same size. A right that is
+        // none, or straight along the normal, is as none given.
+        let long = outline(&Plane { normal: [0.0, 5.0, 0.0], ..floor }, None, [1.0; 3]);
         assert_eq!(long, out);
+        assert_eq!(outline(&floor, Some([0.0, 2.0, 0.0]), [1.0; 3]), out);
+        assert_eq!(outline(&floor, Some([f64::NAN, 0.0, 0.0]), [1.0; 3]), out);
     }
 }

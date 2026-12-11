@@ -23,7 +23,11 @@ use crate::prefs;
 /// - Shortcuts: keys of the keyboard, recorded by pressing them; the headset has no keyboard.
 /// - Plugins: its limits are typed fields that only the desktop window's OK or Apply commits,
 ///   and plugins are installed from files on the computer.
-pub const LEFT_OUT: [usize; 5] = [prefs::PAGE_LAYOUT, prefs::PAGE_NAVIGATION, prefs::PAGE_MOUSE3D, prefs::PAGE_SHORTCUTS, prefs::PAGE_PLUGINS];
+/// - XR: the headset's own settings are the context menu's (the left controller's menu button,
+///   `vr_context_menu`, its VR settings), so that Options holds SolidCraft's settings as the
+///   desktop has them and the menu what is the headset's (the user's decision, 2026-12-09).
+pub const LEFT_OUT: [usize; 6] =
+    [prefs::PAGE_LAYOUT, prefs::PAGE_NAVIGATION, prefs::PAGE_MOUSE3D, prefs::PAGE_XR, prefs::PAGE_SHORTCUTS, prefs::PAGE_PLUGINS];
 
 /// How wide the page list is (points).
 const LIST: f32 = 180.0;
@@ -69,6 +73,8 @@ pub struct Pages {
     picture: usize,
     /// The context menu shows in place of everything else ([`crate::vr_context_menu`]).
     context: bool,
+    /// The Control layout view shows in place of the pages ([`crate::vr_control_layout`]).
+    layout: bool,
 }
 
 impl Pages {
@@ -89,7 +95,22 @@ impl Pages {
 
     /// Show the Controller inputs view in place of the pages.
     pub fn show_inputs(&mut self) {
-        self.inputs = true;
+        (self.inputs, self.layout) = (true, false);
+    }
+
+    /// Show the Control layout view in place of the pages.
+    pub fn show_layout(&mut self) {
+        (self.layout, self.inputs, self.reference) = (true, false, false);
+    }
+
+    /// Back from the Control layout view to the pages, as they were.
+    pub fn close_layout(&mut self) {
+        self.layout = false;
+    }
+
+    /// Whether the Control layout view shows (the context menu shows over it).
+    pub fn layout_shown(&self) -> bool {
+        self.layout && !self.context
     }
 
     /// Back from the Controller inputs view to the pages, as they were.
@@ -104,7 +125,7 @@ impl Pages {
 
     /// Show the reference view in place of the pages.
     pub fn show_reference(&mut self) {
-        (self.reference, self.inputs) = (true, false);
+        (self.reference, self.inputs, self.layout) = (true, false, false);
     }
 
     /// Back from the reference view to the pages, as they were.
@@ -156,6 +177,11 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, pages: &mut Pages) {
         crate::vr_inputs::show(app, ui, pages);
         return;
     }
+    // Control layout (under the page list) shows what the controllers' inputs do here.
+    if pages.layout {
+        crate::vr_control_layout::show(app, ui, pages);
+        return;
+    }
     // The reference view (the belt's File › Picture, and Reference view) shows a picture of the
     // design with the model's outline flat on it.
     if pages.reference {
@@ -192,12 +218,13 @@ fn title_bar(app: &SolveApp, ui: &mut egui::Ui, rect: egui::Rect) {
     bar.label(egui::RichText::new(app.tr("vr.belt_options")).font(crate::ui_kit::type_face::semibold(t.font_label)).color(t.form_ink));
 }
 
-/// The page list in `rect`, `shown` lit, a click on a row choosing its page; Restore Defaults at
-/// its foot. Whether Restore Defaults was pressed.
+/// The page list in `rect`, `shown` lit, a click on a row choosing its page; at its foot Control
+/// layout (the view of what the controllers' inputs do, `vr_control_layout`) and Restore
+/// Defaults. Whether Restore Defaults was pressed.
 fn page_list(ui: &mut egui::Ui, rect: egui::Rect, shown: usize, pages: &mut Pages) -> bool {
     let t = Tokens::get();
     let inner = rect.shrink2(vec2(t.space_8, t.space_8));
-    let foot = t.control_height + t.space_8;
+    let foot = 2.0 * t.control_height + t.space_8 + t.space_4;
     let rows = inner.with_max_y((inner.bottom() - foot).max(inner.top()));
     let mut list = ui.new_child(egui::UiBuilder::new().id_salt("sc_vr_options_list").max_rect(rows).layout(egui::Layout::top_down(egui::Align::Min)));
     list.set_clip_rect(rows);
@@ -238,6 +265,12 @@ fn page_list(ui: &mut egui::Ui, rect: egui::Rect, shown: usize, pages: &mut Page
     let mut footer =
         ui.new_child(egui::UiBuilder::new().id_salt("sc_vr_options_foot").max_rect(foot).layout(egui::Layout::top_down(egui::Align::Min)));
     footer.set_clip_rect(foot);
+    footer.spacing_mut().item_spacing.y = t.space_4;
+    let layout = crate::ui_kit::button(&mut footer, solidcraft_ui_text::tr("vr.layout_open"), crate::ui_kit::Button::Normal);
+    crate::scenario::publish_target("vr_options:control_layout", layout.rect);
+    if layout.clicked() {
+        pages.show_layout();
+    }
     let button = crate::ui_kit::button(&mut footer, solidcraft_ui_text::tr("prefs.restore_page_defaults"), crate::ui_kit::Button::Normal);
     crate::scenario::publish_target("vr_options:defaults", button.rect);
     button.clicked()
@@ -248,12 +281,18 @@ fn page_list(ui: &mut egui::Ui, rect: egui::Rect, shown: usize, pages: &mut Page
 /// changed that the app takes up only after the window's pages drew is taken up after it, as the
 /// desktop window does.
 fn page(app: &mut SolveApp, ui: &mut egui::Ui, rect: egui::Rect, shown: usize) {
-    let Some(host) = prefs::host_page(shown) else { return };
-    let before = app.preferences.clone();
     let mut area =
         ui.new_child(egui::UiBuilder::new().id_salt(("sc_vr_options_page", shown)).max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
     area.set_clip_rect(rect);
-    egui::ScrollArea::vertical().id_salt(("sc_vr_options_page", shown)).auto_shrink([false, false]).show(&mut area, |ui| {
+    page_in(app, &mut area, shown);
+}
+
+/// Preferences page `shown` in what is left of `area`, as [`page`] draws it: the context menu
+/// shows the XR page so, under its contexts.
+pub(crate) fn page_in(app: &mut SolveApp, area: &mut egui::Ui, shown: usize) {
+    let Some(host) = prefs::host_page(shown) else { return };
+    let before = app.preferences.clone();
+    egui::ScrollArea::vertical().id_salt(("sc_vr_options_page", shown)).auto_shrink([false, false]).show(area, |ui| {
         crate::policy::note(app, ui, "vr_options:managed");
         // The Preferences window's own pass over a page, with nothing searched for.
         let _search = crate::ui_kit::settings_search::begin(ui, "", "vr_options");

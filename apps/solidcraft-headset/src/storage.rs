@@ -11,19 +11,31 @@ pub struct Dirs {
     pub data: PathBuf,
     /// What it can make again: Home's pictures, files for a slicer.
     pub cache: PathBuf,
+    /// The app's external files folder, where there is one ([`Dirs::sharing`]): the one place a
+    /// computer on the cable reaches. The designs are kept there.
+    pub shared: Option<PathBuf>,
 }
 
 impl Dirs {
     /// On Android: in the app's own files folder (`files`, the one folder an app writes without
     /// asking), which Android removes with the app.
     pub fn under(files: &Path) -> Dirs {
-        Dirs { data: files.join("solidcraft"), cache: files.join("cache") }
+        Dirs { data: files.join("solidcraft"), cache: files.join("cache"), shared: None }
+    }
+
+    /// With the app's external files folder `files` (on a Quest
+    /// `/sdcard/Android/data/<package>/files`): Save puts designs in its `designs` folder
+    /// ([`shared_designs`]), which a computer on the cable sees, so one folder holds the designs
+    /// saved in the headset and those put there from a computer.
+    pub fn sharing(mut self, files: &Path) -> Dirs {
+        self.shared = Some(files.to_path_buf());
+        self
     }
 
     /// On a computer: a folder of its own in the desktop app's data and cache folders, so that
     /// the two keep their preferences and autosaves apart (each offers to recover only its own).
     pub fn beside_desktop(data: &Path, cache: &Path) -> Dirs {
-        Dirs { data: data.join("headset"), cache: cache.join("headset") }
+        Dirs { data: data.join("headset"), cache: cache.join("headset"), shared: None }
     }
 
     /// The preferences file.
@@ -36,9 +48,21 @@ impl Dirs {
         self.data.join("recovery")
     }
 
-    /// Where Save puts designs: there is no file picker in the headset.
+    /// Where Save puts designs: there is no file picker in the headset. The shared folder
+    /// where there is one ([`Dirs::sharing`]), else the app's own ([`Dirs::own_designs`]).
     pub fn designs(&self) -> PathBuf {
+        self.shared.as_deref().map_or_else(|| self.own_designs(), shared_designs)
+    }
+
+    /// The designs folder among the app's own files, which only the app reaches: where Save put
+    /// designs before the shared folder took them, still listed by File › Open.
+    pub fn own_designs(&self) -> PathBuf {
         self.data.join("designs")
+    }
+
+    /// The shared pictures folder, where there is a shared folder ([`shared_pictures`]).
+    pub fn pictures_shared(&self) -> Option<PathBuf> {
+        self.shared.as_deref().map(shared_pictures)
     }
 
     /// Where the belt's File › Picture looks for reference pictures on a computer.

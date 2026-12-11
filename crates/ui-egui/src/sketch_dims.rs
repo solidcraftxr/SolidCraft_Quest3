@@ -321,9 +321,24 @@ fn on_curve_axis(app: &SolveApp, t: &Tool, p: &(Vec2, Option<String>)) -> Option
     Some((q, Some(format!("on:{curve}:{},{}", q.x, q.y))))
 }
 
+thread_local! {
+    /// The axis snap is off ([`set_axis_free`]).
+    static AXIS_FREE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The axis snap ([`snap_axis`]) off while `on`: a line is drawn where its end is, never pulled
+/// horizontal or vertical. The headset sets it each frame while its hand asks for no snapping
+/// (`vr_sketch_draw::free_axis`); nothing else does, so it is off wherever no headset runs.
+pub fn set_axis_free(on: bool) {
+    AXIS_FREE.with(|free| free.set(on));
+}
+
 /// Angles within a few degrees of horizontal or vertical snap to it (the line is drawn
 /// horizontal or vertical, and the command infers the constraint).
 pub fn snap_axis(ang: f64) -> f64 {
+    if AXIS_FREE.with(std::cell::Cell::get) {
+        return ang;
+    }
     let q = std::f64::consts::FRAC_PI_2;
     let k = (ang / q).round();
     if (ang - k * q).abs() < 2.5f64.to_radians() { k * q } else { ang }

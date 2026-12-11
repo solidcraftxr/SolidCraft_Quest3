@@ -493,6 +493,7 @@ mod vr_browser_menu_tests;
 #[cfg(test)]
 mod vr_browser_tests;
 pub mod vr_context_menu;
+pub mod vr_control_layout;
 pub mod vr_grab;
 pub mod vr_handles;
 #[cfg(test)]
@@ -506,6 +507,7 @@ pub mod vr_pictures;
 pub mod vr_point;
 #[cfg(test)]
 mod vr_point_tests;
+pub mod vr_section;
 pub mod vr_settings;
 #[cfg(test)]
 mod vr_settings_tests;
@@ -762,12 +764,18 @@ pub struct Services {
     /// The controllers' inputs as the running VR session reads them, for the headset's Controller
     /// inputs view, and the ask to show it (`vr_inputs`).
     pub vr_controller_inputs: vr_inputs::Shared,
+    /// What each of the controllers' inputs does in the contexts the user is in, as the running
+    /// VR session works it out, for the headset's Control layout view (`vr_control_layout`).
+    pub vr_control_layout: vr_control_layout::Shared,
     /// The headset's context menu: its rows as the running VR session fills them, and what the
     /// user changed in them (`vr_context_menu`).
     pub vr_context: vr_context_menu::Shared,
     /// The model's outline on the design's reference pictures as the running VR session works
     /// it out, for the headset's reference view, and the ask to show it (`vr_pictures`).
     pub vr_reference: vr_pictures::Shared,
+    /// Section Analysis started with a VR session open: the ask for the session to take the
+    /// section's plane in hand (`vr_section`).
+    pub vr_section: vr_section::Shared,
     /// Preferences › XR asked to end the VR session: the host ends it and clears this.
     pub vr_disconnect: bool,
     /// What the running VR session's display offers and does (the eyes' pixels at each render
@@ -3013,6 +3021,10 @@ impl SolveApp {
         // A tool can be started outside the frame's scope (a direct `start`, a shortcut in
         // `logic`): build its hint in the user's language, not the thread default.
         let _language = solidcraft_ui_text::scope(&self.preferences.language);
+        // In the headset the Section Analysis is a plane in the hand, not this dialog.
+        if id == "inspect.section" && vr_section::ask(self, None) {
+            return;
+        }
         if id == brush_3d::ERASE {
             brush_3d::select_mode(self, brush_3d::Mode::Erase);
             return;

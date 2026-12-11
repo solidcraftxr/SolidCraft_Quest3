@@ -536,8 +536,7 @@ impl Vr {
         let open_group = self.belt.open.and_then(|g| belt::GROUPS.get(g)).map(|g| format!("{g:?}").to_lowercase());
         let section = match self.section {
             Section::Off => json!("off"),
-            Section::Held(i) => json!({"held_by": hand_name(i)}),
-            Section::Placed(_) => json!("placed"),
+            Section::Held(i) => json!({"held_by": hand_name(i), "moves": self.section_moves}),
         };
         let icons = self.icons.as_deref().filter(|_| self.gpu.as_ref().is_some_and(|g| g.icons.ready()));
         let tool_arc = self.arc.as_ref().map(|open| arc_json(open, icons));
@@ -637,6 +636,9 @@ impl Vr {
             // the press and whether it is a drag, the shape under way, the left hand's level,
             // snap and fine control, and the readout.
             "sketch_draw": self.sketch_draw.json(),
+            // The relation list at the right laser, while it shows (`relation_popup`): its
+            // relations, the one in its frame, how far its row is slid.
+            "relation_popup": self.relation_popup.as_ref().map(crate::relation_popup::Popup::json),
             // Editing and dimensioning a sketch with the grab sphere and the right grip
             // (`sketch_edit`): the Dimension tool armed, what the sphere is on, the press (a drag,
             // a value's change), the picks, the dimension being placed, the dimensions standing in

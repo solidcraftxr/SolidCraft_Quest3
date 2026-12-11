@@ -8,10 +8,11 @@
 //! button does, and the other way round, with no other code knowing. (In mode B a shape is also
 //! drawn by presses alone: `sketch_draw`.)
 //!
-//! The right B held in a sketch is the left Y ([`BackHold`]): B alone is Back, B held
-//! [`BACK_HOLD_SECONDS`] accepts as Y does (it finishes the sketch), so the right hand can end a
-//! sketch by itself. That B then acts when it is let go, not as it goes down, so that a hold
-//! never goes back a step first.
+//! The right B held is not Back ([`BackHold`]): B alone is Back, B held [`BACK_HOLD_SECONDS`]
+//! deletes what is selected, in the model and in a sketch ([`Held::Delete`]); in a sketch with
+//! nothing selected it is the left Y and accepts as Y does (it finishes the sketch,
+//! [`Held::Accept`]), so the right hand can end a sketch by itself. Where a hold has a use, B
+//! acts when it is let go, not as it goes down, so that a hold never goes back a step first.
 //!
 //! In an open sketch mode B gives the inputs the swap leaves over their own work
 //! ([`SketchKeys`]): the right trigger held snaps what is drawn, dragged or changed to the unit
@@ -31,43 +32,52 @@ use solidcraft_xr::input::{Hand, HandInput, PRESS, RELEASE};
 /// it.
 const TRIGGER_PRESS_A: f64 = 0.02;
 
-/// The right B held this long in a sketch (seconds) is the left Y; let go sooner it is B, read
-/// held for [`BACK_TAP_SECONDS`] from then.
+/// The right B held this long (seconds) is a hold ([`Held`]); let go sooner it is B, read held
+/// for [`BACK_TAP_SECONDS`] from then.
 pub(crate) const BACK_HOLD_SECONDS: f64 = 0.3;
 const BACK_TAP_SECONDS: f64 = 0.05;
 
-/// The right B in a sketch, between frames.
+/// What the right B does once it is held [`BACK_HOLD_SECONDS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// It is the left Y: it accepts (it finishes the sketch).
+    Accept,
+    /// What is selected is deleted (the frame's to do); B then does nothing until let go.
+    Delete,
+}
+
+/// The right B, between frames.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum BackHold {
     /// B is up.
     #[default]
     Up,
-    /// B went down outside a sketch: it is B until it is let go.
+    /// B went down where a hold of it has no use: it is B until it is let go.
     Plain,
-    /// B went down in a sketch at this time: not yet a tap or a hold.
-    Waiting(f64),
+    /// B went down at this time where a hold does this: not yet a tap or a hold.
+    Waiting(f64, Held),
     /// B was let go before the hold: read held until this time.
     Tap(f64),
     /// B was held: it is the left Y until it is let go.
     Accept,
+    /// B was held and its hold's work is done: nothing until it is let go.
+    Spent,
 }
 
 impl BackHold {
-    /// `hands` with the right B read as a tap or a hold at `now` (seconds): in a sketch
-    /// (`in_sketch`, as B goes down) B reads let go while it is held, held for a moment once it
-    /// is let go early, and as the left Y from [`BACK_HOLD_SECONDS`] until it is let go. Whether
-    /// the hold was reached this frame.
-    pub(crate) fn apply(&mut self, mut hands: [HandInput; 2], in_sketch: bool, now: f64) -> ([HandInput; 2], bool) {
+    /// `hands` with the right B read as a tap or a hold at `now` (seconds). `held`: what a hold
+    /// of it does where the user is, as B goes down (none: B is B as it goes down). Where a hold
+    /// does something B reads let go while it is held and held for a moment once it is let go
+    /// early; from [`BACK_HOLD_SECONDS`] until it is let go it is the left Y ([`Held::Accept`]),
+    /// or nothing at all ([`Held::Delete`]). The hold reached this frame, once.
+    pub(crate) fn apply(&mut self, mut hands: [HandInput; 2], held: Option<Held>, now: f64) -> ([HandInput; 2], Option<Held>) {
         let b = hands[Hand::Right.index()].secondary;
-        let mut reached = false;
+        let mut reached = None;
         *self = match *self {
-            BackHold::Up | BackHold::Tap(_) if b => {
-                if in_sketch {
-                    BackHold::Waiting(now)
-                } else {
-                    BackHold::Plain
-                }
-            }
+            BackHold::Up | BackHold::Tap(_) if b => match held {
+                Some(held) => BackHold::Waiting(now, held),
+                None => BackHold::Plain,
+            },
             BackHold::Up => BackHold::Up,
             BackHold::Plain => {
                 if b {
@@ -76,16 +86,16 @@ impl BackHold {
                     BackHold::Up
                 }
             }
-            BackHold::Waiting(since) if !b => {
-                let _ = since;
-                BackHold::Tap(now + solidcraft_vr::tune!(BACK_TAP_SECONDS).clamp(0.02, 0.5))
-            }
-            BackHold::Waiting(since) => {
+            BackHold::Waiting(..) if !b => BackHold::Tap(now + solidcraft_vr::tune!(BACK_TAP_SECONDS).clamp(0.02, 0.5)),
+            BackHold::Waiting(since, held) => {
                 if now - since >= solidcraft_vr::tune!(BACK_HOLD_SECONDS).max(0.05) {
-                    reached = true;
-                    BackHold::Accept
+                    reached = Some(held);
+                    match held {
+                        Held::Accept => BackHold::Accept,
+                        Held::Delete => BackHold::Spent,
+                    }
                 } else {
-                    BackHold::Waiting(since)
+                    BackHold::Waiting(since, held)
                 }
             }
             BackHold::Tap(until) => {
@@ -102,11 +112,18 @@ impl BackHold {
                     BackHold::Up
                 }
             }
+            BackHold::Spent => {
+                if b {
+                    BackHold::Spent
+                } else {
+                    BackHold::Up
+                }
+            }
         };
         let right = Hand::Right.index();
         match *self {
             BackHold::Up | BackHold::Plain => {}
-            BackHold::Waiting(_) => hands[right].secondary = false,
+            BackHold::Waiting(..) | BackHold::Spent => hands[right].secondary = false,
             BackHold::Tap(_) => hands[right].secondary = true,
             BackHold::Accept => {
                 hands[right].secondary = false;
@@ -114,6 +131,85 @@ impl BackHold {
             }
         }
         (hands, reached)
+    }
+}
+
+/// The right A held this long in a sketch (seconds) opens the microphone (`spoken_sizes`), for as
+/// long as it is held; let go sooner it is A, read held for [`BACK_TAP_SECONDS`] from then.
+pub(crate) const MIC_HOLD_SECONDS: f64 = 0.12;
+
+/// The right A in a sketch, between frames ([`MicHold::apply`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum MicHold {
+    /// A is up.
+    #[default]
+    Up,
+    /// A went down where it opens no microphone: it is A until it is let go.
+    Plain,
+    /// A went down at this time: not yet a tap or a hold.
+    Waiting(f64),
+    /// A was let go before the hold: read held until this time.
+    Tap(f64),
+    /// A was held: the microphone is open until it is let go, and A presses nothing.
+    Open,
+}
+
+impl MicHold {
+    /// `hands` with the right A read as a tap or a hold at `now` (seconds), where a hold of it
+    /// opens the microphone (`on`, as A goes down: in a sketch in mode A, speech on): A reads
+    /// let go while it is held, held for a moment once it is let go before
+    /// [`MIC_HOLD_SECONDS`], and not at all from then until it is let go. Whether the microphone
+    /// is held open, and whether it opened this frame.
+    pub(crate) fn apply(&mut self, mut hands: [HandInput; 2], on: bool, now: f64) -> ([HandInput; 2], bool, bool) {
+        let right = Hand::Right.index();
+        let a = hands[right].primary;
+        let mut opened = false;
+        *self = match *self {
+            MicHold::Up | MicHold::Tap(_) if a => {
+                if on {
+                    MicHold::Waiting(now)
+                } else {
+                    MicHold::Plain
+                }
+            }
+            MicHold::Up => MicHold::Up,
+            MicHold::Plain => {
+                if a {
+                    MicHold::Plain
+                } else {
+                    MicHold::Up
+                }
+            }
+            MicHold::Waiting(_) if !a => MicHold::Tap(now + solidcraft_vr::tune!(BACK_TAP_SECONDS).clamp(0.02, 0.5)),
+            MicHold::Waiting(since) => {
+                if now - since >= solidcraft_vr::tune!(MIC_HOLD_SECONDS).max(0.03) {
+                    opened = true;
+                    MicHold::Open
+                } else {
+                    MicHold::Waiting(since)
+                }
+            }
+            MicHold::Tap(until) => {
+                if now < until {
+                    MicHold::Tap(until)
+                } else {
+                    MicHold::Up
+                }
+            }
+            MicHold::Open => {
+                if a {
+                    MicHold::Open
+                } else {
+                    MicHold::Up
+                }
+            }
+        };
+        match *self {
+            MicHold::Up | MicHold::Plain => {}
+            MicHold::Waiting(_) | MicHold::Open => hands[right].primary = false,
+            MicHold::Tap(_) => hands[right].primary = true,
+        }
+        (hands, *self == MicHold::Open, opened)
     }
 }
 
@@ -240,6 +336,35 @@ mod tests {
         assert_eq!((b[1].trigger, b[1].primary), (1.0, false), "the button held is the trigger");
     }
 
+    /// The right A in a sketch: a tap is A (read once it is let go), a hold opens the microphone
+    /// and presses nothing; where it opens none, A is A at once.
+    #[test]
+    fn the_right_a_held_in_a_sketch_opens_the_microphone_and_a_tap_is_a() {
+        let a = |down: bool| [HandInput::NONE, HandInput { primary: down, ..HandInput::NONE }];
+        let r = Hand::Right.index();
+        let mut hold = MicHold::default();
+        // A tap: nothing while it is down, A once it is let go, for a moment.
+        let (hands, open, _) = hold.apply(a(true), true, 0.0);
+        assert!(!hands[r].primary && !open);
+        let (hands, open, _) = hold.apply(a(false), true, 0.05);
+        assert!(hands[r].primary && !open, "let go early: A");
+        let (hands, _, _) = hold.apply(a(false), true, 0.2);
+        assert!(!hands[r].primary);
+        // A hold: the microphone from the hold on, A never.
+        let _ = hold.apply(a(true), true, 1.0);
+        let (hands, open, opened) = hold.apply(a(true), true, 1.0 + MIC_HOLD_SECONDS);
+        assert!(open && opened && !hands[r].primary);
+        let (hands, open, opened) = hold.apply(a(true), true, 2.0);
+        assert!(open && !opened && !hands[r].primary);
+        let (hands, open, _) = hold.apply(a(false), true, 2.1);
+        assert!(!open && !hands[r].primary, "let go: closed, and no A");
+        // Where it opens none: A as it is.
+        let (hands, open, _) = hold.apply(a(true), false, 3.0);
+        assert!(hands[r].primary && !open);
+        let (hands, open, _) = hold.apply(a(true), true, 4.0);
+        assert!(hands[r].primary && !open, "held on from outside: still A");
+    }
+
     /// In a sketch in mode B the right trigger held while something is drawn is the unit snap and
     /// no button, the left trigger keeps the point off the sketch's elements, and X pressed while
     /// a shape is drawn asks for construction geometry; with nothing drawn X and the right trigger
@@ -282,32 +407,63 @@ mod tests {
         assert!(out[1].primary && out[0].trigger == 1.0, "let go and pressed again: as ever");
     }
 
-    /// In a sketch the right B let go early is B once it is let go, and held it is the left Y and
-    /// never B; outside a sketch it is B as it goes down.
+    /// Where a hold of the right B accepts (a sketch, nothing selected), B let go early is B once
+    /// it is let go, and held it is the left Y and never B; where a hold does nothing it is B as
+    /// it goes down.
     #[test]
     fn b_held_in_a_sketch_is_the_left_y() {
         let b = [HandInput::NONE, HandInput { secondary: true, ..HandInput::NONE }];
         let up = [HandInput::NONE; 2];
-        let read = |hold: &mut BackHold, hands, in_sketch, now| {
-            let (out, reached): ([HandInput; 2], bool) = hold.apply(hands, in_sketch, now);
+        let read = |hold: &mut BackHold, hands, held, now| {
+            let (out, reached): ([HandInput; 2], Option<Held>) = hold.apply(hands, held, now);
             (out[1].secondary, out[0].secondary, reached)
         };
+        let accept = Some(Held::Accept);
         // A tap: nothing while it is down, B once it is up, then nothing.
         let mut hold = BackHold::default();
-        assert_eq!(read(&mut hold, b, true, 0.0), (false, false, false));
-        assert_eq!(read(&mut hold, b, true, 0.1), (false, false, false));
-        assert_eq!(read(&mut hold, up, true, 0.2), (true, false, false));
-        assert_eq!(read(&mut hold, up, true, 0.22), (true, false, false));
-        assert_eq!(read(&mut hold, up, true, 0.3), (false, false, false));
+        assert_eq!(read(&mut hold, b, accept, 0.0), (false, false, None));
+        assert_eq!(read(&mut hold, b, accept, 0.1), (false, false, None));
+        assert_eq!(read(&mut hold, up, accept, 0.2), (true, false, None));
+        assert_eq!(read(&mut hold, up, accept, 0.22), (true, false, None));
+        assert_eq!(read(&mut hold, up, accept, 0.3), (false, false, None));
         // A hold: Y from 0.3 s until B is let go, B never; the sketch closing meanwhile changes
         // nothing.
-        assert_eq!(read(&mut hold, b, true, 1.0), (false, false, false));
-        assert_eq!(read(&mut hold, b, true, 1.29), (false, false, false));
-        assert_eq!(read(&mut hold, b, true, 1.31), (false, true, true));
-        assert_eq!(read(&mut hold, b, false, 1.6), (false, true, false));
-        assert_eq!(read(&mut hold, up, false, 1.7), (false, false, false));
-        // Outside a sketch: B as it is.
-        assert_eq!(read(&mut hold, b, false, 2.0), (true, false, false));
-        assert_eq!(read(&mut hold, b, false, 2.6), (true, false, false));
+        assert_eq!(read(&mut hold, b, accept, 1.0), (false, false, None));
+        assert_eq!(read(&mut hold, b, accept, 1.29), (false, false, None));
+        assert_eq!(read(&mut hold, b, accept, 1.31), (false, true, accept));
+        assert_eq!(read(&mut hold, b, None, 1.6), (false, true, None));
+        assert_eq!(read(&mut hold, up, None, 1.7), (false, false, None));
+        // Where a hold does nothing: B as it is.
+        assert_eq!(read(&mut hold, b, None, 2.0), (true, false, None));
+        assert_eq!(read(&mut hold, b, None, 2.6), (true, false, None));
+    }
+
+    /// With something selected the right B let go early is B once it is let go (Back clears the
+    /// selection), and held it asks for the delete once and is neither B nor Y, then or until it
+    /// is let go, whatever is selected by then.
+    #[test]
+    fn b_held_with_a_selection_asks_for_the_delete_once() {
+        let b = [HandInput::NONE, HandInput { secondary: true, ..HandInput::NONE }];
+        let up = [HandInput::NONE; 2];
+        let read = |hold: &mut BackHold, hands, held, now| {
+            let (out, reached): ([HandInput; 2], Option<Held>) = hold.apply(hands, held, now);
+            (out[1].secondary, out[0].secondary, reached)
+        };
+        let delete = Some(Held::Delete);
+        let mut hold = BackHold::default();
+        // A tap: B once it is up.
+        assert_eq!(read(&mut hold, b, delete, 0.0), (false, false, None));
+        assert_eq!(read(&mut hold, up, delete, 0.1), (true, false, None));
+        assert_eq!(read(&mut hold, up, delete, 0.2), (false, false, None));
+        // A hold: the delete asked for at 0.3 s, once; no B and no Y after, the selection gone
+        // (a hold would accept now) or not.
+        assert_eq!(read(&mut hold, b, delete, 1.0), (false, false, None));
+        assert_eq!(read(&mut hold, b, delete, 1.29), (false, false, None));
+        assert_eq!(read(&mut hold, b, delete, 1.31), (false, false, delete));
+        assert_eq!(read(&mut hold, b, Some(Held::Accept), 1.5), (false, false, None));
+        assert_eq!(read(&mut hold, b, None, 2.5), (false, false, None));
+        assert_eq!(read(&mut hold, up, None, 2.6), (false, false, None));
+        // Let go and pressed again where a hold does nothing: B as it goes down.
+        assert_eq!(read(&mut hold, b, None, 3.0), (true, false, None));
     }
 }

@@ -22,7 +22,8 @@
 //! - [`glyphs`] and [`paint_glyph`]: the open sketch's relations (its constraints' glyphs) where
 //!   and as the window lays them out and paints them (`sketch_tools`), and what each ties
 //!   ([`glyph_ties`]).
-//! - [`delete`]: what the right grip holds deleted as the window deletes it (`sketch.delete`).
+//! - [`delete`]: what the right grip holds deleted as the window deletes it (`sketch.delete`);
+//!   [`delete_selection`]: what is selected of the sketch, the same way (the right B held).
 
 use std::sync::Arc;
 
@@ -728,6 +729,31 @@ pub fn select_together(app: &mut SolveApp, ons: &[On], add: bool) {
     }
 }
 
+/// The curves `ids` of the open sketch added to the selection, each as a click on it picks it
+/// (those already in it stay where they are; none is taken out): what the Select tool's stroke
+/// crosses.
+pub fn select_curves(app: &mut SolveApp, ids: &[String]) {
+    let Some(sketch) = open(app) else { return };
+    let ons: Vec<On> = {
+        let state = crate::open_meshing::session_world(&app.session);
+        let Some(ss) = state.sketch(sketch) else { return };
+        let sk = &ss.sketch;
+        ids.iter()
+            .filter_map(|id| {
+                let ci = sk.curves.iter().position(|c| c.id == *id)?;
+                let cu = sk.curves.get(ci)?;
+                // Where a click would be: a point of the curve, about its middle.
+                let line = sk.polyline(ci);
+                let on = line.get(line.len() / 2).copied()?;
+                Some(On::Curve { id: id.clone(), straight: matches!(cu.kind, CurveKind::Line { .. }), at: point(ss.plane.to_world(on)) })
+            })
+            .collect()
+    };
+    if !ons.is_empty() {
+        select_together(app, &ons, true);
+    }
+}
+
 /// What stands on the open sketch besides its geometry, for the sphere to be on ([`touched`]): its
 /// dimensions' values, reached within `text_reach` past the sphere, their lines within
 /// `line_reach`, and its relations' glyphs, within `glyph_reach` (the design's units).
@@ -860,6 +886,72 @@ pub fn glyphs(app: &SolveApp, side: f64, dims: &[Shown], touched: Option<&str>) 
         .collect()
 }
 
+/// The glyph of the relation named `name` ("Horizontal", "Vertical", as `ConstraintKind::name`
+/// gives it) as it stands for one not made yet (the line being drawn will get it): the window's
+/// glyph, dimmed as a redundant one is.
+pub fn pending_glyph(name: &str) -> Glyph {
+    let t = solidcraft_theme::Tokens::get();
+    Glyph {
+        icon: crate::icons::markers::glyph_icon(name),
+        letter: glyph_letter(name),
+        ink: t.glyph_text.gamma_multiply(0.45),
+        fill: t.glyph_bg,
+        edge: t.glyph_edge.gamma_multiply(0.6),
+    }
+}
+
+/// The relations of the open sketch that tie something selected, or one of `ons` (a point or a
+/// curve the hand is on): their constraints' ids, each with the rest of its glyph's group (so a
+/// [`ShownGlyph`]'s id is among them). A curve stands for its own points too (its ends, its
+/// centre), so a relation on a line's end shows with the line.
+pub fn glyphs_tying(app: &SolveApp, ons: &[On]) -> Vec<String> {
+    let Some(sketch) = open(app) else { return Vec::new() };
+    let state = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = state.sketch(sketch) else { return Vec::new() };
+    let sk = &ss.sketch;
+    let (mut curves, mut points): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
+    let mut curve = |id: &str, points: &mut Vec<usize>| {
+        if let Some(index) = sk.curve_index(id) {
+            curves.push(index);
+            if let Some(c) = sk.curves.get(index) {
+                points.extend(c.kind.point_ids());
+            }
+        }
+    };
+    for s in &app.session.selection {
+        match s {
+            Sel::SketchCurve { id, sketch: owner } if owner.is_none_or(|o| o == sketch) => curve(id, &mut points),
+            Sel::SketchPoint { .. } => points.extend(crate::sketch_modify_ui::point_id(&app.session, s).and_then(|id| sk.point_index(id))),
+            _ => {}
+        }
+    }
+    for on in ons {
+        match on {
+            On::Curve { id, .. } => curve(id, &mut points),
+            On::Point { id, .. } => points.extend(sk.point_index(id)),
+            _ => {}
+        }
+    }
+    if curves.is_empty() && points.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for c in crate::sketch_tools::glyph_constraints(sk) {
+        let (tied_curves, tied_points) = crate::sketch_tools::constraint_entities(&c.kind);
+        if tied_curves.iter().any(|i| curves.contains(i)) || tied_points.iter().any(|i| points.contains(i)) {
+            for id in crate::sketch_tools::glyph_group(sk, &c.id) {
+                if !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+            if !out.contains(&c.id) {
+                out.push(c.id.clone());
+            }
+        }
+    }
+    out
+}
+
 /// The letter a relation with no icon of its own shows on its board. The window's glyphs had it
 /// (`icons::markers`) until every relation the window draws had an icon; a headset's board still
 /// says something for one that has none.
@@ -941,33 +1033,41 @@ pub fn delete(app: &mut SolveApp, on: &On) -> Result<usize, String> {
         }
         _ => false,
     };
-    let in_selection = app.session.selection.iter().any(held);
-    let entities = if in_selection {
-        let mut all: Vec<String> = Vec::new();
-        for s in &app.session.selection {
-            let ids = match s {
-                Sel::SketchConstraint { id } => deletion_ids(crate::sketch_tools::active_glyph_deletion(app, id)),
-                Sel::SketchCurve { id, sketch: owner } if owner.is_none_or(|o| o == sketch) => vec![id.clone()],
-                Sel::SketchPoint { .. } => crate::sketch_modify_ui::point_id(&app.session, s).map(|p| vec![p.to_string()]).unwrap_or_default(),
-                _ => Vec::new(),
-            };
-            for id in ids {
-                if !all.contains(&id) {
-                    all.push(id);
-                }
+    if app.session.selection.iter().any(held) {
+        return delete_selection(app);
+    }
+    if gripped.is_empty() {
+        return Err(solidcraft_ui_text::tr("vr.sketch_nothing_deleted").to_string());
+    }
+    app.run("sketch.delete", json!({ "entities": gripped }))?;
+    Ok(gripped.len())
+}
+
+/// Delete what is selected of the open sketch, as the window deletes it (one `sketch.delete`, one
+/// undo step): its points, curves and dimensions, and a relation as its glyph's deletion takes it;
+/// the selection is cleared. How many things went, or why nothing did (nothing of the sketch is
+/// selected, or the sketch refused).
+pub fn delete_selection(app: &mut SolveApp) -> Result<usize, String> {
+    let sketch = open(app).ok_or_else(|| solidcraft_ui_text::tr("vr.sketch_dimension_gone").to_string())?;
+    let mut entities: Vec<String> = Vec::new();
+    for s in &app.session.selection {
+        let ids = match s {
+            Sel::SketchConstraint { id } => deletion_ids(crate::sketch_tools::active_glyph_deletion(app, id)),
+            Sel::SketchCurve { id, sketch: owner } if owner.is_none_or(|o| o == sketch) => vec![id.clone()],
+            Sel::SketchPoint { .. } => crate::sketch_modify_ui::point_id(&app.session, s).map(|p| vec![p.to_string()]).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        for id in ids {
+            if !entities.contains(&id) {
+                entities.push(id);
             }
         }
-        all
-    } else {
-        gripped
-    };
+    }
     if entities.is_empty() {
         return Err(solidcraft_ui_text::tr("vr.sketch_nothing_deleted").to_string());
     }
     app.run("sketch.delete", json!({ "entities": entities }))?;
-    if in_selection {
-        crate::viewport::select(app, None, false, false);
-    }
+    crate::viewport::select(app, None, false, false);
     Ok(entities.len())
 }
 
@@ -1119,7 +1219,7 @@ pub(crate) fn nearest_on_piece(seg: &Seg2, p: Vec2) -> Option<Vec2> {
 }
 
 /// The point of an exact piece at `t` (0 at its start, 1 at its end).
-fn piece_point(seg: &Seg2, t: f64) -> Option<Vec2> {
+pub(crate) fn piece_point(seg: &Seg2, t: f64) -> Option<Vec2> {
     let q = match *seg {
         Seg2::Line { a, b } => a + (b - a) * t,
         Seg2::Arc { center, radius, start, sweep } => {
@@ -1271,6 +1371,13 @@ pub struct Drag {
     snap_point: Option<String>,
     /// What that point is snapped onto now, which letting go ties it to ([`drag_end`]).
     snapped: Option<crate::vr_sketch_draw::Snap>,
+    /// What that point is lined up with now, level or plumb ([`drag_to`]'s `geometry.align`): from
+    /// each point it lines up with to where it was asked to go (sketch coordinates). Letting go
+    /// ties nothing for it, as the window's drag lines up (`drag_snap`).
+    lined: Vec<(Vec2, Vec2)>,
+    /// Where every point of the sketch was when the drag began: one that has moved since is not
+    /// lined up with (the drag never chases what it moves).
+    rest: Vec<Vec2>,
 }
 
 /// Snapping a drag onto other geometry ([`drag_to`]): the drawing's snapping
@@ -1285,6 +1392,10 @@ pub struct GeometrySnap<'a> {
     /// Onto the sketch's origin only (the drag's snap always on there, with no modifier); else
     /// onto everything the drawing's snapping offers.
     pub origin_only: bool,
+    /// Snapped onto nothing, the snapping point lines up level or plumb with the sketch's points
+    /// that stay where they are, within `reach.curves` of it as seen from `eye` (not with
+    /// `origin_only`).
+    pub align: bool,
 }
 
 impl Drag {
@@ -1296,7 +1407,44 @@ impl Drag {
     /// The drag, snapped onto nothing: let go so, it ties nothing ([`drag_end`]).
     pub fn unsnapped(mut self) -> Drag {
         self.snapped = None;
+        self.lined.clear();
         self
+    }
+
+    /// What a readout says of the drag: where its snapping point is now (the point dragged, a
+    /// line's end nearer where the hand took hold) and how far that is from where it was when the
+    /// drag began; for another curve, where the hand's hold was asked to go and how far that is
+    /// from where it took hold (sketch coordinates, the design's units). And where that is in
+    /// the design.
+    pub fn readout(&self, app: &SolveApp) -> Option<([f64; 2], [f64; 2], [f64; 3])> {
+        let state = crate::open_meshing::session_world(&app.session);
+        let ss = state.sketch(self.sketch)?;
+        let own = self
+            .snap_point
+            .as_deref()
+            .and_then(|id| ss.sketch.point_index(id))
+            .and_then(|i| Some((ss.sketch.point(i)?, *self.rest.get(i)?)));
+        let (at, from) = match own {
+            Some(pair) => pair,
+            None => (self.to?, self.start),
+        };
+        let world = ss.plane.to_world(at);
+        (at.is_finite() && from.is_finite() && world.is_finite()).then(|| ([at.x, at.y], [at.x - from.x, at.y - from.y], point(world)))
+    }
+
+    /// What its snapping point is lined up with now, as lines to draw (the design's units): from
+    /// each point it lines up with to where it was asked to go.
+    pub fn guides(&self, app: &SolveApp) -> Vec<([f64; 3], [f64; 3])> {
+        if self.lined.is_empty() {
+            return Vec::new();
+        }
+        let Some(plane) = plane_of(app, self.sketch) else { return Vec::new() };
+        self.lined
+            .iter()
+            .map(|(from, to)| (point(plane.to_world(*from)), point(plane.to_world(*to))))
+            .filter(|(a, b)| a.iter().chain(b.iter()).all(|v| v.is_finite()))
+            .take(crate::vr_sketch_draw::MAX_GUIDES)
+            .collect()
     }
     /// A point (not a curve) is dragged.
     pub fn point(&self) -> bool {
@@ -1341,6 +1489,7 @@ pub fn drag_start(app: &SolveApp, on: &On, hand: [f64; 3]) -> Option<Drag> {
         return None;
     }
     let depth = app.session.undo.len();
+    let rest: Vec<Vec2> = ss.sketch.points.iter().map(|p| p.pos).collect();
     match on {
         On::Point { id, .. } => {
             let at = ss.sketch.resolve_point(id).and_then(|i| ss.sketch.point(i))?;
@@ -1348,7 +1497,22 @@ pub fn drag_start(app: &SolveApp, on: &On, hand: [f64; 3]) -> Option<Drag> {
             let (offset, mirrored) = crate::viewport::point_drag_mapping(&ss.sketch, id, at, pointer, &app.session.selection);
             let start = if mirrored { offset - pointer } else { pointer + offset };
             let snap_point = ss.sketch.resolve_point(id).and_then(|i| ss.sketch.points.get(i)).map(|p| p.id.clone());
-            Some(Drag { sketch, id: id.clone(), depth, grab, offset, mirrored, point: true, start, to: None, turned: 0.0, snap_point, snapped: None })
+            Some(Drag {
+                sketch,
+                id: id.clone(),
+                depth,
+                grab,
+                offset,
+                mirrored,
+                point: true,
+                start,
+                to: None,
+                turned: 0.0,
+                snap_point,
+                snapped: None,
+                lined: Vec::new(),
+                rest,
+            })
         }
         On::Curve { id, at, .. } => {
             let curve = ss.sketch.curve_index(id).and_then(|c| ss.sketch.curves.get(c))?;
@@ -1379,6 +1543,8 @@ pub fn drag_start(app: &SolveApp, on: &On, hand: [f64; 3]) -> Option<Drag> {
                 turned: 0.0,
                 snap_point,
                 snapped: None,
+                lined: Vec::new(),
+                rest,
             })
         }
         // A body's edge or corner is never dragged.
@@ -1396,8 +1562,9 @@ pub fn drag_start(app: &SolveApp, on: &On, hand: [f64; 3]) -> Option<Drag> {
 /// sketch solves, the model follows when the drag ends), folded into the drag's undo step.
 /// `geometry` (the right trigger held): its snapping point ([`Drag::snapped`]) snaps onto other
 /// geometry, the move taken there (after the grid), and what it is snapped onto is kept for
-/// letting go to tie it ([`drag_end`]). Whether the solver asks for another frame to get further
-/// (`retry`).
+/// letting go to tie it ([`drag_end`]); snapped onto nothing it lines up, level or plumb, with the
+/// points that stay where they are (`geometry.align`, [`Drag::guides`]). Whether the solver asks
+/// for another frame to get further (`retry`).
 pub fn drag_to(
     app: &mut SolveApp,
     drag: &mut Drag,
@@ -1432,6 +1599,23 @@ pub fn drag_to(
         q += Vec2::new(found.at[0], found.at[1]) - *target;
     }
     drag.snapped = found.map(|(_, found)| found);
+    // Snapped onto nothing: into line, level or plumb, with the points that stay where they are.
+    drag.lined.clear();
+    if drag.snapped.is_none()
+        && let Some(g) = geometry.filter(|g| g.align && !g.origin_only)
+        && let Some((target, lined)) = lined_up(app, drag, q, grabbed, &g)
+    {
+        let mut to = target;
+        for l in &lined {
+            if l.horizontal {
+                to.y = l.at.y;
+            } else {
+                to.x = l.at.x;
+            }
+        }
+        q += to - target;
+        drag.lined = lined.iter().map(|l| (l.at, to)).collect();
+    }
     let from = grabbed.unwrap_or(q);
     let with = crate::viewport::dragged_with(app, &drag.id);
     let mut params = json!({"entity": drag.id, "with": with, "from": [from.x, from.y], "to": [q.x, q.y], "live": true});
@@ -1495,6 +1679,8 @@ fn geometry_snap(
         _ if origin_only && s.kind != crate::vr_sketch_draw::SnapKind::Origin => true,
         None => false,
         Some(id) if id.starts_with("vertex:") => false,
+        // A crossing of two curves that both stay.
+        Some(id) if id.starts_with("x:") => !crossing_curves(id).is_some_and(|(a, b)| still_curves.contains(a) && still_curves.contains(b)),
         Some(id) => match (id.strip_prefix("mid:"), id.strip_prefix("on:").and_then(|rest| rest.rsplit_once(':'))) {
             (Some(line), _) => !still_curves.contains(line),
             (None, Some((curve, _))) => !still_curves.contains(curve),
@@ -1508,6 +1694,53 @@ fn geometry_snap(
     let except_key = format!("{}|{}|{}", drag.id, with.join(","), if origin_only { "origin" } else { "all" });
     let found = crate::vr_sketch_draw::snap_except(app, geometry.model, geometry.eye, direction, geometry.reach, held, &except, &except_key)?;
     (found.at.iter().all(|v| v.is_finite()) && target.is_finite()).then_some((target, found))
+}
+
+/// What the drag's snapping point lines up with, with the move to `q` (`grabbed` as
+/// [`geometry_snap`]'s): where the move takes that point, and the nearest point level with it and
+/// the nearest plumb with it (`sketch_tools::line_up`, as the point drawn lines up), each within
+/// `geometry.reach.curves` of it as seen from `geometry.eye`. Only the sketch's shown points that
+/// the drag does not move and that are where they were when it began.
+fn lined_up(
+    app: &SolveApp,
+    drag: &Drag,
+    q: Vec2,
+    grabbed: Option<Vec2>,
+    geometry: &GeometrySnap<'_>,
+) -> Option<(Vec2, Vec<crate::sketch_tools::Lined>)> {
+    let snapping = drag.snap_point.as_deref()?;
+    let state = crate::open_meshing::session_world(&app.session);
+    let ss = state.sketch(drag.sketch)?;
+    let sk = &ss.sketch;
+    let index = sk.point_index(snapping)?;
+    let target = match grabbed {
+        Some(from) if !drag.point => sk.point(index)? + (q - from),
+        _ => q,
+    };
+    let eye = vec3(geometry.eye);
+    let within = (ss.plane.to_world(target) - eye).len() * geometry.reach.curves.to_radians().tan();
+    if !(target.is_finite() && within.is_finite() && within > 0.0) {
+        return None;
+    }
+    let with = crate::viewport::dragged_with(app, &drag.id);
+    let (own, moving) = crate::drag_snap::moving_points(sk, std::iter::once(drag.id.as_str()).chain(with.iter().map(String::as_str)));
+    let visible = solidcraft_engine::view::SketchPointVisibility::new(sk);
+    let stays = |i: usize, at: Vec2| drag.rest.len() != sk.points.len() || drag.rest.get(i).is_some_and(|was| was.dist(at) <= 1e-9 * (1.0 + at.len()));
+    let still: Vec<(Option<String>, Vec2)> = sk
+        .points
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| !own.contains(i) && !moving.contains(i) && visible.takes(p) && p.pos.is_finite() && stays(*i, p.pos))
+        .map(|(_, p)| (Some(p.id.clone()), p.pos))
+        .collect();
+    let (level, plumb) = crate::sketch_tools::line_up(&still, target, within);
+    let lined: Vec<crate::sketch_tools::Lined> = level.into_iter().chain(plumb).collect();
+    (!lined.is_empty()).then_some((target, lined))
+}
+
+/// The two curves of a crossing's point argument (`x:<curve>+<curve>:x,y`).
+fn crossing_curves(id: &str) -> Option<(&str, &str)> {
+    id.strip_prefix("x:")?.rsplit_once(':')?.0.split_once('+')
 }
 
 /// What letting go of a drag snapped onto `snap` ties its snapping `point` with (as the window's
@@ -1525,6 +1758,8 @@ fn tie(point: &str, snap: &crate::vr_sketch_draw::Snap) -> Option<serde_json::Va
             ("sketch.constraint.coincident", json!({"a": point, "b": {"vertex": at}}))
         }
         (_, Some(id)) if id.starts_with("mid:") => ("sketch.constraint.midpoint", json!({"point": point, "line": id.strip_prefix("mid:")?})),
+        // A crossing: on its first curve here, on its second after ([`drag_end`]).
+        (_, Some(id)) if id.starts_with("x:") => ("sketch.constraint.coincident", json!({"a": point, "b": crossing_curves(id)?.0})),
         (_, Some(id)) if id.starts_with("on:") => {
             let (curve, _) = id.strip_prefix("on:")?.rsplit_once(':')?;
             ("sketch.constraint.coincident", json!({"a": point, "b": curve}))
@@ -1548,6 +1783,13 @@ pub fn drag_end(app: &mut SolveApp, drag: Drag) -> Option<String> {
     }
     let constraint = drag.snap_point.as_deref().zip(drag.snapped.as_ref()).and_then(|(point, snap)| tie(point, snap));
     let ended = app.session.execute("sketch.drag_end", &json!({ "constraint": constraint }));
+    // Let go on a crossing: on its second curve too, in the same step (one that over-constrains
+    // the sketch is not kept).
+    if let Some((point, (_, second))) =
+        drag.snap_point.as_deref().zip(drag.snapped.as_ref().and_then(|s| s.id.as_deref()).and_then(crossing_curves)).filter(|_| ended.is_ok())
+    {
+        let _ = app.session.execute("sketch.constraint.coincident", &json!({"a": point, "b": second, "if_redundant": "refuse"}));
+    }
     app.session.undo.truncate(drag.depth + 1);
     match ended {
         Ok(r) => r.get("constraint").and_then(|c| c.get("error")).and_then(serde_json::Value::as_str).map(str::to_owned),
@@ -1794,6 +2036,113 @@ pub fn number(app: &SolveApp, constraint: &str) -> Result<Number, Refused> {
     let expr = app.session.doc.param(&param).map(|p| p.expr.clone()).ok_or(Refused::Gone)?;
     let (literal, unit) = number_of(&app.session.doc, &expr, kind);
     Ok(Number { param, literal: literal.ok_or(Refused::Formula)?, unit })
+}
+
+/// Whether the open sketch's dimension `constraint` is an angle; `None` where there is no such
+/// dimension with a value to set (a driven one shows what it measures).
+pub fn dimension_is_angle(app: &SolveApp, constraint: &str) -> Option<bool> {
+    let sk = app.session.doc.sketch(open(app)?).ok()?;
+    let c = sk.constraints.iter().find(|c| c.id == constraint)?;
+    c.param.as_ref().filter(|_| !c.driven).map(|_| c.kind.is_angle())
+}
+
+/// The one dimension of the open sketch that is selected (its constraint's id): `None` with none
+/// selected, or more than one.
+pub fn selected_dimension(app: &SolveApp) -> Option<String> {
+    let sk = app.session.doc.sketch(open(app)?).ok()?;
+    let mut found = app.session.selection.iter().filter_map(|item| match item {
+        Sel::SketchConstraint { id } => sk.constraints.iter().find(|c| c.id == *id && c.param.is_some()).map(|c| c.id.clone()),
+        _ => None,
+    });
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
+/// The open sketch's curves that are selected, by their ids, in the order they were selected
+/// (whatever else is selected with them).
+pub fn selected_curves(app: &SolveApp) -> Vec<String> {
+    let Some(sketch) = open(app) else { return Vec::new() };
+    let mut found: Vec<String> = Vec::new();
+    for item in &app.session.selection {
+        if let Sel::SketchCurve { id, sketch: owner } = item
+            && owner.is_none_or(|o| o == sketch)
+            && !found.contains(id)
+        {
+            found.push(id.clone());
+        }
+    }
+    found
+}
+
+/// The driving dimension of the open sketch that sizes its curve `curve` by itself, by its
+/// constraint's id: a line's length (its length's dimension, or the distance between its two
+/// ends), a circle's or an arc's radius or diameter.
+pub fn dimension_of_curve(app: &SolveApp, curve: &str) -> Option<String> {
+    let sk = app.session.doc.sketch(open(app)?).ok()?;
+    let i = sk.curves.iter().position(|c| c.id == curve)?;
+    let ends = match &sk.curves.get(i)?.kind {
+        CurveKind::Line { a, b } => Some((*a, *b)),
+        _ => None,
+    };
+    let sizes = |kind: &ConstraintKind| match kind {
+        ConstraintKind::Length { l, .. } => *l == i,
+        ConstraintKind::Distance { p, q, .. } => ends.is_some_and(|(a, b)| (*p, *q) == (a, b) || (*p, *q) == (b, a)),
+        ConstraintKind::Radius { c, .. } | ConstraintKind::Diameter { c, .. } => *c == i,
+        _ => false,
+    };
+    sk.constraints.iter().find(|c| c.param.is_some() && !c.driven && sizes(&c.kind)).map(|c| c.id.clone())
+}
+
+/// The driving angle dimension between the open sketch's lines `a` and `b` (either way round), by
+/// its constraint's id.
+pub fn angle_between(app: &SolveApp, a: &str, b: &str) -> Option<String> {
+    let sk = app.session.doc.sketch(open(app)?).ok()?;
+    let i = sk.curves.iter().position(|c| c.id == a)?;
+    let j = sk.curves.iter().position(|c| c.id == b)?;
+    let between = |kind: &ConstraintKind| match kind {
+        ConstraintKind::Angle { a, b, .. } => (*a, *b) == (i, j) || (*a, *b) == (j, i),
+        _ => false,
+    };
+    sk.constraints.iter().find(|c| c.param.is_some() && !c.driven && between(&c.kind)).map(|c| c.id.clone())
+}
+
+/// A new driving dimension on `entities` of the open sketch (one curve, or two: whatever
+/// `sketch.dimension` measures of them) at the value `text` (as typed: "33 mm", "25 deg"), as
+/// the Dimension tool places a typed one, one undo step. `angle`: an angle is meant (else a
+/// length); where what they measure is the other kind, or the sketch cannot take the value,
+/// the design stays as it was and why is said. Its constraint's id.
+pub fn dimension_at(app: &mut SolveApp, entities: &[serde_json::Value], text: &str, angle: bool) -> Result<String, String> {
+    let sketch = open(app).ok_or_else(|| solidcraft_ui_text::tr("vr.sketch_dimension_gone").to_string())?;
+    let mark = checkpoint(app)?;
+    let made = apply(app, sketch, entities, false, Some(text)).and_then(|(constraint, _)| match dimension_is_angle(app, &constraint) {
+        Some(is) if is == angle => Ok(constraint),
+        Some(true) => Err(solidcraft_ui_text::tr("vr.spoken_wants_angle").to_string()),
+        _ => Err(solidcraft_ui_text::tr("vr.spoken_wants_length").to_string()),
+    });
+    match made {
+        Ok(constraint) => {
+            forget(app, mark);
+            Ok(constraint)
+        }
+        Err(why) => {
+            let mark = again(app, mark)?;
+            forget(app, mark);
+            Err(why)
+        }
+    }
+}
+
+/// The open sketch's dimension `constraint` given the value `text` (as typed into it: "33 mm",
+/// "45"), through `parameters.change`, one undo step, and the sketch solves at it. What refused
+/// it, as the hand is told.
+pub fn type_value(app: &mut SolveApp, constraint: &str, text: &str) -> Result<(), String> {
+    let gone = || solidcraft_ui_text::tr(Refused::Gone.words()).to_string();
+    let param = {
+        let sk = app.session.doc.sketch(open(app).ok_or_else(gone)?).map_err(|_| gone())?;
+        let c = sk.constraints.iter().find(|c| c.id == constraint).ok_or_else(gone)?;
+        c.param.clone().filter(|_| !c.driven).ok_or_else(|| solidcraft_ui_text::tr(Refused::Driven.words()).to_string())?
+    };
+    app.run("parameters.change", json!({"name": param, "expression": text})).map(|_| ()).map_err(|e| crate::friendly_error("parameters.change", &e))
 }
 
 /// What a `kind` of value written `text` holds as typed, and how big its unit is: a plain number
@@ -2211,6 +2560,66 @@ pub struct Centre {
     pub colour: egui::Color32,
     /// The point, or its circle or arc, is selected (or picked in the open dialog).
     pub selected: bool,
+    /// The point is selected or a selected curve's (an end of it, its centre): drawn in the
+    /// selection's colour, as its curve is.
+    pub tinted: bool,
+    /// The point is an open end of a profile curve (`solidcraft_sketch::loose_ends`): the
+    /// window rings it in the warning colour.
+    pub open: bool,
+}
+
+/// The open sketch's points as the headset draws them: the centres and the selected points
+/// ([`centres`]), then every other point the window shows (a line's ends, a corner), each with
+/// whether it is an open end. The window paints its points on its own picture, which the headset
+/// does not show.
+pub fn points_shown(app: &SolveApp) -> Vec<Centre> {
+    let mut out = centres(app);
+    let Some(sketch) = open(app) else { return out };
+    let state = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = state.sketch(sketch) else { return out };
+    let sk = &ss.sketch;
+    if sk.view.hide_points {
+        return out;
+    }
+    let t = solidcraft_theme::Tokens::get();
+    let locked = sk.locked_points();
+    let conflict = crate::viewport::Conflict::of(app, sk, &ss.report);
+    let visible = solidcraft_engine::view::SketchPointVisibility::new(sk);
+    // The points of the selected curves: in the selection's colour with them.
+    let of_selected: Vec<usize> = app
+        .highlighted()
+        .iter()
+        .filter_map(|item| match item {
+            Sel::SketchCurve { id, sketch: owner } if owner.is_none_or(|owner| owner == sketch) => sk.curves.get(sk.curve_index(id)?),
+            _ => None,
+        })
+        .flat_map(|curve| curve.kind.point_ids())
+        .collect();
+    let index_of = |id: &str| sk.points.iter().position(|p| p.id == id);
+    for centre in &mut out {
+        let k = index_of(&centre.id);
+        centre.tinted = centre.selected || k.is_some_and(|k| of_selected.contains(&k));
+        centre.open = k.is_some_and(|k| ss.ends.open.contains(&k));
+    }
+    for (k, p) in sk.points.iter().enumerate() {
+        if p.id == "origin" || out.iter().any(|c| c.id == p.id) || !visible.takes(p) || (sk.view.hide_projected && p.link.is_some()) {
+            continue;
+        }
+        let colour = if conflict.point(k) {
+            t.sketch_conflict
+        } else if p.link.is_none() && locked.get(k).copied().unwrap_or(false) {
+            t.sketch_locked
+        } else if ss.report.point_determined.get(k).copied().unwrap_or(false) {
+            t.sketch_point
+        } else {
+            t.sketch_point_free
+        };
+        let at = point(ss.plane.to_world(p.pos));
+        if at.iter().all(|v| v.is_finite()) {
+            out.push(Centre { id: p.id.clone(), at, colour, selected: false, tinted: of_selected.contains(&k), open: ss.ends.open.contains(&k) });
+        }
+    }
+    out
 }
 
 /// The centres of the open sketch's circles and arcs, as the window draws its sketch points
@@ -2269,7 +2678,7 @@ pub fn centres(app: &SolveApp) -> Vec<Centre> {
         };
         let at = point(ss.plane.to_world(p.pos));
         if at.iter().all(|v| v.is_finite()) {
-            out.push(Centre { id: p.id.clone(), at, colour, selected: selected.contains(&c) });
+            out.push(Centre { id: p.id.clone(), at, colour, selected: selected.contains(&c), tinted: selected.contains(&c), open: false });
         }
     }
     // Any other point selected (a corner, a line's end): drawn the same way while it is, so a
@@ -2292,7 +2701,7 @@ pub fn centres(app: &SolveApp) -> Vec<Centre> {
         };
         let at = point(ss.plane.to_world(p.pos));
         if at.iter().all(|v| v.is_finite()) {
-            out.push(Centre { id: p.id.clone(), at, colour, selected: true });
+            out.push(Centre { id: p.id.clone(), at, colour, selected: true, tinted: true, open: false });
         }
     }
     out

@@ -32,6 +32,12 @@ pub fn use_app_dirs(data: PathBuf, cache: PathBuf) -> bool {
     APP_DIRS.set((data, cache)).is_ok()
 }
 
+/// The data folder a host named with [`use_app_dirs`], where it keeps its preferences; `None`
+/// where none was named (the desktop, the command line), whose folders come from the environment.
+pub fn named_data_dir() -> Option<PathBuf> {
+    APP_DIRS.get().map(|(data, _)| data.clone())
+}
+
 /// An environment variable naming a folder; an empty one names none.
 fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|d| !d.is_empty()).map(PathBuf::from)

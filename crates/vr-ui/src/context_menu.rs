@@ -18,7 +18,7 @@ use solidcraft_ui_egui::vr_context_menu::{Kind, Row};
 use solidcraft_vr::{tool_picker, tune};
 use solidcraft_xr::input::{Hand, HandInput};
 
-use super::{control_mode, controllers, laser_tip, switches, window_frame};
+use super::{control_mode, controllers, laser_tip, quick_tools, sketch_draw, sketch_edit, switches, window_frame};
 
 /// How long after the last change the tuning file is written (seconds).
 const WRITE_AFTER: f64 = 1.0;
@@ -34,10 +34,16 @@ pub(crate) enum Context {
     /// The right laser's end in a sketch: the tool's figure, and the dashes for the tools of its
     /// kind.
     Laser,
+    /// A finished sketch under the right laser with nothing open: what a press on it becomes (a
+    /// pull into Extrude, a drawing, the sketch opened).
+    Sketches,
+    /// An open sketch with the Select tool in hand: its relations' glyphs, what the point drawn
+    /// or dragged snaps to and how that is shown, and the microphone's button.
+    Relations,
 }
 
 impl Context {
-    const ALL: [Context; 3] = [Context::Picker, Context::Windows, Context::Laser];
+    const ALL: [Context; 5] = [Context::Picker, Context::Windows, Context::Laser, Context::Sketches, Context::Relations];
 
     /// What the menu knows it by.
     fn key(self) -> &'static str {
@@ -45,6 +51,8 @@ impl Context {
             Context::Picker => "picker",
             Context::Windows => "windows",
             Context::Laser => "laser",
+            Context::Sketches => "sketches",
+            Context::Relations => "relations",
         }
     }
 
@@ -54,6 +62,8 @@ impl Context {
             Context::Picker => "vr.context_picker",
             Context::Windows => "vr.context_windows",
             Context::Laser => "vr.context_laser",
+            Context::Sketches => "vr.context_sketches",
+            Context::Relations => "vr.context_relations",
         }
     }
 
@@ -169,6 +179,12 @@ fn entries(context: Context) -> Vec<Entry> {
             },
             Entry { name: "solidcraft_vr_ui::switches::LASER_OVER", label: "vr.context_laser_over", default: switches::LASER_OVER, kind: Kind::Toggle },
             Entry {
+                name: "solidcraft_vr_ui::laser_tip::LASER_HIDDEN_LIGHTER",
+                label: "vr.context_laser_lighter",
+                default: laser_tip::LASER_HIDDEN_LIGHTER,
+                kind: number(0.0, 1.0, 0.05),
+            },
+            Entry {
                 name: "solidcraft_vr_ui::controllers::CONTROLLER_HIDDEN_OPACITY",
                 label: "vr.context_controller_hidden",
                 default: controllers::CONTROLLER_HIDDEN_OPACITY,
@@ -179,6 +195,153 @@ fn entries(context: Context) -> Vec<Entry> {
                 label: "vr.context_back_hold",
                 default: control_mode::BACK_HOLD_SECONDS,
                 kind: number(0.1, 1.0, 0.05),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::quick_tools::FAVOURITE_TOOLS",
+                label: "vr.context_favourite_tools",
+                default: quick_tools::FAVOURITE_TOOLS,
+                kind: Kind::Toggle,
+            },
+        ],
+        Context::Sketches => vec![
+            Entry { name: "solidcraft_vr_ui::sketch_draw::PULL_METRES", label: "vr.context_pull_metres", default: sketch_draw::PULL_METRES, kind: number(0.002, 0.1, 0.001) },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_draw::OPEN_SKETCH_DEGREES",
+                label: "vr.context_open_sketch_degrees",
+                default: sketch_draw::OPEN_SKETCH_DEGREES,
+                kind: number(0.5, 15.0, 0.25),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_draw::SKETCH_ENTER_FULL",
+                label: "vr.context_sketch_enter_full",
+                default: sketch_draw::SKETCH_ENTER_FULL,
+                kind: number(0.7, 1.0, 0.01),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::SKETCH_EDIT_TRIGGER_SECONDS",
+                label: "vr.context_sketch_enter_hold",
+                default: super::SKETCH_EDIT_TRIGGER_SECONDS,
+                kind: number(0.0, 3.0, 0.05),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_draw::PULL_IN_SKETCH",
+                label: "vr.context_pull_in_sketch",
+                default: sketch_draw::PULL_IN_SKETCH,
+                kind: Kind::Toggle,
+            },
+            Entry {
+                name: "solidcraft_vr_ui::SKETCH_ENTER_STILL_DEGREES",
+                label: "vr.context_sketch_enter_still_degrees",
+                default: super::SKETCH_ENTER_STILL_DEGREES,
+                kind: number(0.5, 15.0, 0.25),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::SKETCH_ENTER_STILL_METRES",
+                label: "vr.context_sketch_enter_still_metres",
+                default: super::SKETCH_ENTER_STILL_METRES,
+                kind: number(0.002, 0.1, 0.001),
+            },
+        ],
+        Context::Relations => vec![
+            Entry { name: "solidcraft_vr_ui::sketch_edit::GLYPHS_NEAR_ONLY", label: "vr.context_glyphs_near_only", default: sketch_edit::GLYPHS_NEAR_ONLY, kind: Kind::Toggle },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::GLYPHS_NEAR_RADIUS",
+                label: "vr.context_glyphs_near_radius",
+                default: sketch_edit::GLYPHS_NEAR_RADIUS,
+                kind: number(0.01, 0.5, 0.005),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::GLYPH_HOVER_SCALE",
+                label: "vr.context_glyph_hover_scale",
+                default: sketch_edit::GLYPH_HOVER_SCALE,
+                kind: number(1.0, 3.0, 0.05),
+            },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::GLYPH_RAY_EASE", label: "vr.context_glyph_ray_ease", default: sketch_edit::GLYPH_RAY_EASE, kind: number(0.2, 2.0, 0.05) },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::GLYPH_SIZE", label: "vr.context_glyph_size", default: sketch_edit::GLYPH_SIZE, kind: number(0.004, 0.03, 0.001) },
+            Entry { name: "solidcraft_vr_ui::laser_tip::SNAP_GUIDES", label: "vr.context_snap_guides", default: laser_tip::SNAP_GUIDES, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::laser_tip::SNAP_GUIDE_WIDTH", label: "vr.context_snap_guide_width", default: laser_tip::SNAP_GUIDE_WIDTH, kind: number(0.1, 3.0, 0.05) },
+            Entry { name: "solidcraft_vr_ui::SNAP_GRID_PULL", label: "vr.context_snap_grid_pull", default: super::SNAP_GRID_PULL, kind: number(0.1, 1.0, 0.02) },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_draw::SNAP_ANGLE_DEGREES",
+                label: "vr.context_snap_angle",
+                default: sketch_draw::SNAP_ANGLE_DEGREES,
+                kind: number(0.0, 45.0, 1.0),
+            },
+            Entry { name: "solidcraft_vr_ui::sketch_draw::ALIGN_ANYWHERE", label: "vr.context_align_anywhere", default: sketch_draw::ALIGN_ANYWHERE, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::DRAG_ALIGN", label: "vr.context_drag_align", default: sketch_edit::DRAG_ALIGN, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::DRAG_READOUT", label: "vr.context_drag_readout", default: sketch_edit::DRAG_READOUT, kind: Kind::Toggle },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::SKETCH_SELECTED_COLOUR",
+                label: "vr.context_sketch_selected",
+                default: sketch_edit::SKETCH_SELECTED_COLOUR,
+                kind: Kind::Colour,
+            },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::SKETCH_HOVER_COLOUR", label: "vr.context_sketch_hover", default: sketch_edit::SKETCH_HOVER_COLOUR, kind: Kind::Colour },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::SKETCH_POINTS", label: "vr.context_sketch_points", default: sketch_edit::SKETCH_POINTS, kind: Kind::Toggle },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::SKETCH_POINT_SHADE",
+                label: "vr.context_point_shade",
+                default: sketch_edit::SKETCH_POINT_SHADE,
+                kind: Kind::Choice { labels: sketch_edit::POINT_SHADES },
+            },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::OPEN_ENDS", label: "vr.context_open_ends", default: sketch_edit::OPEN_ENDS, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::sketch_draw::SELECT_STROKE", label: "vr.context_select_stroke", default: sketch_draw::SELECT_STROKE, kind: Kind::Toggle },
+            Entry {
+                name: "solidcraft_vr_ui::relation_popup::POPUP_ICON",
+                label: "vr.context_popup_icon",
+                default: crate::relation_popup::POPUP_ICON,
+                kind: Kind::Number { min: 0.02, max: 0.12, step: 0.005 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_popup::POPUP_STEP",
+                label: "vr.context_popup_step",
+                default: crate::relation_popup::POPUP_STEP,
+                kind: Kind::Number { min: 0.01, max: 0.08, step: 0.0025 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_popup::POPUP_ARM",
+                label: "vr.context_popup_arm",
+                default: crate::relation_popup::POPUP_ARM,
+                kind: Kind::Number { min: 0.0, max: 0.6, step: 0.05 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_popup::POPUP_FOLLOW",
+                label: "vr.context_popup_follow",
+                default: crate::relation_popup::POPUP_FOLLOW,
+                kind: Kind::Number { min: 0.0, max: 1.0, step: 0.05 },
+            },
+            Entry { name: "solidcraft_vr_ui::relation_popup::POPUP_GROUND", label: "vr.context_popup_ground", default: crate::relation_popup::POPUP_GROUND, kind: Kind::Colour },
+            Entry {
+                name: "solidcraft_vr_ui::relation_popup::POPUP_GROUND_ALPHA",
+                label: "vr.context_popup_alpha",
+                default: crate::relation_popup::POPUP_GROUND_ALPHA,
+                kind: Kind::Number { min: 0.0, max: 1.0, step: 0.05 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::POINT_DOT_SCALE",
+                label: "vr.context_point_dot",
+                default: sketch_edit::POINT_DOT_SCALE,
+                kind: number(0.1, 2.0, 0.05),
+            },
+            Entry { name: "solidcraft_vr_ui::sketch_draw::TRIM_HOLD", label: "vr.context_trim_hold", default: sketch_draw::TRIM_HOLD, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::sketch_draw::TRIM_HOLD_DRAWS", label: "vr.context_trim_hold_draws", default: sketch_draw::TRIM_HOLD_DRAWS, kind: Kind::Toggle },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_draw::TRIM_DELETE_TINT",
+                label: "vr.context_trim_delete_tint",
+                default: sketch_draw::TRIM_DELETE_TINT,
+                kind: number(0.0, 1.0, 0.05),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::DRAG_READOUT_LETTERS",
+                label: "vr.context_drag_readout_letters",
+                default: sketch_edit::DRAG_READOUT_LETTERS,
+                kind: number(0.003, 0.02, 0.0005),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::control_mode::MIC_HOLD_SECONDS",
+                label: "vr.context_mic_hold",
+                default: control_mode::MIC_HOLD_SECONDS,
+                kind: number(0.05, 1.0, 0.01),
             },
         ],
     }
@@ -198,6 +361,13 @@ pub(crate) struct Around {
     /// A sketch is drawn in (or the Origin widget's plane is ready for one): the right laser
     /// carries the tool in hand.
     pub sketch: bool,
+    /// Nothing is open and the right laser is on a finished sketch.
+    pub on_sketch: bool,
+    /// In that sketch the Select tool is in hand (no drawing tool).
+    pub selecting: bool,
+    /// A hand's ray is on the Options window (which shows the menu): the left stick is the
+    /// menu's then, and whatever else it is (undo and redo) the rest of the time.
+    pub on_options: bool,
 }
 
 /// What a frame of the menu asks of the session.
@@ -246,8 +416,12 @@ impl ContextMenu {
                     Context::Picker
                 } else if around.on_window {
                     Context::Windows
+                } else if around.sketch && around.selecting {
+                    Context::Relations
                 } else if around.sketch {
                     Context::Laser
+                } else if around.on_sketch {
+                    Context::Sketches
                 } else {
                     self.last
                 };
@@ -263,7 +437,9 @@ impl ContextMenu {
             hand.menu = false;
         }
         if app.services.vr_context.shown {
-            let stick = std::mem::replace(&mut hand.stick, [0.0; 2]);
+            // The stick is the menu's while a ray is on its window; off it, it is at rest to the
+            // menu and what it ever is to everything else.
+            let stick = if around.on_options { std::mem::replace(&mut hand.stick, [0.0; 2]) } else { [0.0; 2] };
             // Another context picked in the menu.
             if let Some(context) = app.services.vr_context.chosen.take().as_deref().and_then(Context::of) {
                 self.fill(app, context);
@@ -291,6 +467,7 @@ impl ContextMenu {
         let menu = &mut app.services.vr_context;
         menu.contexts = Context::ALL.into_iter().map(|c| (c.key().to_string(), solidcraft_ui_text::tr(c.label()).to_string())).collect();
         menu.context = context.key().to_string();
+        menu.page = false;
         menu.rows = entries(context)
             .into_iter()
             .map(|e| Row {
@@ -324,6 +501,7 @@ mod tests {
                     Kind::Number { min, max, step } => assert!(min < max && step > 0.0 && (min..=max).contains(&row.default), "{}", row.name),
                     Kind::Toggle => assert!(row.default == 0.0 || row.default == 1.0, "{}", row.name),
                     Kind::Colour => {}
+                    Kind::Choice { labels } => assert!(row.default >= 0.0 && (row.default as usize) < labels.len(), "{}", row.name),
                 }
             }
         }

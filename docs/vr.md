@@ -42,7 +42,7 @@ that); every one is a setting (Preferences › XR › VR, below), applied at onc
 | Right menu button (on a controller that has one for apps) | Nothing. |
 | Right A, while a tool's dialog with an OK is open | Confirm: runs the dialog's OK. The feature is made and the tool closes; an OK the dialog refuses leaves it open, saying why (below). |
 | Right A, otherwise | The tool arc, held: the tab's tools in a row in front of the hand; move along it, raise or lower the hand (or tilt the controller) for the columns above and below a tool, let go to start the one under it. |
-| Right B | Back: cancels the open dialog, or else stops the running tool; with neither, nothing (it undoes nothing; below). While the Browser menu is open: closes it, and nothing else. |
+| Right B | Back: cancels the open dialog, or else stops the running tool; with neither, nothing (it undoes nothing; below). While the Browser menu is open: closes it, and nothing else. With something selected (and B nothing else's), a tap clears the selection and a hold of 0.3 s deletes it, the right grip held or not ("Deleting with B", below). In a sketch with nothing selected, held 0.3 s it finishes the sketch. |
 | Left menu (three lines), while the tool arc is open | Arrange the tool arc; again, keep the layout and close it (below). |
 | Left Y | Undo: the last step undone, one a press (held, it undoes no more). While the right trigger draws a shape it is the drawing's instead: the drawing tool before ("Drawing a sketch", below), and nothing is undone. |
 | Left X | While the Browser menu is open: accepts what the left hand is on (a row's button is pressed, an item selected), and nothing else reads it. While the right trigger draws a shape: the next drawing tool ("Drawing a sketch", below). Otherwise left free, but for the X above. Redo is in the belt's Edit (with Undo), and can be given a button in Preferences. |
@@ -64,6 +64,27 @@ the tools window.
 | A sketch is open, no tool | The tool arc: the sketch's tools, Finish Sketch among them | Nothing |
 | Nothing is open | The tool arc | Nothing |
 | The hand holds the tool arc open | The arc's own: arranging, picks a tool up and drops it | The arc's own: arranging, takes a tool out |
+| Something is selected, and none of the above takes B | The tool arc | A tap clears the selection; held 0.3 s, deletes it ("Deleting with B", below) |
+| The headset asks whether to delete more than the selection | Deletes | Keeps everything |
+
+**Deleting with B.** With something selected (by the trigger, a box or line selection, or the
+grab sphere's grip) and B nothing else's (no dialog, menu, tool arc, list at the laser, shape
+under way or tool running), the right B acts as it is let go: a tap (let go within 0.3 s) clears
+the selection, a hold of 0.3 s deletes it, once, whether the right grip is held or not. In an
+open sketch the delete is the window's (`sketch.delete`, one undo step). In the model it is the
+desktop's Delete with its check first: where deleting would take more than what is selected (the
+features that depend on it), the right hand says what and "A deletes, B keeps", and waits. In a
+sketch with nothing selected, B held 0.3 s finishes the sketch (as the left Y does), and the left
+grip with B holds the Trim tool only while nothing is selected. The hold time is on the context
+menu ("Hold B to delete the selection or finish the sketch").
+
+**Control layout.** Options › Control layout (at the bottom of the page list, also on the
+context menu) shows both controllers in line drawings at the window's sides, and between them,
+for each button, the trigger, the grip and the stick, what it does now, how (press, hold, drag,
+with another button held) and its live reading. Across the top, the contexts the session is in
+(the model or a sketch, the tool, a menu), the innermost lit; under each controller's name, what
+that hand's pointer is on or holds (a window, a sketch element, a handle being pulled; "Pointer
+free" otherwise). The labels keep their places as the contexts change, so nothing jumps.
 
 Confirm is the dialog's own OK (Dialog OK, `ui.dialog_ok`, which runs OK as Enter does on the
 desktop), run by the dialog in the window's next frame: what it checks, what it refuses and the

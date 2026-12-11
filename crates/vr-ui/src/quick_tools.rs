@@ -51,6 +51,17 @@ const QUICK_WRAP: f64 = 1.0;
 const QUICK_SHOWN_SECONDS: f64 = 1.5;
 const QUICK_POP_SECONDS: f64 = 0.1;
 
+/// At 1 the favourite tools are there where the settings turn them on; at 0 they are put away
+/// whatever the settings say: no slide, no double click, no ring of them. Put away for now: a
+/// thumb sliding over the sensors is not how they are to be picked (the context menu's "Laser
+/// tools" brings them back).
+pub(crate) const FAVOURITE_TOOLS: f64 = 0.0;
+
+/// Whether the favourite tools are there at all ([`FAVOURITE_TOOLS`]).
+pub(crate) fn offered() -> bool {
+    solidcraft_vr::tune!(FAVOURITE_TOOLS) > 0.5
+}
+
 /// The favourites out of the box.
 const FIRST: [&str; QUICK_TOOLS] = [bridge::LINE, "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point"];
 

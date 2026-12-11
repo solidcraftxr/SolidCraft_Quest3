@@ -476,6 +476,42 @@ fn history_boards(history: &History, out: &mut [Option<Board>], first: usize) {
     }
 }
 
+/// A list alone (`Menu::open_list`'s `menu`, this frame's `cards` of it) into `out` from `first`
+/// on, in the menu's own rows and marks: for a list that shows only while neither the menu nor
+/// the History list does (the sketch pick list, `sketch_pick`). Each row a Browser row with
+/// `icon` and its words of `labels`, the one the hand is on lit.
+pub(crate) fn list_boards(menu: &Menu, cards: &[Card], labels: &[&str], icon: Option<&'static str>, out: &mut [Option<Board>], first: usize) {
+    let t = solidcraft_theme::Tokens::get();
+    let [right, up, _] = menu.frame().axes;
+    let on_face = |text: String, at: [f64; 3], height: f64, look: sign::Look| Board {
+        text,
+        at,
+        height: Some(height),
+        factor: 1.0,
+        look,
+        fill: t.nav_tip,
+        ink: t.nav_tip_ink,
+        bend: None,
+        axes: Some([right, up]),
+    };
+    let mut put = |slot: usize, board: Board| {
+        if let Some(place) = out.get_mut(first + slot) {
+            *place = Some(board);
+        }
+    };
+    for card in cards {
+        match card.part {
+            Part::Item(i) => {
+                let Some(label) = labels.get(i) else { continue };
+                let look = sign::Look::BrowserRow { icon, eye: None, lit: card.lit, picked: false, fade: 100 };
+                put(ROWS + i % ROW_SLOTS, on_face((*label).to_string(), card.at, card.height, look));
+            }
+            Part::More { up: above } => put(MORE + usize::from(!above), on_face(String::new(), card.at, card.height, sign::Look::BrowserMore { up: above })),
+            _ => {}
+        }
+    }
+}
+
 /// The History list's one column, as the menu asks for it (a quiet row where there is no step).
 struct HistoryList(usize);
 

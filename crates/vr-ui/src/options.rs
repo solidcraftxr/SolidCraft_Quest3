@@ -257,6 +257,12 @@ impl Options {
         self.pages.context_shown()
     }
 
+    /// Whether it shows the Control layout view (`vr_control_layout`): the session works out
+    /// what the inputs do only while it does.
+    pub fn layout_shown(&self) -> bool {
+        self.place.is_some() && self.pages.layout_shown()
+    }
+
     /// Whether it shows the reference view (`vr_pictures`) in place of the Preferences pages.
     pub fn reference_shown(&self) -> bool {
         self.pages.reference_shown()
@@ -278,6 +284,12 @@ impl Options {
         if self.pages.context_shown() && !belt.options {
             app.services.vr_context.shown = false;
         }
+        // Controller inputs… pressed on the context menu's VR settings, or Control layout on the
+        // menu: the view takes the window from the menu.
+        if self.pages.context_shown() && (app.services.vr_controller_inputs.open || app.services.vr_control_layout.open) {
+            app.services.vr_context.shown = false;
+            belt.summon_options = true;
+        }
         match (app.services.vr_context.shown, self.pages.context_shown()) {
             (true, false) => {
                 self.before_context = Some((belt.options, self.place, self.frame.size()));
@@ -289,8 +301,10 @@ impl Options {
                 self.summon_context = false;
                 let (open, place, size) = self.before_context.take().unwrap_or((false, None, POINTS));
                 self.frame.free(POINTS, size);
-                belt.options = open;
-                if open && place.is_some() {
+                // Options taken on the belt meanwhile (`summon_options`) opens the pages in
+                // front of the user, whatever the window was before the menu.
+                belt.options = open || belt.summon_options;
+                if open && place.is_some() && !belt.summon_options {
                     self.place = place;
                 }
             }
@@ -305,6 +319,14 @@ impl Options {
         // in this window: opened in front of the user where it was closed, else where it stands.
         if std::mem::take(&mut app.services.vr_controller_inputs.open) {
             self.pages.show_inputs();
+            if !belt.options {
+                belt.options = true;
+                belt.summon_options = true;
+            }
+        }
+        // Control layout (on the context menu) shows what the controllers' inputs do the same way.
+        if std::mem::take(&mut app.services.vr_control_layout.open) {
+            self.pages.show_layout();
             if !belt.options {
                 belt.options = true;
                 belt.summon_options = true;
@@ -329,6 +351,7 @@ impl Options {
             }
             // Options on the belt opens it on the Preferences pages again.
             self.pages.close_inputs();
+            self.pages.close_layout();
             self.pages.close_reference();
             self.frame.stands = None;
             return;

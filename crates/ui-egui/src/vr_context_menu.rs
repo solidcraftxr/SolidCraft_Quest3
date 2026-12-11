@@ -38,6 +38,8 @@ pub enum Kind {
     Toggle,
     /// A colour, as the number 0xRRGGBB.
     Colour,
+    /// One of a few, by its place among them (0, 1, ...): their names' messages, in a dropdown.
+    Choice { labels: &'static [&'static str] },
 }
 
 /// One setting of the menu.
@@ -69,6 +71,10 @@ pub struct Shared {
     pub edited: bool,
     /// Another context was picked in the menu: the session fills its rows.
     pub chosen: Option<String>,
+    /// The VR settings show in place of a context's rows: Preferences' XR page, which the
+    /// headset's Options window leaves to this menu (`vr_options::LEFT_OUT`). The ray changes
+    /// them; the stick is no part of it.
+    pub page: bool,
     /// The stick is held up or down (it stepped), and how long until it steps again.
     moved: bool,
     repeat: f64,
@@ -86,7 +92,7 @@ impl Shared {
     /// or flipped a switch (a tick for the hand).
     pub fn step(&mut self, stick: [f32; 2], dt: f64) -> bool {
         let (x, y) = (f64::from(stick[0]), f64::from(stick[1]));
-        if !(x.is_finite() && y.is_finite() && dt.is_finite()) || self.rows.is_empty() {
+        if !(x.is_finite() && y.is_finite() && dt.is_finite()) || self.rows.is_empty() || self.page {
             return false;
         }
         let dt = dt.clamp(0.0, 0.1);
@@ -128,6 +134,15 @@ impl Shared {
                         (row.value, self.edited, ticked) = (f64::from(u8::from(on)), true, true);
                     }
                 }
+                // The next or the one before, once a push.
+                Kind::Choice { labels } if !self.flicked && x.abs() > MOVE_AT && !labels.is_empty() => {
+                    self.flicked = true;
+                    let last = (labels.len() - 1) as f64;
+                    let value = (row.value.round() + x.signum()).clamp(0.0, last);
+                    if value != row.value {
+                        (row.value, self.edited, ticked) = (value, true, true);
+                    }
+                }
                 _ => {}
             }
         }
@@ -147,6 +162,29 @@ fn decimals(step: f64) -> usize {
 fn rgb(value: f64) -> [u8; 3] {
     let packed = if value.is_finite() { value.clamp(0.0, f64::from(0x00FF_FFFFu32)) as u32 } else { 0 };
     [(packed >> 16) as u8, (packed >> 8) as u8, packed as u8]
+}
+
+/// `text` on one line in `rect`, cut off where the rect ends. Longer than the rect, a press on it
+/// dragged across slides it along so all of it can be read (how far is kept for `id` while the
+/// menu lives); dragged up or down, the list it is in scrolls as it does under any other press.
+fn sliding_text(ui: &mut egui::Ui, id: egui::Id, rect: egui::Rect, text: &str, font: egui::FontId, ink: egui::Color32) {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, ink);
+    let over = (galley.size().x - rect.width()).max(0.0);
+    let mut slid = 0.0;
+    if over > 0.0 && rect.is_positive() {
+        let response = ui.interact(rect, id, Sense::drag());
+        slid = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
+        if response.dragged() {
+            let by = response.drag_delta();
+            slid -= by.x;
+            if by.y != 0.0 {
+                ui.scroll_with_delta_animation(vec2(0.0, by.y), egui::style::ScrollAnimation::none());
+            }
+        }
+        slid = if slid.is_finite() { slid.clamp(0.0, over) } else { 0.0 };
+        ui.data_mut(|d| d.insert_temp(id, slid));
+    }
+    ui.painter_at(rect).galley(egui::pos2(rect.left() - slid, rect.center().y - galley.size().y * 0.5), galley, ink);
 }
 
 /// The menu into `ui` (the whole Options window): its title, the contexts there are, and the
@@ -169,22 +207,44 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let body = rect.with_min_y(title.bottom() + t.space_4).shrink2(vec2(t.space_8, t.space_4));
     let mut area = ui.new_child(egui::UiBuilder::new().id_salt("sc_vr_context").max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
     area.set_clip_rect(body);
-    // The contexts, the shown one lit: another picked is asked of the session.
+    // The contexts, the shown one lit: another picked is asked of the session. After them the
+    // VR settings, which are no context's: all of Preferences' XR page; and Control layout, which
+    // shows what the controllers' inputs do in the menu's place (`vr_control_layout`).
     let mut chosen = None;
+    let mut page = menu.page;
+    let mut layout = false;
     area.horizontal_wrapped(|ui| {
         for (key, label) in &menu.contexts {
-            let on = *key == menu.context;
+            let on = *key == menu.context && !page;
             let tab = ui.selectable_label(on, label.as_str());
             crate::scenario::publish_target(&format!("vr_context:context:{key}"), tab.rect);
             if tab.clicked() && !on {
                 chosen = Some(key.clone());
             }
         }
+        let tab = ui.selectable_label(page, solidcraft_ui_text::tr("vr.context_vr_settings"));
+        crate::scenario::publish_target("vr_context:vr_settings", tab.rect);
+        if tab.clicked() {
+            page = true;
+        }
+        let tab = ui.selectable_label(false, solidcraft_ui_text::tr("vr.layout_open"));
+        crate::scenario::publish_target("vr_context:control_layout", tab.rect);
+        layout = tab.clicked();
     });
-    if chosen.is_some() {
-        menu.chosen = chosen;
+    if layout {
+        app.services.vr_control_layout.open = true;
     }
+    let menu = &mut app.services.vr_context;
+    if chosen.is_some() {
+        (menu.chosen, page) = (chosen, false);
+    }
+    menu.page = page;
     area.add_space(t.space_4);
+    if page {
+        crate::vr_options::page_in(app, &mut area, crate::prefs::PAGE_XR);
+        return;
+    }
+    let menu = &mut app.services.vr_context;
     let follow = std::mem::take(&mut menu.follow);
     let focus = menu.focus;
     let mut edited = None;
@@ -224,6 +284,12 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     line.checkbox(&mut on, "");
                     row.value = f64::from(u8::from(on));
                 }
+                Kind::Choice { labels } => {
+                    let names: Vec<&str> = labels.iter().map(|label| solidcraft_ui_text::tr(*label)).collect();
+                    let mut chosen = if row.value.is_finite() { row.value.round().max(0.0) as usize } else { 0 }.min(names.len().saturating_sub(1));
+                    crate::ui_kit::dropdown(&mut line, &format!("sc_vr_context_choice_{}", row.key), &mut chosen, &names);
+                    row.value = chosen as f64;
+                }
                 Kind::Colour => {
                     let mut colour = rgb(row.value);
                     line.color_edit_button_srgb(&mut colour);
@@ -232,7 +298,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             }
             let name = line.available_rect_before_wrap();
             let ink = if i == focus { t.form_primary } else { t.form_ink };
-            line.painter_at(name).text(name.left_center(), egui::Align2::LEFT_CENTER, row.label.as_str(), egui::FontId::proportional(t.font_label), ink);
+            sliding_text(&mut line, egui::Id::new(("sc_vr_context_name", row.key.as_str())), name, row.label.as_str(), egui::FontId::proportional(t.font_label), ink);
             if row.value != before && row.value.is_finite() {
                 edited = Some(i);
             } else if !row.value.is_finite() {

@@ -93,7 +93,7 @@ const DASH_GAP: f64 = 0.002;
 const CENTRE_HALF: f64 = 0.0015;
 const CENTRE_RING: f64 = 0.0035;
 const RING_SEGMENTS: usize = 10;
-const MAX_CENTRES: usize = 64;
+const MAX_CENTRES: usize = 400;
 
 /// The sketch's origin: its X and Y arrows' length in the room whatever the model's scale, their
 /// heads' length and how far off the shaft they spread (radians), and half their width (metres).
@@ -112,11 +112,19 @@ const ORIGIN_NORMAL_SHARE: f64 = 1.0 / 3.0;
 /// sphere it is reached (a share of its side, as the window's pointer reaches its glyphs), at
 /// most so many standing at once (the nearest the head), and at most so many curves and points it
 /// ties lit with it.
-const GLYPH_SIZE: f64 = 0.01;
+pub(crate) const GLYPH_SIZE: f64 = 0.01;
 const GLYPH_REACH: f64 = 0.6;
 /// The Select tool's laser is on a glyph within this many times half its side of its middle (a
-/// ball round it, so it is as easy to hit from any side).
-const GLYPH_RAY_EASE: f64 = 1.3;
+/// ball round it, so it is as easy to hit from any side): under 1, the laser must be almost on
+/// it. The glyph it is on holds it to [`GLYPH_HOVER_SCALE`] times that, so it does not flicker.
+pub(crate) const GLYPH_RAY_EASE: f64 = 0.7;
+/// The glyph the laser or the sphere is on stands this many times its size.
+pub(crate) const GLYPH_HOVER_SCALE: f64 = 1.4;
+/// Over a half: only the relations near the hand stand, those within [`GLYPHS_NEAR_RADIUS`]
+/// (room metres) of where the right laser meets the sketch or of the grab sphere, and those that
+/// tie something selected or what the hand is on. Off: all of them stand.
+pub(crate) const GLYPHS_NEAR_ONLY: f64 = 0.0;
+pub(crate) const GLYPHS_NEAR_RADIUS: f64 = 0.06;
 pub(crate) const MAX_GLYPHS: usize = 32;
 const MAX_TIES: usize = 4;
 
@@ -138,14 +146,44 @@ const SKETCH_MODEL_TOUCH: f64 = 1.0;
 const SKETCH_GLYPHS: f64 = 1.0;
 const SNAP_MODEL_EDGES: f64 = 1.0;
 
+/// Whether only the relations near the hand stand now ([`GLYPHS_NEAR_ONLY`]).
+pub(crate) fn near_only() -> bool {
+    solidcraft_vr::tune!(GLYPHS_NEAR_ONLY) > 0.5
+}
+
+/// A relation's glyph's side in the room now ([`GLYPH_SIZE`], metres).
+pub(crate) fn glyph_size() -> f64 {
+    solidcraft_vr::tune!(GLYPH_SIZE)
+}
+
 /// Whether the snapping measures onto the model faces' edges now ([`SNAP_MODEL_EDGES`]), for the
 /// drawing (`sketch_draw`) and a drag alike.
 pub(crate) fn snap_model_edges() -> bool {
     solidcraft_vr::tune!(SNAP_MODEL_EDGES) > 0.5
 }
 
-/// The signs [`SketchEdit::boards`] puts up: the dimensions' values, then the relations' glyphs.
-pub(crate) const SLOTS: usize = MAX_DIMS + MAX_GLYPHS;
+/// The signs [`SketchEdit::boards`] puts up: the dimensions' values, then the relations' glyphs;
+/// and three more places after them, which the frame puts up: one ([`PENDING_GLYPH`]) for the
+/// glyph of the relation the line being drawn will get (`sketch_draw`), and two for where a
+/// dragged point is and how far it has gone ([`DRAG_COORDS`], [`DRAG_DELTA`]).
+pub(crate) const SLOTS: usize = MAX_DIMS + MAX_GLYPHS + 3;
+pub(crate) const PENDING_GLYPH: usize = MAX_DIMS + MAX_GLYPHS;
+pub(crate) const DRAG_COORDS: usize = PENDING_GLYPH + 1;
+pub(crate) const DRAG_DELTA: usize = PENDING_GLYPH + 2;
+
+/// While a point or a curve of the sketch is dragged, where it is (its x and y in the sketch)
+/// and under that how far it has gone lie on the sketch beside it (above a half), drawn over
+/// everything as the relations' glyphs are: white words outlined dark, the second line tinted
+/// ([`DRAG_DELTA_INK`]), their letters [`DRAG_READOUT_LETTERS`] tall (metres).
+pub(crate) const DRAG_READOUT: f64 = 1.0;
+pub(crate) const DRAG_READOUT_LETTERS: f64 = 0.006;
+/// White, a little gold (sRGB): the user's own choice for the line that says how far.
+pub(crate) const DRAG_DELTA_INK: [u8; 3] = [255, 236, 184];
+
+/// How tall the drag readout's letters are (metres), or `None` while it is off ([`DRAG_READOUT`]).
+pub(crate) fn drag_letters() -> Option<f64> {
+    (solidcraft_vr::tune!(DRAG_READOUT) > 0.5).then(|| solidcraft_vr::tune!(DRAG_READOUT_LETTERS).clamp(0.002, 0.05))
+}
 
 /// The most vertices [`SketchEdit::vertices`] makes: the dimensions' lines, three curves (the one
 /// the sphere is on and two picks), three dots, the centres (a square and a ring each), the
@@ -158,7 +196,8 @@ pub(crate) const MARK_VERTICES: usize = (CONTACT_SEGMENTS
     + MAX_DIMS * DIM_SEGMENTS
     + (3 + MAX_LIT) * CURVE_SEGMENTS
     + 3 * 2
-    + MAX_CENTRES * (1 + RING_SEGMENTS)
+    + MAX_CENTRES
+    + MAX_RINGS * RING_SEGMENTS
     + 3 * 3
     + MAX_GLYPHS
     + MAX_TIES * (CURVE_SEGMENTS + 2)
@@ -219,6 +258,11 @@ const ORIGIN_SNAP_DEGREES: f64 = 1.5;
 const ORIGIN_SNAP: f64 = 1.0;
 const DRAG_SNAP_CURVE_DEGREES: f64 = 1.0;
 const DRAG_SNAP_HOLD: f64 = 1.5;
+
+/// A drag that snaps onto other geometry and is on none lines its point up, level or plumb, with
+/// the sketch's points that stay where they are (above a half), within the curves' reach of it;
+/// a line from each shows it (`laser_tip::guides`). Letting go ties nothing for it.
+pub(crate) const DRAG_ALIGN: f64 = 1.0;
 
 /// The right hand's turn about the open sketch's normal while it drags, since it took hold: the
 /// twist part of the hand's turn about that axis, so tilting the hand other ways turns nothing.
@@ -333,6 +377,56 @@ const LIFT: f64 = 0.002;
 /// A point's dot: half its side for each metre between it and the head, within these (metres).
 const DOT_PER_METRE: f64 = 0.008;
 const DOT_HALF: std::ops::RangeInclusive<f64> = 0.003..=0.02;
+/// The open sketch's colours in the headset (0xRRGGBB, sRGB): what is selected (its curves, by
+/// the design view, and their points), and what the pointer or the sphere is on, drawn over the
+/// sketch's own a little thicker. What is neither keeps the sketch's own colours (blue until it
+/// is fully constrained).
+pub(crate) const SKETCH_SELECTED_COLOUR: f64 = 0xE0_40_6A as f64;
+pub(crate) const SKETCH_HOVER_COLOUR: f64 = 0xFF_A8_3C as f64;
+
+/// At 1 every point of the open sketch is drawn (a square at each line's end and corner, as the
+/// window paints them), not only the circles' and arcs' centres and the selected points.
+pub(crate) const SKETCH_POINTS: f64 = 1.0;
+
+/// A point's square beside its curve's colour: 0 lighter, 1 the same, 2 darker
+/// ([`POINT_SHADES`]), by [`POINT_SHADE_BY`] of the way to white or black.
+pub(crate) const SKETCH_POINT_SHADE: f64 = 0.0;
+pub(crate) const POINT_SHADES: &[&str] = &["vr.context_shade_lighter", "vr.context_shade_same", "vr.context_shade_darker"];
+const POINT_SHADE_BY: f32 = 0.35;
+
+/// At 1 an open end of the sketch's profile curves (an end no other curve meets) has a ring
+/// round it in the theme's warning colour, as the window draws one: its radius (room metres)
+/// and the most rings drawn (those and the selected points').
+pub(crate) const OPEN_ENDS: f64 = 1.0;
+const OPEN_RING: f64 = 0.004;
+const MAX_RINGS: usize = 96;
+
+/// The colour the number `packed` is (0xRRGGBB, sRGB).
+fn packed_colour(packed: f64) -> egui::Color32 {
+    let packed = if packed.is_finite() { packed.clamp(0.0, f64::from(0x00FF_FFFFu32)) as u32 } else { 0 };
+    egui::Color32::from_rgb((packed >> 16) as u8, (packed >> 8) as u8, packed as u8)
+}
+
+/// The colour the open sketch's selection is shown in ([`SKETCH_SELECTED_COLOUR`]).
+pub(crate) fn selected_colour() -> egui::Color32 {
+    packed_colour(solidcraft_vr::tune!(SKETCH_SELECTED_COLOUR))
+}
+
+/// A point's colour beside `colour`, its curve's (linear light): lighter, the same or darker
+/// ([`SKETCH_POINT_SHADE`]).
+fn point_shade(colour: [f32; 3]) -> [f32; 3] {
+    let toward = match solidcraft_vr::tune!(SKETCH_POINT_SHADE).round() as i64 {
+        0 => 1.0,
+        2 => 0.0,
+        _ => return colour,
+    };
+    colour.map(|c| c + (toward - c) * POINT_SHADE_BY)
+}
+
+/// How big a point's dot is drawn of that (the square on the point the sphere is on, on a pick,
+/// on what a relation ties): at 1 it was found too big over a rectangle's corner (the user,
+/// 2026-12-09).
+pub(crate) const POINT_DOT_SCALE: f64 = 0.5;
 
 /// What a frame gives the sketch editing ([`SketchEdit::step`]).
 pub(crate) struct Step<'a> {
@@ -365,6 +459,9 @@ pub(crate) struct Step<'a> {
     /// With the Select tool in hand, the right laser (where it starts and its way, the room): the
     /// relations' glyphs, drawn over everything, are picked on it first ([`glyph_on_ray`]).
     pub aim: Option<([f64; 3], [f64; 3])>,
+    /// Where the right laser meets the sketch's plane (the room), whatever tool is in hand: the
+    /// relations near it stand ([`GLYPHS_NEAR_ONLY`]).
+    pub pointer: Option<[f64; 3]>,
 }
 
 /// What the right grip's press became.
@@ -538,6 +635,13 @@ pub(crate) struct SketchEdit {
     /// design's units: its curves' paths and its points).
     glyphs: Vec<edit::ShownGlyph>,
     near_glyphs: Vec<usize>,
+    /// Each standing glyph's place among the glyphs' signs (its place among the nearest before
+    /// any were left out, so a glyph keeps its sign while others come and go), and with
+    /// [`GLYPHS_NEAR_ONLY`] the relations that tie something selected or what the hand is on
+    /// (`vr_sketch_edit::glyphs_tying`) and what they were asked for.
+    glyph_slots: Vec<usize>,
+    tying: Vec<String>,
+    tying_for: Option<(Option<(u64, u64)>, Option<On>)>,
     ties: (Vec<Vec<[f64; 3]>>, Vec<[f64; 3]>),
     /// The left trigger as a button (held from idle, the Dimension tool; held while a drag or a
     /// value's change is live, it snaps), and whether the left Select is this module's (read let
@@ -552,6 +656,9 @@ pub(crate) struct SketchEdit {
     /// A drag snaps onto nothing of the sketch or the model, as the frame last said
     /// ([`SketchEdit::free_of_geometry`]).
     no_geometry: bool,
+    /// The left trigger held snaps nothing to the grid's steps, as the frame last said
+    /// ([`SketchEdit::free_of_grid`]).
+    no_grid: bool,
     model_snaps: solidcraft_ui_egui::vr_sketch_draw::ModelSnaps,
     /// How the sphere chose when what it is on was last asked, and the snapping's centre this
     /// frame.
@@ -636,7 +743,7 @@ impl SketchEdit {
     /// Whether the left trigger snaps what the right grip moves now: held, and not for the
     /// Dimension tool (but a drag or a value's change takes the held trigger over as its snap).
     fn snapping(&self) -> bool {
-        self.snap.down && (!self.held || self.takes_held_trigger())
+        self.snap.down && !self.no_grid && (!self.held || self.takes_held_trigger())
     }
 
     /// Whether the right hand's own drag or value's change takes the left trigger held for the
@@ -663,6 +770,12 @@ impl SketchEdit {
         self.no_geometry = on;
     }
 
+    /// The left trigger held snaps nothing to the grid's steps while `on` (control mode A: it is
+    /// not pulled far enough for the grid, `SNAP_GRID_PULL`).
+    pub(crate) fn free_of_grid(&mut self, on: bool) {
+        self.no_grid = on;
+    }
+
     /// Whether a drag or a value's change follows the hand now: the left trigger is then the snap
     /// and the left stick the level.
     pub(crate) fn live(&self) -> bool {
@@ -672,6 +785,24 @@ impl SketchEdit {
     /// The hand whose stick picks the level, while a drag or a value's change is live.
     pub(crate) fn modifier(&self) -> Option<usize> {
         self.live().then_some(OTHER)
+    }
+
+    /// The dimension the sphere or the Select tool's laser is on (its value or its lines), by
+    /// its constraint's id: a size said then is its value (`spoken_sizes`).
+    pub(crate) fn dimension_on(&self) -> Option<&str> {
+        match self.on.as_ref()? {
+            On::Dimension { id, .. } | On::DimensionLine { id, .. } => Some(id.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The curve the sphere or the Select tool's laser is on, by its id: a size said then is its
+    /// dimension's value (`spoken_sizes`).
+    pub(crate) fn curve_on(&self) -> Option<&str> {
+        match self.on.as_ref()? {
+            On::Curve { id, .. } => Some(id.as_str()),
+            _ => None,
+        }
     }
 
     /// Whether the grab sphere is on something of the open sketch, or the right grip holds what it
@@ -793,6 +924,28 @@ impl SketchEdit {
         }
     }
 
+    /// While a point or a curve is dragged: where it is in the design, and its two lines of
+    /// words: its x and y in the sketch, and how far each has gone since the drag began
+    /// (`vr_sketch_edit::Drag::readout`), in the design's unit.
+    pub(crate) fn drag_readout(&self, app: &SolveApp) -> Option<([f64; 3], String, String)> {
+        let Some(Press::Dragging { drag, .. }) = &self.press else { return None };
+        let (at, by, world) = drag.readout(app)?;
+        // (No "-0": nothing added to a negative nothing is nothing.)
+        let length = |v: f64| edit::shown_length(app, v + 0.0);
+        let coords = solidcraft_ui_text::format("vr.sketch_drag_at", &[("x", &length(at[0])), ("y", &length(at[1]))]);
+        let delta = solidcraft_ui_text::format("vr.sketch_drag_by", &[("x", &length(by[0])), ("y", &length(by[1]))]);
+        Some((world, coords, delta))
+    }
+
+    /// What the drag's point is lined up with this frame, as lines to draw (the design's units):
+    /// from each point it lines up with to where it goes ([`DRAG_ALIGN`]).
+    pub(crate) fn guides(&self, app: &SolveApp) -> Vec<([f64; 3], [f64; 3])> {
+        match &self.press {
+            Some(Press::Dragging { drag, .. }) => drag.guides(app),
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether the right grip or trigger holds something whose result its release takes (a press
     /// waiting to be a tap or a drag, a drag, a value's change, the dimension being placed): the
     /// right A then takes it at once ([`SketchEdit::commit`]).
@@ -909,23 +1062,7 @@ impl SketchEdit {
                 edit::select(app, pressed, true);
             }
         }
-        match self.press.take() {
-            // Deleted: the drag ends where it is, tying nothing.
-            Some(Press::Dragging { drag, .. }) => {
-                edit::drag_end(app, drag.unsnapped());
-            }
-            Some(Press::Scrubbing(mut scrub)) if matches!(scrub.target, Target::Param { .. }) => {
-                let value = scrub.drag.value();
-                if value != scrub.written {
-                    self.write(app, &mut scrub, value, f64::INFINITY);
-                }
-            }
-            _ => {}
-        }
-        self.press = Some(Press::Held { on: None });
-        self.readout = None;
-        self.on = None;
-        self.asked = None;
+        self.drop_press(app);
         let placing =
             matches!(&on, On::Dimension { id, .. } | On::DimensionLine { id, .. } if self.draft.as_ref().is_some_and(|d| d.constraint == *id));
         if placing {
@@ -945,6 +1082,59 @@ impl SketchEdit {
                 why
             }
         }
+    }
+
+    /// What the press does ends where it is, and it holds nothing until let go: a drag ends as
+    /// the mouse's does (`sketch.drag_end`, its own undo step, tying nothing), a value keeps what
+    /// was written.
+    fn drop_press(&mut self, app: &mut SolveApp) {
+        match self.press.take() {
+            Some(Press::Dragging { drag, .. }) => {
+                edit::drag_end(app, drag.unsnapped());
+            }
+            Some(Press::Scrubbing(mut scrub)) if matches!(scrub.target, Target::Param { .. }) => {
+                let value = scrub.drag.value();
+                if value != scrub.written {
+                    self.write(app, &mut scrub, value, f64::INFINITY);
+                }
+            }
+            _ => {}
+        }
+        self.press = Some(Press::Held { on: None });
+        self.readout = None;
+        self.on = None;
+        self.asked = None;
+    }
+
+    /// The right B held with something selected: what is selected of the sketch is deleted as the
+    /// window deletes it (`vr_sketch_edit::delete_selection`, one undo step), whatever the pointer
+    /// is on and whether or not the grip holds something (what it did ends first, where it is,
+    /// [`SketchEdit::drop_press`]). The dimension being placed is kept as it stands first. What to
+    /// say, or why nothing went.
+    pub(crate) fn delete_selection(&mut self, app: &mut SolveApp) -> Result<String, String> {
+        if self.press.is_some() {
+            self.drop_press(app);
+        }
+        self.on = None;
+        self.asked = None;
+        self.ray_asked = None;
+        self.keep(app);
+        match edit::delete_selection(app) {
+            Ok(_) => {
+                self.last = Some("deleted");
+                Ok(tr("vr.sketch_deleted"))
+            }
+            Err(why) => {
+                self.last = Some("refused");
+                Err(why)
+            }
+        }
+    }
+
+    /// Whether Back has something of the Dimension tool's to take back first: a dimension being
+    /// placed, picks made for one, or the tool armed from the tool arc.
+    pub(crate) fn placing(&self) -> bool {
+        self.draft.is_some() || !self.picks.is_empty() || self.armed
     }
 
     /// `on` picked for the Dimension tool, as a click of the window's tool picks: a point waits
@@ -1023,15 +1213,20 @@ impl SketchEdit {
         self.picks.clear();
     }
 
-    /// Right B pressed (Back), before Back's own: while the right grip holds something of the
-    /// sketch (dragged, changing or not), that is deleted ([`SketchEdit::delete_held`]); while it
-    /// holds a pick, or nothing, the dimension being placed (or the picks made) is taken back; else
-    /// a Dimension tool armed from the tool arc is disarmed; else, with nothing but relations' glyphs
-    /// selected, those relations are deleted (`vr_sketch_edit::delete_selected_relations`); else it
-    /// is Back's (`None`): the left trigger held arms nothing to disarm. The press is taken only on the frame it goes down, and Back
+    /// Right B pressed (Back), before Back's own. With nothing selected: while the right grip
+    /// holds something of the sketch (dragged, changing or not), that is deleted
+    /// ([`SketchEdit::delete_held`]); while it holds a pick, or nothing, the dimension being placed
+    /// (or the picks made) is taken back; else a Dimension tool armed from the tool arc is
+    /// disarmed; else what the laser is on is deleted. With something selected B deletes nothing:
+    /// after the dimension being placed and the armed tool it is Back's (`None`: the selection is
+    /// cleared), whatever the pointer is on and whether or not the grip holds something (what the
+    /// grip did ends where it is); B held deletes the selection instead
+    /// ([`SketchEdit::delete_selection`], the frame's to ask). Else it is Back's: the left trigger
+    /// held arms nothing to disarm. The press is taken only on the frame it goes down, and Back
     /// reads only that one, so a B held on reaches nothing after. What to say (empty: nothing).
     pub(crate) fn back(&mut self, app: &mut SolveApp) -> Option<String> {
-        if let Some(on) = self.held_on() {
+        let chosen = !app.session.selection.is_empty();
+        if !chosen && let Some(on) = self.held_on() {
             return Some(self.delete_held(app, on));
         }
         if self.draft.is_some() || !self.picks.is_empty() {
@@ -1044,26 +1239,41 @@ impl SketchEdit {
             self.last = Some("disarmed");
             return Some(tr("vr.sketch_dimension_off"));
         }
+        // Something is selected: B only clears the selection (Back's), so nothing is deleted by a
+        // B meant for the selection. What the grip does ends first, and it holds nothing after.
+        if chosen {
+            if self.press.is_some() {
+                self.drop_press(app);
+            }
+            return None;
+        }
         // The right grip still held on what it deleted or picked: B undoes nothing under it.
         if self.press.is_some() {
             return Some(String::new());
         }
-        // Nothing but relations' glyphs selected: they are deleted (anything else selected, B
-        // clears the selection as ever).
-        match edit::delete_selected_relations(app)? {
-            Ok(_) => {
-                self.on = None;
-                self.asked = None;
-                self.ray_asked = None;
-                self.last = Some("deleted");
-                Some(tr("vr.sketch_deleted"))
-            }
-            Err(why) => {
-                self.pulse = Some(REFUSED);
-                self.last = Some("refused");
-                Some(why)
-            }
+        // Nothing selected: what the Select tool's laser is on (a point, a curve, a dimension, a
+        // relation's glyph) is deleted, as the grip held on it and B deletes it.
+        let on = self.on.clone().filter(|on| !matches!(on, On::Profile { .. } | On::Model { .. }));
+        if self.on_by_ray
+            && let Some(on) = on
+        {
+            self.on = None;
+            self.asked = None;
+            self.ray_asked = None;
+            self.keep(app);
+            return Some(match edit::delete(app, &on) {
+                Ok(_) => {
+                    self.last = Some("deleted");
+                    tr("vr.sketch_deleted")
+                }
+                Err(why) => {
+                    self.pulse = Some(REFUSED);
+                    self.last = Some("refused");
+                    why
+                }
+            });
         }
+        None
     }
 
     /// Right A pressed (Confirm), before Confirm's own: while a drag or a value's change is live it
@@ -1229,7 +1439,7 @@ impl SketchEdit {
         // The dimensions, laid out for a value [`TEXT_HEIGHT`] tall in the room, and the centres.
         if !laid {
             self.dims = edit::dimensions(app, px, keep.as_deref());
-            self.centres = edit::centres(app);
+            self.centres = if solidcraft_vr::tune!(SKETCH_POINTS) > 0.5 { edit::points_shown(app) } else { edit::centres(app) };
         }
         if !same_design {
             self.origin = edit::origin(app);
@@ -1246,13 +1456,46 @@ impl SketchEdit {
             self.glyphs = if glyphs_on { edit::glyphs(app, side, &self.dims, touched_glyph.as_deref()) } else { Vec::new() };
         }
         self.near_glyphs = nearest_of(self.glyphs.iter().map(|g| g.at), MAX_GLYPHS, &transform, s.head);
+        self.glyph_slots = (0..self.near_glyphs.len()).collect();
+        // Only the relations near the hand ([`GLYPHS_NEAR_ONLY`]): those near where the laser
+        // meets the sketch or near the grab sphere, those that tie something selected or what
+        // the hand is on (asked again only when one of those changed), and the one it is on.
+        if near_only() {
+            let hovered = self.on.clone().filter(|on| matches!(on, On::Point { .. } | On::Curve { .. }));
+            let tying_for = (Some(design), hovered);
+            if !laid || self.tying_for.as_ref() != Some(&tying_for) {
+                self.tying = edit::glyphs_tying(app, tying_for.1.as_slice());
+                self.tying_for = Some(tying_for);
+            }
+            let radius = solidcraft_vr::tune!(GLYPHS_NEAR_RADIUS).max(0.0);
+            let near = |at: [f64; 3]| {
+                let off = |p: [f64; 3]| (0..3).map(|k| (at[k] - p[k]).powi(2)).sum::<f64>().sqrt();
+                s.pointer.filter(|_| s.free).is_some_and(|p| off(p) <= radius) || s.ball.is_some_and(|(centre, r)| off(centre) <= radius + r)
+            };
+            let (mut kept, mut slots) = (Vec::new(), Vec::new());
+            for (slot, &k) in self.near_glyphs.iter().enumerate() {
+                let Some(g) = self.glyphs.get(k) else { continue };
+                if touched_glyph.as_deref() == Some(g.id.as_str()) || self.tying.contains(&g.id) || near(transform.apply(g.at)) {
+                    kept.push(k);
+                    slots.push(slot);
+                }
+            }
+            (self.near_glyphs, self.glyph_slots) = (kept, slots);
+        } else {
+            self.tying_for = None;
+        }
         // The glyph the Select tool's laser passes through: drawn over everything, the glyphs are
         // picked on it first (a ray test for each standing one, at most [`MAX_GLYPHS`] a frame).
-        // Not while the Dimension tool picks, nor with the hand elsewhere.
+        // Not while the Dimension tool picks, nor with the hand elsewhere. The one it was on
+        // holds it a little further out ([`GLYPH_HOVER_SCALE`]).
         let glyph_ball = solidcraft_vr::tune!(GLYPH_RAY_EASE).max(0.0) * solidcraft_vr::tune!(GLYPH_SIZE) * 0.5;
+        let held_glyph = self.ray_glyph.take().map(|(id, _)| id);
         let ray_glyph = s.aim.filter(|_| s.free && !self.picking()).and_then(|(from, way)| {
-            let standing = self.near_glyphs.iter().filter_map(|k| self.glyphs.get(*k)).map(|g| (g.id.as_str(), transform.apply(g.at)));
-            glyph_on_ray(standing, from, way, glyph_ball).map(|(id, along)| (id.to_string(), along))
+            let standing = || self.near_glyphs.iter().filter_map(|k| self.glyphs.get(*k)).map(|g| (g.id.as_str(), transform.apply(g.at)));
+            let hold = glyph_ball * solidcraft_vr::tune!(GLYPH_HOVER_SCALE).max(1.0);
+            glyph_on_ray(standing(), from, way, glyph_ball)
+                .or_else(|| glyph_on_ray(standing().filter(|(id, _)| held_glyph.as_deref() == Some(*id)), from, way, hold))
+                .map(|(id, along)| (id.to_string(), along))
         });
         self.ray_glyph = ray_glyph;
         if !laid {
@@ -1506,7 +1749,9 @@ impl SketchEdit {
                 let turned = (now_turn - turn).abs() > 1e-9;
                 // The right trigger held: the drag snaps onto other geometry, seen from the head.
                 // (Not for the trigger's own drag: the trigger is the press itself.)
-                let geometry_on = self.geometry.down && !self.by_trigger && !self.no_geometry;
+                // The trigger's own drag (the Select tool's laser) snaps so always: a point let
+                // go on another is tied to it.
+                let geometry_on = (self.geometry.down || self.by_trigger) && !self.no_geometry;
                 let changed = now_level != level || now_snap != snap || now_step != step || turned || self.geometry.pressed || self.geometry.released;
                 if now_level != level || now_snap != snap {
                     self.pulse = Some(LEVEL);
@@ -1540,7 +1785,9 @@ impl SketchEdit {
                         eye: transform.to_model(head),
                         reach: if geometry_on { reach } else { origin_reach },
                         origin_only: !geometry_on,
+                        align: solidcraft_vr::tune!(DRAG_ALIGN) > 0.5,
                     });
+                    let lined_before = drag.guides(app).len();
                     again = edit::drag_to(app, &mut drag, at, now_snap.then_some(now_step), asked, geometry);
                     // A tick at each step the snapped drag takes (a point onto the next line of
                     // the grid, a curve or a selection one step further, a turn by one more step).
@@ -1549,7 +1796,8 @@ impl SketchEdit {
                     }
                     // And as it snaps onto something else of the sketch or the model.
                     let snapped_now = drag.snapped().map(snap_target);
-                    if snapped_now.is_some() && snapped_now != snapped_before && self.pulse.is_none() {
+                    let lined_now = drag.guides(app).len();
+                    if ((snapped_now.is_some() && snapped_now != snapped_before) || lined_now > lined_before) && self.pulse.is_none() {
                         self.pulse = Some(STEPPED);
                     }
                 }
@@ -1782,6 +2030,9 @@ impl SketchEdit {
     pub(crate) fn controller(&self) -> Option<(usize, String)> {
         let words = match &self.press {
             Some(Press::Scrubbing(scrub)) => crate::labels::step_hint(scrub.drag.level(), scrub.drag.snapping(), scrub.drag.step(), &scrub.literal),
+            // A drag's readout lies on the sketch beside what is dragged ([`DRAG_READOUT`]):
+            // the controller repeats none of it. With that one off, it is said here.
+            Some(Press::Dragging { .. }) if drag_letters().is_some() => None,
             Some(Press::Dragging { .. }) => return self.readout_board(),
             _ if self.picking() || self.draft.is_some() => {
                 let tool = tr(if self.armed { "vr.sketch_dimension_armed" } else { "vr.sketch_dimension" });
@@ -1833,7 +2084,8 @@ impl SketchEdit {
         let mut out = Vec::new();
         let (Some(head), Some(t)) = (head, self.transform.as_ref()) else { return out };
         let tokens = solidcraft_theme::Tokens::get();
-        let red = linear(tokens.error);
+        // What the pointer or the sphere is on: the hover's colour (once the sphere's red).
+        let red = linear(packed_colour(solidcraft_vr::tune!(SKETCH_HOVER_COLOUR)));
         let draft = self.draft.as_ref().map(|d| d.constraint.as_str());
         // A dimension's lines are lit only where the sphere is on them (its value is lit on its
         // own sign, `boards`).
@@ -1874,11 +2126,22 @@ impl SketchEdit {
                 contact(&mut out, t, head, (o, x, y), (centre, radius), linear(tokens.figure_shadow));
             }
         }
+        // The sketch's points: a square each, in its curve's colour a shade lighter or darker
+        // (the selection's with its curve selected); a ring round a selected one, and round an
+        // open end in the warning colour, as the window draws them.
+        let (selection, warning) = (linear(selected_colour()), linear(tokens.warning));
+        let open_ends = solidcraft_vr::tune!(OPEN_ENDS) > 0.5;
+        let mut rings = 0;
         for c in self.centres.iter().take(MAX_CENTRES) {
             let at = t.apply(c.at);
-            square(&mut out, at, head, CENTRE_HALF, linear(c.colour));
-            if c.selected {
-                ring(&mut out, at, head, CENTRE_RING, linear(tokens.sel_edge));
+            square(&mut out, at, head, CENTRE_HALF, point_shade(if c.tinted { selection } else { linear(c.colour) }));
+            if c.selected && rings < MAX_RINGS {
+                rings += 1;
+                ring(&mut out, at, head, CENTRE_RING, selection);
+            }
+            if c.open && open_ends && rings < MAX_RINGS {
+                rings += 1;
+                ring(&mut out, at, head, solidcraft_vr::tune!(OPEN_RING).clamp(0.001, 0.02), warning);
             }
         }
         // A glyph pushed off its entity: the window's faint leader back to it.
@@ -1962,12 +2225,21 @@ impl SketchEdit {
             });
         }
         // The relations' glyphs after the values, each painted as the window paints it.
-        for (slot, &k) in self.near_glyphs.iter().enumerate().take(MAX_GLYPHS) {
+        let hot = match &self.on {
+            Some(On::Glyph { id, .. }) => Some(id.as_str()),
+            _ => None,
+        };
+        for (&k, &slot) in self.near_glyphs.iter().zip(&self.glyph_slots) {
+            if slot >= MAX_GLYPHS {
+                continue;
+            }
             let (Some(g), Some(place)) = (self.glyphs.get(k), out.get_mut(first + MAX_DIMS + slot)) else { continue };
+            // The one the laser or the sphere is on stands bigger.
+            let grown = if hot == Some(g.id.as_str()) { solidcraft_vr::tune!(GLYPH_HOVER_SCALE).clamp(1.0, 4.0) } else { 1.0 };
             *place = Some(crate::Board {
                 text: String::new(),
                 at: t.apply(g.at),
-                height: Some(solidcraft_vr::tune!(GLYPH_SIZE)),
+                height: Some(solidcraft_vr::tune!(GLYPH_SIZE) * grown),
                 factor: 1.0,
                 look: crate::sign::Look::Glyph { glyph: g.glyph },
                 fill: g.glyph.fill,
@@ -2025,6 +2297,7 @@ impl SketchEdit {
             .map(|d| json!({"id": d.id, "text": d.text, "at": self.transform.as_ref().map(|t| t.apply(d.at)), "driven": d.driven}))
             .collect();
         json!({
+            "points": {"shown": self.centres.len(), "open": self.centres.iter().filter(|c| c.open).count(), "tinted": self.centres.iter().filter(|c| c.tinted).count()},
             "sketch": self.sketch,
             "armed": self.armed,
             "held": self.held,
@@ -2199,7 +2472,8 @@ fn facing(at: [f64; 3], head: [f64; 3]) -> Option<([f64; 3], [f64; 3], [f64; 3],
 /// toward it, about as big to the eye near or far.
 fn dot(out: &mut Vec<Vertex>, at: [f64; 3], head: [f64; 3], colour: [f32; 3]) {
     let Some((_, _, _, away, _)) = facing(at, head) else { return };
-    square(out, at, head, (away * DOT_PER_METRE).clamp(*DOT_HALF.start(), *DOT_HALF.end()), colour);
+    let scale = solidcraft_vr::tune!(POINT_DOT_SCALE).clamp(0.1, 2.0);
+    square(out, at, head, (away * DOT_PER_METRE).clamp(*DOT_HALF.start(), *DOT_HALF.end()) * scale, colour);
 }
 
 /// A square `half` either way of `at` (the room), turned toward `head` and lifted toward it.
@@ -2437,6 +2711,7 @@ mod tests {
             left_on_panel: false,
             model,
             aim: None,
+            pointer: None,
         };
         edit.step(&mut h.app, step);
     }
@@ -3234,10 +3509,11 @@ mod tests {
         assert!(edit.scrubbed().is_none());
     }
 
-    /// Dragging a circle by its rim, B ends the drag where it is (its own undo step) and deletes
-    /// the circle as the window's Delete does. The right grip held on the line, not moved, B
-    /// deletes it (one undo step); the grip then holds nothing, and B again undoes nothing under
-    /// it; let go, B is Back's.
+    /// Dragging a circle by its rim selects it, as the mouse's drag does: B is then Back's (it
+    /// clears the selection) and deletes nothing, and B held ends the drag where it is (its own
+    /// undo step) and deletes the circle as the window's Delete does. With nothing selected, the
+    /// right grip held on the line, not moved, B deletes it (one undo step); the grip then holds
+    /// nothing, and B again undoes nothing under it; let go, B is Back's.
     #[test]
     fn b_with_the_grip_held_deletes_what_it_holds() {
         let mut h = sketched();
@@ -3255,9 +3531,11 @@ mod tests {
         grip(&mut edit, &mut h, DOWN, room([57.0, 0.5, 0.0]), false);
         frame(&mut edit, &mut h, room([60.0, 0.5, 0.0]), &still, 0.02);
         assert!(edit.live(), "{}", edit.json());
-        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_deleted")));
+        assert!(!h.app.session.selection.is_empty(), "the drag selected it");
+        assert_eq!(edit.delete_selection(&mut h.app), Ok(tr("vr.sketch_deleted")));
         assert!(!edit.live(), "the drag ended first");
         assert_eq!((h.app.session.undo.len(), curves(&h)), (depth + 2, before - 1), "the drag, then the delete");
+        assert!(h.app.session.selection.is_empty());
         grip(&mut edit, &mut h, UP, room([60.0, 0.5, 0.0]), false);
         // The line held still, then B.
         let on_line = room([10.0, 0.5, 0.0]);
@@ -3307,7 +3585,7 @@ mod tests {
         let at = [at[0], at[1], at[2]];
         frame(&mut edit, &mut h, at, &still, 0.1);
         assert_eq!((edit.json()["on"]["kind"].as_str(), edit.json()["on"]["id"].as_str()), (Some("glyph"), Some(fix.as_str())), "{}", edit.json());
-        let red = linear(solidcraft_theme::Tokens::get().error);
+        let red = linear(packed_colour(SKETCH_HOVER_COLOUR));
         assert!(edit.vertices(Some(room([10.0, 0.0, 400.0])), [1.0; 3]).iter().any(|v| v.colour[..3] == red), "what it ties, lit");
         grip(&mut edit, &mut h, PRESSED, at, false);
         frame(&mut edit, &mut h, at, &still, 0.11);
@@ -3317,8 +3595,9 @@ mod tests {
     }
 
     /// The Select tool's laser through a relation's glyph is on the glyph, before the curve and
-    /// the point its foot on the plane reaches, and ends there; a trigger tap selects it, B then
-    /// deletes it (one undo step). With anything else selected too, B is Back's as ever.
+    /// the point its foot on the plane reaches, and ends there; a trigger tap selects it. With
+    /// something selected B is Back's (it clears the selection); B held deletes what is selected
+    /// (one undo step).
     #[test]
     fn the_select_laser_picks_a_glyph_first_and_b_deletes_the_selected_relations() {
         use solidcraft_engine::Sel;
@@ -3357,6 +3636,7 @@ mod tests {
                 left_on_panel: false,
                 model,
                 aim: Some((from, way)),
+                pointer: None,
             };
             edit.step(&mut h.app, s);
         };
@@ -3375,15 +3655,35 @@ mod tests {
         };
         tap(&mut edit, &mut h, 0.2);
         assert_eq!(h.app.session.selection, vec![Sel::SketchConstraint { id: fix.clone() }]);
-        // With the line selected too, B is Back's.
+        // With the line selected too and the laser off everything, B is Back's.
         let line = edit::touched(&h.app, [10.0, 0.0, 0.0], 1.0, &edit::Signs::default(), None).expect("the line");
         assert!(edit::select(&mut h.app, &line, true));
+        let model = Some(answered(&mut edit, &mut h, away, 300));
+        let off = Step {
+            ball: Some((away, RADIUS)),
+            ray: None,
+            transform: Some(&PLACED),
+            hands: &still,
+            free: true,
+            head: Some(room([10.0, 0.0, 400.0])),
+            now: 0.3,
+            choice: edit::Choice::One,
+            centre: 0,
+            busy: false,
+            left_on_panel: false,
+            model,
+            aim: None,
+            pointer: None,
+        };
+        edit.step(&mut h.app, off);
         assert_eq!(edit.back(&mut h.app), None, "B clears as ever");
         assert!(held_sketch(&h).constraints.iter().any(|c| c.id == fix));
-        // The glyph alone selected: B deletes it, in one undo step.
+        // The glyph alone selected: B is Back's still, and B held deletes it, in one undo step.
         h.app.run("select.set", json!({"items": [Sel::SketchConstraint { id: fix.clone() }]})).unwrap();
         let depth = h.app.session.undo.len();
-        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_deleted")));
+        assert_eq!(edit.back(&mut h.app), None, "B deletes nothing of a selection");
+        assert_eq!(h.app.session.undo.len(), depth);
+        assert_eq!(edit.delete_selection(&mut h.app), Ok(tr("vr.sketch_deleted")));
         assert!(!held_sketch(&h).constraints.iter().any(|c| c.id == fix), "the relation is gone");
         assert_eq!(h.app.session.undo.len(), depth + 1, "one undo step");
         assert!(h.app.session.selection.is_empty());
@@ -3393,8 +3693,8 @@ mod tests {
 
     /// The Select tool's laser inside a closed shape, on none of its sides or corners: a trigger
     /// tap selects the whole drawn shape (its sides and corners, and the shape for its tint); the
-    /// trigger held there again and B deletes all of it, its dimension and relations with it, in
-    /// one undo step.
+    /// trigger held there again, B deletes nothing (it is Back's, and the press holds nothing
+    /// after), and B held deletes all of it, its dimension and relations with it, in one undo step.
     #[test]
     fn a_tap_inside_a_shape_takes_it_whole_and_b_held_on_it_deletes_it() {
         use solidcraft_engine::Sel;
@@ -3426,6 +3726,7 @@ mod tests {
                 left_on_panel: false,
                 model,
                 aim: None,
+                pointer: None,
             };
             edit.step(&mut h.app, s);
         };
@@ -3442,12 +3743,14 @@ mod tests {
         assert_eq!(count(|s| matches!(s, Sel::SketchCurve { .. })), 4, "its four sides: {selection:?}");
         assert_eq!(count(|s| matches!(s, Sel::SketchPoint { .. })), 4, "its four corners: {selection:?}");
         assert_eq!(count(|s| matches!(s, Sel::Profile { .. })), 1, "the shape, for its tint: {selection:?}");
-        // Held on it again, B: all of it goes, one undo step.
+        // Held on it again, B: nothing goes. B held: all of it, one undo step.
         let depth = h.app.session.undo.len();
         let mut b = PRESSED;
         edit.take_right_trigger(&mut h.app, &mut b, Some(inside), false, true, true);
         step(&mut edit, &mut h, 0.3);
-        assert_eq!(edit.back(&mut h.app), Some(tr("vr.sketch_deleted")));
+        assert_eq!(edit.back(&mut h.app), None, "B is Back's with something selected");
+        assert_eq!((h.app.session.undo.len(), held_sketch(&h).curves.len()), (depth, 4));
+        assert_eq!(edit.delete_selection(&mut h.app), Ok(tr("vr.sketch_deleted")));
         let sk = held_sketch(&h);
         assert!(sk.curves.is_empty(), "the shape is gone: {:?}", sk.curves);
         assert!(sk.constraints.is_empty(), "its dimension and relations with it: {:?}", sk.constraints);
@@ -3585,6 +3888,37 @@ mod tests {
         assert_eq!(relations(&h, |k| matches!(k, ConstraintKind::PointOnCurve { .. })), on + 1, "tied");
         let [x, _] = point_pos(&h, &start);
         assert!((x - 60.0).abs() < 1e-6, "on the line: {x}");
+    }
+
+    /// A drag that snaps onto geometry and is on none lines its point up, level or plumb, with a
+    /// point that stays where it is, tying nothing; and it snaps onto where two curves cross,
+    /// before a place on either: let go there, the point is on both.
+    #[test]
+    fn a_drag_lines_up_with_points_that_stay_and_snaps_onto_a_crossing() {
+        use solidcraft_engine::sketch::ConstraintKind;
+        let mut h = sketched();
+        // (The last line leans away: a line's extension takes a point near it, as a curve does.)
+        for points in [[[60, 0], [60, 80]], [[100, -30], [180, -30]], [[120, -120], [120, 0]], [[20, 40], [10, 60]]] {
+            h.app.run("sketch.line", json!({ "points": points })).unwrap();
+            h.settle();
+        }
+        let mut edit = SketchEdit::default();
+        // The first line's end near the height of the vertical line's top end, away from it.
+        let end = point_id(&h, [20.0, 0.0]);
+        let relations_before = held_sketch(&h).constraints.len();
+        let (snapped, _) = drag_snapping(&mut edit, &mut h, [20.0, 0.0], [40.0, 79.6], 0.0);
+        assert!(snapped.is_null(), "on nothing: {snapped}");
+        let [x, y] = point_pos(&h, &end);
+        assert!((x - 40.0).abs() < 1e-6 && (y - 80.0).abs() < 1e-6, "level with the top end: {x}, {y}");
+        assert_eq!(held_sketch(&h).constraints.len(), relations_before, "lining up ties nothing");
+        // The last line's start onto where the two long lines cross (no point of the sketch there).
+        let start = point_id(&h, [20.0, 40.0]);
+        let on = relations(&h, |k| matches!(k, ConstraintKind::PointOnCurve { .. }));
+        let (snapped, _) = drag_snapping(&mut edit, &mut h, [20.0, 40.0], [120.4, -30.5], 1.0);
+        assert_eq!(snapped["kind"], "crossing", "{snapped}");
+        let [x, y] = point_pos(&h, &start);
+        assert!((x - 120.0).abs() < 1e-6 && (y + 30.0).abs() < 1e-6, "on the crossing: {x}, {y}");
+        assert_eq!(relations(&h, |k| matches!(k, ConstraintKind::PointOnCurve { .. })), on + 2, "on both lines");
     }
 
     /// A tie the sketch cannot take (it would over-constrain it) is refused, felt and said, and the

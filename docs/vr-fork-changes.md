@@ -24,6 +24,14 @@ in Section 5, item 13. Of upstream's own files it touches `crates/ui-egui/src/li
 `crates/ui-egui/src/ref_images.rs` (Section 2.5). The counts in Sections 1 and 2 are not redone
 for it either.
 
+The next commit (work of 2026-12-08 to 2026-12-12: the section plane in the hand, the relation
+list, the sketch pick list, dimensions by voice, plugin commands, B's tap and hold, Trim held,
+Select's box, drawing and look changes, the context menu's new contexts, the Control layout
+view) is described in Sections 3.26 to 3.39, in the notes it adds to Sections 2.2, 2.5, 2.10,
+3.4, 3.5, 3.7, 3.9, 3.11, 3.15, 3.16, 3.18 and 3.22, in Section 4, and in Section 5, item 14. Of
+upstream's own files it touches two in `crates/engine` (Section 2.2) and seven in
+`crates/ui-egui` (Section 2.5). The counts in Sections 1 and 2 are not redone for it.
+
 Readers: developers who know SolidCraft but have not seen this fork. Section 2 is the checklist
 for every upstream upgrade.
 
@@ -213,7 +221,12 @@ the PR and the fork changed, only the fork's part is described.
 The file lists are the same as at 0.53.0: 34 files changed only by the fork, 12 shared with the
 PR, and 17 changed only by the PR. The 0.54.1 merge carried the fork's lines over unchanged,
 except in `fields.rs`. The 2026-12-07 commit adds a 35th file changed only by the fork,
-`crates/ui-egui/src/ref_images.rs` (Section 2.5); the counts in Section 1 leave it out.
+`crates/ui-egui/src/ref_images.rs` (Section 2.5); the counts in Section 1 leave it out. The
+next commit (work of 2026-12-08 to 2026-12-12) changes three more upstream files that the fork
+had not touched, `crates/engine/src/plugin/user_storage.rs` (Section 2.2),
+`crates/ui-egui/src/plugin_menu.rs` and `crates/ui-egui/src/sketch_dims.rs` (Section 2.5), and
+adds to six it had (`recovery.rs`, `lib.rs`, `browser.rs`, `dialogs.rs`, `sketch_tools.rs`,
+`viewport.rs`); the counts leave these out too.
 
 Each entry gives the following:
 - **Lines**: the raw diff against upstream for that file. For a shared file, the fork's share is
@@ -352,6 +365,17 @@ Each entry gives the following:
 - Invasiveness: the three folder functions are rewritten. Nothing changes on the desktop unless
   a host calls `use_app_dirs`.
 - To stop colliding: offer it upstream ("engine: a host can name the data and cache folders").
+- Since the next commit (+6, not in the count above): `named_data_dir()`, the data folder a host
+  named, or `None`. Caller: `user_storage.rs` below.
+
+**`crates/engine/src/plugin/user_storage.rs`** (since the next commit): +6 / −2. Upstream
+activity: not counted.
+- What: `settings_dir()` falls back to `recovery::named_data_dir()` (when it is absolute) where
+  the environment names no folder. The platform branches are kept as they were.
+- Why: Android gives an app no HOME, so a plugin's user storage had no folder in the headset. It
+  now sits beside the headset's preferences (Section 3.30).
+- Invasiveness: hook. Nothing changes on the desktop unless a host calls `use_app_dirs`.
+- To stop colliding: offer it upstream with the `recovery.rs` change above.
 
 ### 2.3 `crates/control`
 
@@ -417,6 +441,15 @@ Each entry gives the following:
   menu's rows and what the user changed in them, Section 3.22) and `vr_reference` (the reference
   view's request and the model's outline on each picture, Section 3.23). Both are filled by
   `crates/vr-ui` and do nothing on the desktop.
+- Since the next commit (+12 lines, not in the count above):
+  - two more module lines, `vr_control_layout` and `vr_section`;
+  - two more `Services` fields, `vr_control_layout` (Section 3.38) and `vr_section`
+    (Section 3.26);
+  - in `start_with_variant_memory`, starting `inspect.section` while a VR session is open asks
+    the session to take the plane in hand (`vr_section::ask`) and opens no dialog.
+  - **Desktop effect:** `vr_connected` is set by any VR session, the desktop app's VR view
+    included. While one is open, the desktop's Section Analysis dialog does not open; the plane
+    goes into the right hand. With no session, nothing changes.
 
 **`crates/ui-egui/src/browser.rs`** (shared). Fork's lines: +179. Upstream activity: 47 + 2.
 - What: a new section at the end of the file:
@@ -431,6 +464,9 @@ Each entry gives the following:
 - Invasiveness: addition.
 - To stop colliding: move it into a child module (`#[path = "browser_vr.rs"] mod vr;`), as the
   file already does for `cache` and `model`.
+- Since the next commit (+1 / −1): `section_plane_shown` becomes `pub(crate)`, so the Browser
+  menu's Analysis rows show a plane's eye as the tree does (caller `vr_browser_menu.rs`, Section
+  3.26). Visibility only.
 
 **`crates/ui-egui/src/canvas.rs`**: +3 / −2. Upstream activity: 36 + 3.
 - What: `from_slope_height` and `reference_height` become `pub(crate)`.
@@ -445,6 +481,16 @@ Each entry gives the following:
   Confirm and Back report how an OK went (caller `vr_tools.rs`).
 - Invasiveness: addition.
 - To stop colliding: move it into a child module next to `dialogs_dense.rs`.
+- Since the next commit (+4): in `edit_section_plane`, with a VR session open, the plane is taken
+  in hand (`vr_section::ask(app, Some(id))`) instead of the dialog opening (Section 3.26; the same
+  desktop effect as in `lib.rs` above). Hook.
+
+**`crates/ui-egui/src/plugin_menu.rs`** (since the next commit): +4. Upstream activity: not
+counted.
+- What: `#[path = "plugin_menu_vr.rs"] pub(crate) mod vr;` at the end of the file.
+- Why: the headset's tools window offers plugin commands and draws their entry dialogs with the
+  dialog's own private functions, so the new file must be a child module (Section 3.30).
+- Invasiveness: hook (one module line).
 
 **`crates/ui-egui/src/gpu.rs`**: +102 / −48 (−49 within the test helper). Upstream activity:
 19 + 0.
@@ -510,6 +556,14 @@ activity: 5 + 2.
   them.
 - Invasiveness: hook.
 
+**`crates/ui-egui/src/sketch_dims.rs`** (since the next commit): +15. Upstream activity: not
+counted.
+- What: a thread-local `AXIS_FREE` and `pub fn set_axis_free(on)`. While it is set,
+  `snap_axis` returns the angle as it is, so a line is not pulled horizontal or vertical.
+- Why: in mode A the left trigger held short of the grid's pull means "snap nothing", the axis
+  snap included (caller `vr_sketch_draw.rs`, Section 3.34).
+- Invasiveness: hook. Only the headset sets it, so it is off on the desktop.
+
 **`crates/ui-egui/src/sketch_display.rs`**: +34. Upstream activity: 2 + 0.
 - Tests:
   - `sketch_display_preview_tests.rs` (+62, `a_headsets_preview_is_whole_however_big_it_grows`);
@@ -525,6 +579,10 @@ activity: 5 + 2.
 - Why: the relation glyphs stand in the room at the desktop's anchors (caller
   `vr_sketch_edit.rs`).
 - Invasiveness: visibility only.
+- Since the next commit (+13 / −1): a thread-local `ALIGN_ANYWHERE` and `pub fn
+  set_align_anywhere(on)`. While it is set, `align_targets` takes the sketch's visible points
+  wherever they are, not only those inside the view's rectangle. Why: the headset's "view" is a
+  small square round the ray (Section 3.34). Hook; only the headset sets it.
 
 **`crates/ui-egui/src/toolbar.rs`**: +12. Upstream activity: 92 + 2.
 - What: `save_named(app, name)` and `saving(app)`.
@@ -571,9 +629,10 @@ edits are these:
 | i | `build_highlight_with_projection` | origin planes and axes left out while `headset_origin`; a 40-line block lights what the grab sphere touches, in the theme's error red | docs/vr.md "The grab sphere as a pointer" |
 | j | `show_view` | while `stereo.pointing`, the mouse hover is dropped; while `chrome_hidden`, no legends or placement note (`c2f99b3d6`) | the two pointers must not fight; nobody reads the hidden window |
 | k | `build_highlight_with_projection`, the `Sel::SketchCurve` arm | with `chrome_hidden`, the open sketch falls back to `session.active_sketch` (`1aa1b6359`, +4 / −1) | the headset "opens its sketches by command, with no window view of its own to sketch in" (comment), so selected sketch curves show as selected |
+| l | `build_highlight_with_projection` (four places), new `highlight_curve` | since the next commit (+23 / −5): highlighted sketch curves are sampled by `highlight_curve`, which while `stereo.on` takes the curve whole (`curve_whole`); the open sketch's selected curves take `stereo.sketch_selected` when a headset sets it | selected and lit curves are not cut where the window's view ends, and show in the headset's own selection colour (Section 3.36) |
 
 - Invasiveness: **scattered**. Eleven edits over about a dozen functions in one of upstream's
-  busiest files, including the rewrite of `origin_planes`.
+  busiest files, including the rewrite of `origin_planes` (twelve with (l)).
 - To stop colliding:
   - Move (i) and the plane logic of (e) into a child module.
   - Move (f) into a `vr_*.rs` file. The `pub(crate)` status of its helpers is only partly
@@ -649,14 +708,15 @@ These are not upstream's files, but any later push to PR #18712 will collide wit
 | The ring menu removed | deleted: `apps/solidcraft/src/vr/menu.rs`, `crates/vr/src/menu.rs`, `crates/vr/src/press.rs`; `crates/vr/src/lib.rs` (+40 / −6); `vr-pick.json` (+15 / −359) | replaced by the belt, the Browser menu and the tool arc (docs/vr.md "No ring menu") |
 | VR settings reworked | `vr_settings.rs` (+1,208 / −363), `vr_settings_tests.rs` (+651 / −150) | ring-menu settings removed. Added: tool arc layouts, blur and tuning; Confirm, Back and Accept bindings (Accept is stored under the old Undo key); belt place and lock; display; accent; controller fit and look; number scrub; handles; select filter; standard-view distance; origin style; tool-in-hand and laser-centre settings; the Experimental gaze pointer (`1aa1b6359`) |
 | Picking follows the new selection | `vr_pick.rs` (+62 / −32), `vr_pick_tests.rs` (+70 / −9) | corners, edges and faces now belong to `vr_point`; `vr_pick` returns the hit normal |
-| The viewport's VR state | `stereo.rs` (+19 / −1) | `Stereo` gains `pointing`, `cut` and `touch` |
+| The viewport's VR state | `stereo.rs` (+19 / −1; the next commit +3 more) | `Stereo` gains `pointing`, `cut` and `touch`; since the next commit also `sketch_selected`, the headset's colour for a sketch's selection (Section 3.36) |
+| The section plane (since the next commit) | `crates/vr/src/section.rs` (+144 / −58 in that commit) | `Plane::ahead` replaces `at_tip` (5 cm ahead of the tip); the outline is a dashed rounded rectangle that turns with the hand; its tests changed to match (Section 3.26) |
 | Second view adapted to 0.53 | `view/second_view.rs` (+4 / −2) | `Batches::cull`'s new arguments |
 | The `vr` maths crate | `marks.rs` (+207 / −29), `model.rs` (+532 / −2), `Cargo.toml` (+2) | thinner ray with a glass ball at its end; controller models read without unreadable KTX2 pictures; skinned meshes so that buttons and sticks move |
 | The `xr` crate: Android and Meta extensions | `session.rs` (+693 / −44), `input.rs` (+376 / −33), `plan.rs` (+123), `session/controls.rs` (+100 / −25), `session/interop.rs` (+57 / −7), `installed.rs` (+13), `lib.rs` (+9 / −8), `Cargo.toml` (+7 / −2), `render_models.rs` (+2 / −1) | Android loader start-up; `XR_FB_render_model`, `XR_FB_passthrough`, `XR_EXT_performance_settings`, `XR_FB_display_refresh_rate`; Touch Plus sensors; render scale and the panel table (`native_eye`); recentring |
 | The VR guide | `docs/vr.md` (+1,793 / −70) | the modelling interface, the standalone headset, remote driving; it lags behind (Section 5) |
 
 Unchanged PR files:
-- `crates/vr/src/{flick,grab,room,section}.rs`
+- `crates/vr/src/{flick,grab,room}.rs` (`section.rs` was in this list until the next commit)
 - `crates/xr/src/view.rs`
 - `crates/ui-egui/src/{vr_browser,vr_browser_tests}.rs` and `prefs/vr.rs`
 - `assets/locales/pending/vr-viewer.json`
@@ -784,8 +844,8 @@ and from `docs/vr.md`.
 - **Tool arc** (hold right A): the tab's tools, or the tools that fit what the hand is on or has
   selected.
 - **Arranging the arc**: a "+" opens the tool picker.
-- **Belt**: Save, Close, Undo and so on, plus a progress ring with Cancel for calculations that
-  run longer than 2 seconds.
+- **Belt**: Save, Close and so on (Undo and Redo until the next commit), plus a progress ring
+  with Cancel for calculations that run longer than 2 seconds.
 
 **Design decisions:**
 - Nothing in these menus is a copy of desktop code. The rows, tools and dialogs are the desktop's
@@ -810,6 +870,12 @@ and from `docs/vr.md`.
 - The left menu button shows the context menu, except while the tool arc is held open or
   arranged with no tool picker open, where it stays the arc's (Section 3.22).
 
+**Since the next commit:**
+- The belt has no Edit group (Undo and Redo); the left stick undoes and redoes (Section 3.39).
+- The Browser menu has an Analysis group with the section's planes (Section 3.26), and its lists
+  are drawn for the sketch pick list too (Section 3.28).
+- The tools window's MODEL tab offers the installed plugins' commands (Section 3.30).
+
 ### 3.5 Sketch: drawing, editing, dimensions, relations, Trim and Select
 
 **Files:**
@@ -833,7 +899,7 @@ and from `docs/vr.md`.
 - **Select and Trim:**
   - Select is the state with no tool, and Trim cuts curves by dragging across them.
   - Since `1aa1b6359`, the Select laser picks relation glyphs first, and B deletes a selection
-    of relations only.
+    of relations only (until the next commit: Section 3.31).
   - A tap inside a closed shape selects the whole drawn shape. Holding there and pressing B
     deletes it in one undo step.
   - Selected points are drawn selected.
@@ -857,6 +923,17 @@ and from `docs/vr.md`.
     right B puts the tool down to it.
   - Trim is the last tool of the Line's kind, no longer a kind of its own. The ring has eight
     kinds and more tools in them (Section 3.19).
+- **Since the next commit:**
+  - B no longer deletes only a selection of relations: a tap clears any selection and a hold of
+    0.3 s deletes it; the right A never finishes the sketch (Section 3.31).
+  - The left grip with B holds Trim, and Trim with a trigger pulled deletes whole curves
+    (Section 3.32).
+  - Select's drag on nothing is a box or line selection (Section 3.33).
+  - Crossings snap, line angles keep to steps, the left trigger short of 0.6 snaps nothing,
+    points line up anywhere with pink guides, and a press in an open sketch no longer pulls into
+    Extrude (Section 3.34). Drags line up and show their place (Section 3.35).
+  - Points, selection, hover and open ends look different (Section 3.36). A list at the laser
+    picks a relation (Section 3.27), and a size said can set a dimension (Section 3.29).
 
 **Design decisions:**
 - Every shape is its own tool's command, one undo step, using the desktop's inference and snaps.
@@ -893,6 +970,10 @@ and from `docs/vr.md`.
 - Pulling an edge or corner starts Fillet, and X switches it to Chamfer.
 - The other hand's stick sets the step, and its trigger snaps.
 - Since `1aa1b6359`, A or X ends a pull where the hand is.
+- Since the next commit, a press in an open sketch no longer pulls a profile into Extrude
+  (`PULL_IN_SKETCH`, 0 by default); a pull starts only on a finished sketch with nothing open
+  (Section 3.34). In mode A, a trigger held still on a finished sketch opens it instead
+  (Section 3.28).
 
 **Design decision:** the "digital clay" direction. Values go into the tool's own dialog.
 
@@ -935,6 +1016,11 @@ drawing is off by default.
   of 3 m get the new 4 m; a length the user set is kept (`vr_settings.rs`, `marks::RAY_LENGTH`).
 - A new setting, `arc_preset`, keeps the tool arc's preset (Section 3.24).
 
+**Since the next commit:**
+- The Options window no longer shows Preferences' XR page; it is the context menu's "VR
+  settings" tab instead (the owner's decision, 2026-12-09; Section 3.37).
+- The window has a Control layout page, opened under the page list (Section 3.38).
+
 ### 3.10 Performance work and renderer workarounds
 
 **Files:** `crates/vr-ui/src/switches.rs`, `gpu_time.rs`, `model_depth.rs`, `arc_blur.rs`,
@@ -960,7 +1046,8 @@ repository:
 - The model-depth pass costs 0.59 ms, and the floor grid 0.33 ms.
 
 The 2026-12-07 commit adds the live switch `LASER_OVER` and two more passes for the controllers
-(Section 3.21). Their cost has not been measured.
+(Section 3.21). The 2026-12-08 change adds the same two passes for the grab sphere and the 3D
+icons, and a laser that reads the model's depth. Their cost has not been measured.
 
 ### 3.11 Remote control
 
@@ -978,6 +1065,9 @@ desktop request plus `vr.state` and scripted hands.
 Since the 2026-12-07 commit, `vr.state` also reports `reference`: whether the reference view
 shows, whether an outline is being worked out or the worker failed, and how many lines the
 outline on each picture has (Section 3.23).
+
+Since the next commit, `vr.state` reports the section as `held_by` and `moves` (no longer
+`placed`, Section 3.26) and adds `relation_popup` (Section 3.27).
 
 ### 3.12 Other additions
 
@@ -1083,6 +1173,11 @@ Settings layout 13 is left over from that trial.
   gives it). It applies to both hands and everything the trigger does in mode A. The code marks
   it as a trial; the repository holds no verdict on it.
 
+**Since the next commit:** B held 0.3 s still finishes a sketch with nothing selected, but with
+something selected it deletes the selection, and a tap clears it (Section 3.31). In mode A the
+right trigger held still on a finished sketch opens it, in place of the right A's 0.15 s hold
+(Section 3.28).
+
 ### 3.16 Favourite tools by a thumb slide
 
 **Files:** `crates/vr-ui/src/quick_tools.rs` (new), `quick_tools` and `quick_tool_list` in
@@ -1105,6 +1200,9 @@ slide, off by default. In a sketch:
 - After a slide, the right laser's dashes are the favourites', the one in hand in gold, until
   another tool is put in hand (`QuickTools::dashes`, Section 3.20).
 - The favourite's name lies on the laser instead of the sign at the controller (Section 3.20).
+
+**Since the next commit** the favourites are put away whatever this setting says
+(`FAVOURITE_TOOLS` 0); the context menu's Laser row brings them back (Section 3.39).
 
 ### 3.17 The tool at the laser's end
 
@@ -1177,6 +1275,13 @@ the middle of a word. Reason (module comment):
 in mode A a touch of the trigger draws (Section 3.15), so the full pull is free to mean "now I
 speak". In mode B the press that starts a shape opens it, as before. The thumb rest is
 unchanged.
+
+**Since the next commit**, the thumb rest no longer opens the microphone out of the box
+(`SPOKEN_THUMB_REST` 0, was 1). In a sketch in mode A, the right A held 0.12 s opens it for as
+long as it is held, and a size said with a dimension or curve aimed at or selected sets a
+dimension (Section 3.29). The full pull while drawing still opens it. So the microphone is
+still open only while something is held, but out of the box the right A's hold takes the thumb
+rest's place.
 
 ### 3.19 The sketch tool list
 
@@ -1253,9 +1358,12 @@ each tool of the kind, the name behind the dashes).
 
 ### 3.21 The lasers drawn over everything, and the controllers seen through the model
 
-**Files:** the draw in `crates/vr-ui/src/lib.rs` (`vs_mark_over`, the `marks_over` pipeline),
-`crates/vr-ui/src/controllers.rs` (`draw_hidden`, `stamp`, `CONTROLLER_HIDDEN_OPACITY`),
-`LASER_OVER` in `crates/vr-ui/src/switches.rs`, and `RAY_LENGTH` in `crates/vr/src/marks.rs`.
+**Files:** the draw in `crates/vr-ui/src/lib.rs` (`vs_mark_over`, the `marks_over` pipeline,
+`fs_mark_over_model`), `crates/vr-ui/src/controllers.rs` (`draw_hidden`, `stamp`,
+`CONTROLLER_HIDDEN_OPACITY`), `crates/vr-ui/src/grab_sphere/draw.rs` and
+`crates/vr-ui/src/arc_icons.rs` (`draw_hidden`, `stamp`), `LASER_HIDDEN_LIGHTER` in
+`crates/vr-ui/src/laser_tip.rs`, `LASER_OVER` in `crates/vr-ui/src/switches.rs`, and `RAY_LENGTH`
+in `crates/vr/src/marks.rs`.
 
 **What it does for the user:**
 - **The lasers over everything.** The straight lasers, the right one's dashes and what is at
@@ -1270,13 +1378,23 @@ each tool of the kind, the name behind the dashes).
   over the model (`CONTROLLER_HIDDEN_OPACITY`, 0.35; at 0 it is not drawn there, as before).
   Only its faces turned toward the head are drawn, so it is one layer. Reason (doc comment): it
   is still found, but reads as hidden.
+- **The grab sphere and the tools' 3D icons go with the controllers** (2026-12-08). Their shapes
+  are stamped with the controllers', so the lasers are not drawn across them, and where the
+  model hides them they are drawn faint over it, at the controllers' opacity there. The laser
+  is hidden across the whole ball, not seen through its glass.
+- **The lasers are lighter inside the model** (2026-12-08). Where the model is in front of a
+  laser or its dashes by more than 4 mm, they are drawn toward white by `LASER_HIDDEN_LIGHTER`
+  (0.25; at 0 they are one colour and the model's depth is not read). Each fragment compares
+  its own distance with the model's depth picture, so only the model lightens them, not a
+  window or the belt. What lies at the lasers' ends is not lightened.
 - The signs at the controller that say what the hand did now stand a little over the laser
   (`SAID_LIFT`), not on it.
 - The lasers reach 4 m (was 3 m). Settings saved at the old default are moved on (Section 3.9).
 
 **Status:** the lasers over everything, the controllers' stamp and the faint controllers were
-built on 2026-12-07. They have not been seen on a headset, and their frame time has not been
-measured.
+built on 2026-12-07, the sphere's and the icons' passes and the lighter laser on 2026-12-08.
+Their frame time has not been measured, and the 2026-12-08 parts have not been seen on a
+headset.
 
 ### 3.22 The context menu
 
@@ -1324,6 +1442,10 @@ menu by naming its numbers in `context_menu::entries`.
 
 **Tested:** `the_left_menu_button_shows_the_context_menu_and_puts_it_away`
 (`crates/vr-ui/src/lib.rs`), and one test each in `context_menu.rs` and `vr_context_menu.rs`.
+
+**Since the next commit:** five contexts, not three; "VR settings" and "Control layout" tabs; a
+choice row; the left stick is the menu's only while a ray is on its window; and the B row reads
+"Hold B to delete the selection or finish the sketch". Section 3.37 describes them.
 
 ### 3.23 Reference pictures
 
@@ -1438,6 +1560,368 @@ tests in `tool_picker.rs` (where the window opens, and the margin round its cont
 **Tested:** `a_dot_grows_under_the_ray_and_shrinks_back` and
 `a_fixed_window_has_its_bar_and_dots_and_no_corners` (`window_frame.rs`).
 
+### 3.26 The section plane in the hand (Section Analysis in VR)
+
+**Files:**
+- `crates/ui-egui/src/vr_section.rs` (new): `Wanted` (`New`, `Move(id)`), `Shared`, `ask`, `take`,
+  `shown`, `place`.
+- The hooks: `start_with_variant_memory` in `crates/ui-egui/src/lib.rs` and `edit_section_plane`
+  in `dialogs.rs` (Section 2.5).
+- `crates/vr/src/section.rs`: `Plane::ahead` (replaces `at_tip`) and the outline.
+- `crates/vr-ui/src/lib.rs`: `Section` is now only `Off` or `Held(hand)`, with `section_moves`;
+  `Scene` gains `cut_slot` and `section_marks`.
+- The Browser menu's Analysis group (`Kind::Analysis`, `What::Section` in `vr_browser_menu.rs`).
+
+**What it does for the user:**
+- With a VR session open, starting Section Analysis (from the tools window, the tool arc, or
+  Edit on an Analysis row of the Browser menu) puts a plane in the right hand. No dialog opens.
+  With no session, the desktop's dialog runs as before.
+- The plane sits 5 cm ahead of the controller's tip (`AHEAD`) and cuts away the side toward the
+  hand. It is drawn as a dashed rounded rectangle, 12 by 8 cm, that turns with the hand. The
+  design's own planes on show get the same rectangles, upright.
+- While held, it cuts together with the design's other planes. It takes the clip slot of the
+  plane it moves (and keeps that plane's hatch), else a free slot, else the last one.
+- The trigger places it with `inspect.section` (`add`, or `replace` when it moves a plane). It is
+  then a plane of the design's own Section Analysis: in the Browser's Analysis folder, and
+  editable and deletable on the desktop. If the command refuses (the section is full, or the
+  plane is one it already has), the plane stays in the hand and the reason is said.
+- B puts it away with nothing placed.
+- The Browser menu's Analysis rows have an eye (`set_section_shown`), Edit (the plane back in
+  the hand) and Remove.
+- `vr.state` reports the section as `held_by` and `moves`.
+- Before: the plane was held at the tip, a placed plane was the headset's own and never touched
+  the design's section, and its outline was a 0.3 m square.
+
+**Tested:** the existing tests of `crates/vr/src/section.rs` were changed to the new plane:
+`the_held_plane_cuts_toward_the_hand`, `a_plane_from_numbers_that_are_not_any_is_refused`,
+`a_flat_plane_still_has_an_outline_and_no_plane_has_none`, and
+`the_outline_is_an_upright_rounded_rectangle_in_dashes` (renamed from
+`the_outline_is_an_upright_square_in_the_plane`). No new tests; `vr_section.rs` has none.
+Status: not yet judged on a headset.
+
+### 3.27 The relation list at the laser
+
+**Files:** `crates/vr-ui/src/relation_popup.rs` (new), `SketchDraw::relations_offered` and
+`apply_picked`, `Look::Ground` in `sign.rs`, and `assets/locales/pending/vr-relation-popup.json`.
+
+**What it does for the user:**
+- In a sketch, when the selection fits more than one relation, the right A opens a list of them
+  where the right laser ends. The relations' icons stand in a row on a light see-through ground
+  (white at 60 %), facing the head and drawn over everything. It opens on the relation in the
+  tool ring's middle.
+- A frame in the middle holds the one to apply, and its name shows under the ground.
+- Moving the hand sideways steps through the list: one relation per 2.5 cm (`POPUP_STEP`), with
+  a tick at each. The controller's turn counts as if on an arm of 0.2 m (`POPUP_ARM`). The row
+  follows the hand by 0.35 (`POPUP_FOLLOW`). Flicks of the right stick also step it.
+- A applies the relation in the frame. B, or the left Y, puts the list away with nothing applied.
+- It closes by itself when the selection or the design changes, the sketch closes, Trim is held,
+  or relations are no longer offered.
+- While it shows, A does not open the microphone and the tool ring is hidden.
+- The `POPUP_*` values are rows of the context menu (Section 3.37). `vr.state` reports
+  `relation_popup`.
+
+**Tested:** `the_hand_moved_sideways_goes_through_the_relations`. Status: not yet judged on a
+headset.
+
+### 3.28 Opening a finished sketch, and the sketch pick list
+
+**Files:** `crates/vr-ui/src/sketch_pick.rs` (new), `browser_menu::list_boards`, and in
+`crates/vr-ui/src/lib.rs` `sketches_under`, `SKETCH_EDIT_TRIGGER_SECONDS` (0.4),
+`SKETCH_ENTER_STILL_DEGREES` (2.5) and `SKETCH_ENTER_STILL_METRES` (0.015). In `sketch_draw.rs`:
+`SKETCH_ENTER_FULL`, `enter_full`, `PULL_METRES` and `press_decided`.
+
+**What it does for the user**, in control mode A with nothing open:
+- Holding the right trigger still for 0.4 s on a finished sketch opens it for editing. "Still"
+  means the press is not yet a pull or a drawing: the hand has moved no more than 15 mm and the
+  ray has turned no more than 2.5° since the press.
+- A full pull of the trigger can do the same (`SKETCH_ENTER_FULL`), but its default of 1 turns
+  that off, so that a press on a finished sketch can still become a drag that starts a new
+  sketch there.
+- With two or more finished sketches under the ray, a list of their names opens at the right
+  hand instead, the nearest first, drawn as the Browser menu's lists are. The hand's height, the
+  controller's tilt or the right stick moves through it. The ray bends to the row, and that
+  sketch is lit. Letting go of the trigger opens the chosen sketch
+  (`vr_browser_menu::edit_feature`). B closes the list. The list gives way if anything else
+  opens.
+- Before, holding the right A for 0.15 s on a finished sketch opened it
+  (`SKETCH_EDIT_HOLD_SECONDS`, now removed). The right A there is now plain A. Mode B keeps its
+  0.4 s hold (`SKETCH_EDIT_HOLD_SECONDS_B`).
+- The context menu's "Finished sketches" context has these numbers as rows (Section 3.37).
+
+**Tested:** `the_list_of_sketches_is_moved_through_and_gives_the_one_the_hand_is_on`. Status:
+not yet judged on a headset.
+
+### 3.29 Saying a dimension's size
+
+**Files:** `crates/vr-ui/src/spoken_sizes.rs` (`Aim`, `aim_at`, `make_dimension`,
+`say_dimension`, `SpokenSizes::aim`), `MicHold` and `MIC_HOLD_SECONDS` in `control_mode.rs`,
+`dimension_on` and `curve_on` in `sketch_edit.rs`, and in `crates/ui-egui/src/vr_sketch_edit.rs`
+`selected_dimension`, `selected_curves`, `dimension_of_curve`, `angle_between`, `dimension_at`,
+`dimension_is_angle` and `type_value`. Strings: `assets/locales/pending/vr-spoken-dimension.json`.
+
+**What it does for the user:**
+- In a sketch, in mode A, with speech on: holding the right A for 0.12 s opens the microphone for
+  as long as it is held. A tap is still A, read when it is let go. This does not apply while
+  Select's stroke is dragged (Section 3.33) or the relation list shows (Section 3.27).
+- When no shape is under way, the first size said goes to a dimension. It picks, in this order:
+  the dimension the sphere or laser is on; the one selected dimension; with two curves selected,
+  the angle between them if there is one, else a new one (an angle said makes an angle, a length
+  a distance); the curve pointed at; the one selected curve.
+- A curve that already has its own dimension (a line's length, the distance between its ends, a
+  radius or diameter) takes that dimension. Otherwise a new dimension is made at the size said,
+  in one undo step, and later sizes change it.
+- A size of the wrong kind is refused and said: "This dimension is an angle: say degrees", or
+  "This dimension is a length".
+- A shape under way takes the sizes, as before (Section 3.18).
+
+**Tested:** `a_size_said_on_a_line_or_on_two_makes_its_dimension` and
+`the_right_a_held_in_a_sketch_opens_the_microphone_and_a_tap_is_a`. Status: not yet judged on a
+headset.
+
+### 3.30 Plugin commands in the headset, and where Save puts designs
+
+**Files:**
+- `crates/ui-egui/src/plugin_menu_vr.rs` (new, the child module `plugin_menu::vr`, Section 2.5):
+  `Button`, `Group`, `Card`, `groups`, `is_open`, `open`, `show`. `plugin_dialog` in
+  `vr_tools.rs`.
+- Storage: `Dirs::sharing`, `designs`, `own_designs` and `pictures_shared` in
+  `apps/solidcraft-headset/src/storage.rs`; `android.rs`; `host.rs`. `named_data_dir` and
+  `settings_dir` in `crates/engine` (Section 2.2).
+
+**What it does for the user:**
+- **Plugin commands.** The tools window's MODEL tab lists the commands of each plugin that is
+  installed and turned on in Preferences › Plugins: its ribbon groups first, then its other
+  commands under the plugin's name. A button opens the desktop's own entry dialog, shown as a
+  card with its rows, Run and Cancel (or Close). Run is one `plugin.run`, one undo step, and
+  the card says it is done for 4 s (`NEWS_MS`).
+- Only commands are offered. Importers and exporters need a file picker, which the headset does
+  not have. A dialog opened here starts with Preview off, because the headset's processor is too
+  slow to run the command again on every change.
+- **Save** now writes into the `designs` folder of the app's external files folder
+  (`/sdcard/Android/data/<package>/files/designs`), which a computer on the cable can reach.
+  Before, it wrote into the app's internal `files/solidcraft/designs`. File › Open lists both
+  folders. The external `pictures` folder is made at the first start.
+- **Plugin storage on Android.** With no HOME, a plugin's user storage now goes in the data
+  folder the host named, beside the preferences. Before, it had no folder there.
+
+**Tested:** no tests for these. Status: not yet judged on a headset.
+
+### 3.31 The right B: tap and hold
+
+**Files:** `Held`, `BackHold`, `BACK_HOLD_SECONDS` (0.3) and `BACK_TAP_SECONDS` (0.05) in
+`crates/vr-ui/src/control_mode.rs`; `HandDelete` and `delete_selected` in
+`crates/vr-ui/src/lib.rs`; `delete_selection`, `drop_press` and `back` in `sketch_edit.rs`;
+`delete_selection` in `vr_sketch_edit.rs`. Described in `docs/vr.md` ("Deleting with B").
+
+**What it does for the user:**
+- With something selected, and B taken by nothing else, B acts when it is let go: a tap clears
+  the selection, and a hold of 0.3 s deletes it, with the grip held or not. "Nothing else" means
+  no dialog, question, menu, list or tool arc; no section in the hand; Trim not held; in a
+  sketch, no shape under way and nothing pending from the Dimension tool; outside a sketch, no
+  tool running.
+- In a sketch the delete is one `sketch.delete` undo step, and any drag ends first.
+- In the model it is the desktop's Delete (`delete::delete_selection`), which works out the
+  dependent features off the frame thread. If it would delete more than the selection, the right
+  hand says what, and "A deletes, B keeps". Refusals are said.
+- With nothing selected: in a sketch, B held finishes the sketch as the left Y does (as before).
+  A tap of B with the Select laser on a point, curve, dimension or relation glyph deletes it,
+  and a tap while the grip holds an item deletes that item.
+- The right A in a sketch never finishes the sketch now. Before, in mode A it did so when it had
+  nothing else to do.
+- The left grip held with B, with Select in hand and nothing selected, holds Trim (Section 3.32).
+- Before: B deleted only a selection of relations, and otherwise cleared the selection. The
+  context menu row now reads "Hold B to delete the selection or finish the sketch (s)".
+
+**Tested:** `b_held_with_a_selection_asks_for_the_delete_once` (new, `control_mode.rs`);
+`b_held_in_a_sketch_is_the_left_y`, `b_with_the_grip_held_deletes_what_it_holds`,
+`the_select_laser_picks_a_glyph_first_and_b_deletes_the_selected_relations` and
+`a_tap_inside_a_shape_takes_it_whole_and_b_held_on_it_deletes_it` (changed). Status: not yet
+judged on a headset.
+
+### 3.32 Trim held by B, and a trim that deletes
+
+**Files:** in `crates/vr-ui/src/sketch_draw.rs` `TRIM_HOLD`, `TRIM_HOLD_DRAWS`,
+`TRIM_DELETE_PULL` (0.5), `TRIM_DELETE_LINGER_SECONDS` (0.15), `TRIM_DELETE_TINT` (0.65),
+`hold_trim`, `select_in_hand`, `preview_tint` and `trims`; `crossed_curves`, `delete_curves` and
+`curve_outline` in `crates/ui-egui/src/vr_sketch_draw.rs`; `preview_delete` in `Scene`.
+
+**What it does for the user:**
+- With Select in hand and nothing selected, the right B pressed with the left grip held puts Trim
+  in hand while B is held. Let go, the tool before comes back (`TRIM_HOLD`).
+- With `TRIM_HOLD_DRAWS` on (the default), B itself draws the trim path from press to release,
+  one trim per press, with no trigger.
+- With Trim in hand, a trigger pulled past half way (the left one; the right one too when B
+  draws) makes it delete instead of trim. A drag deletes every curve its path crosses, whole, in
+  one undo step. A click deletes the curve under the pointer. Letting go of the left trigger up
+  to 0.15 s before the right still counts as a delete.
+- While it deletes, the trail and the pieces turn toward the error colour (by 0.65), and the
+  hand is told "Delete" and Trim's name as the mode changes.
+- The three switches are rows of the context menu's relations context (Section 3.37).
+
+**Tested:** `b_holds_trim_from_select_and_the_left_trigger_makes_it_delete`. Status: not yet
+judged on a headset.
+
+### 3.33 Select's box and line
+
+**Files:** `SELECT_STROKE`, `BOX_DASH_METRES` (0.006), `BOX_GAP_METRES` (0.004), `take_stroke`
+and `stroke_right` in `crates/vr-ui/src/sketch_draw.rs`; `box_corners`, `box_curves` and
+`plane_way` in `vr_sketch_draw.rs`; `select_curves` in `vr_sketch_edit.rs`.
+
+**What it does for the user:**
+- With Select in hand, a trigger drag that starts on none of the sketch's elements draws a
+  selection box, as the window's does. Dragged to the right it takes the curves wholly inside,
+  with a solid outline. Dragged to the left it also takes the curves it touches, with a dashed
+  outline (6 mm dashes, 4 mm gaps, as the window's 6 and 4 points). Its sides are square to the
+  user's view.
+- What it would take is shown during the drag. On release it joins the selection.
+- The right A during the drag turns the box into a line and back: a dashed path, and every curve
+  it crosses joins. The hand is told "Box selection" or "Line selection".
+- A click on nothing clears the selection.
+- It is off while `PULL_IN_SKETCH` is on (Section 3.34).
+
+**Tested:** `selects_drag_is_a_box_and_a_turns_it_into_a_line`. Status: not yet judged on a
+headset.
+
+### 3.34 Drawing: crossings, line angles, the left trigger, guides
+
+**Files:** `crates/vr/src/sketch_draw.rs` (`SnapKind::Crossing`, `maths::angled`),
+`SNAP_ANGLE_DEGREES`, `ALIGN_ANYWHERE` and `PULL_IN_SKETCH` in `crates/vr-ui/src/sketch_draw.rs`,
+`SNAP_GRID_PULL` in `crates/vr-ui/src/lib.rs`, `SNAP_GUIDES` and `SNAP_GUIDE_WIDTH` in
+`laser_tip.rs`, `MAX_GUIDES` in `crates/ui-egui/src/vr_sketch_draw.rs`, `PENDING_GLYPH` in
+`sketch_edit.rs`, and the hooks in `sketch_dims.rs` and `sketch_tools.rs` (Section 2.5).
+
+**What it does for the user:**
+- **Crossings snap.** A point snaps where two curves cross, tried before places on a curve,
+  within the point snap's reach. A drag let go on a crossing is tied Coincident to both curves;
+  the second tie is left out if it would over-constrain.
+- **Line angles with the grid.** With grid snap, a line's angle keeps to whole steps: 5° at the
+  normal level, 15° at the large one, 1° at the fine one. Level and plumb are exact.
+- **The left trigger in mode A.** Held short of 0.6 of its travel (`SNAP_GRID_PULL`), nothing
+  snaps: no elements, no grid, and lines are not pulled level or plumb (`set_axis_free`). Past
+  0.6, the grid snaps and the left stick sets the grid's level; otherwise the left stick undoes
+  and redoes in a sketch. Pressed with nothing under way, it is still the Dimension tool.
+- **Lining up anywhere.** A drawn point lines up with the sketch's points anywhere in the
+  sketch (`ALIGN_ANYWHERE`). Before, only with those inside the ray's small picture.
+- **Guides.** Pink lines (half the laser's width, at most 4) run from each point lined up with,
+  and along the inference guides. A tick sounds as a point comes into line, and the controller
+  says "Lined up".
+- **A pending glyph.** A line lying level or plumb shows a dimmed Horizontal or Vertical glyph by
+  its middle until it is made (`PENDING_GLYPH`).
+- **No pull in an open sketch.** A press in an open sketch no longer pulls into Extrude
+  (`PULL_IN_SKETCH` 0). That happens only on a finished sketch with nothing open.
+
+**Tested:** `a_snapped_lines_angle_keeps_to_whole_steps` (`crates/vr/src/sketch_draw.rs`),
+`a_drag_lines_up_with_points_that_stay_and_snaps_onto_a_crossing` (`sketch_edit.rs`), and
+`a_pull_extrudes_every_profile_selected` (changed: no pull while a sketch is open, unless the
+switch is set). Status: not yet judged on a headset.
+
+### 3.35 Dragging: lining up and the readout
+
+**Files:** `DRAG_ALIGN`, `DRAG_READOUT`, `DRAG_READOUT_LETTERS` (0.006 m) and `DRAG_DELTA_INK`
+in `crates/vr-ui/src/sketch_edit.rs`, and the drag in `vr_sketch_edit.rs`.
+
+**What it does for the user:**
+- A dragged point that snaps to nothing lines up level or plumb with points that stay put. It
+  ties nothing, and shows the guides of Section 3.34 (`DRAG_ALIGN`).
+- The Select laser's drag now always snaps to the geometry and ties on release. Before, the
+  trigger drag snapped only to the origin.
+- While a point is dragged, its place ("x · y") and how far it has moved ("Δx · Δy", in a
+  pale yellow) stand on the sketch beside it, read from the head, in 6 mm letters
+  (`DRAG_READOUT`). The controller no longer repeats them.
+
+**Tested:** `a_drag_lines_up_with_points_that_stay_and_snaps_onto_a_crossing`
+(`sketch_edit.rs`). Status: not yet judged on a headset.
+
+### 3.36 How the open sketch looks
+
+**Files:** `crates/vr-ui/src/sketch_edit.rs` (the constants below), `points_shown`
+and `glyphs_tying` in `vr_sketch_edit.rs`, `Stereo::sketch_selected` (Section 2.10) and
+`highlight_curve` in `viewport.rs` (Section 2.5).
+
+**What it does for the user:**
+- Every point of the sketch is drawn as a square (`SKETCH_POINTS`), lighter than its curve by
+  0.35 (`SKETCH_POINT_SHADE`: lighter, the same or darker). `MAX_CENTRES` is now 400 (was 64).
+- Selected curves and their points are a pink red (0xE0406A, `SKETCH_SELECTED_COLOUR`). What the
+  pointer or sphere is on is orange (0xFFA83C, `SKETCH_HOVER_COLOUR`); before, it was the
+  theme's error red. The hovered point's square is half size (`POINT_DOT_SCALE` 0.5; the owner
+  found it too big, 2026-12-09).
+- Open ends get a ring of 4 mm radius in the warning colour (`OPEN_ENDS`, at most 96).
+- Selected and lit curves are drawn whole in the headset, not cut where the window's view ends.
+- Relation glyphs: the laser eases onto them less (`GLYPH_RAY_EASE` 0.7, was 1.3). A hovered
+  glyph grows by 1.4 and holds the laser out to 1.4 times its reach (`GLYPH_HOVER_SCALE`). A
+  switch, off by default (`GLYPHS_NEAR_ONLY`), shows only the glyphs within 6 cm of the laser or
+  sphere, plus those tying the selection or the hovered item. Glyphs keep their slots.
+- All of these are rows of the context menu's relations context (Section 3.37).
+
+**Tested:** no new tests for these. Status: not yet judged on a headset.
+
+### 3.37 The context menu's new contexts and VR settings
+
+**Files:** `crates/vr-ui/src/context_menu.rs`, `crates/ui-egui/src/vr_context_menu.rs`,
+`crates/ui-egui/src/vr_options.rs`, and 39 more strings in
+`assets/locales/pending/vr-context-menu.json`.
+
+**What it does for the user:**
+- Two more contexts, five in all: "Finished sketches" (nothing open, the ray on a finished
+  sketch; Section 3.28) and "Sketch relations and snapping" (in a sketch with Select in hand;
+  Sections 3.27 and 3.31 to 3.36).
+- Two new tabs: "VR settings" shows Preferences' XR page, and "Control layout" opens the view of
+  Section 3.38. The Options window no longer shows the XR page (`LEFT_OUT` includes `PAGE_XR`;
+  the owner's decision, 2026-12-09).
+- A new kind of row, a choice: a dropdown, stepped through by the stick.
+- Long row names slide along when dragged (`sliding_text`).
+- The left stick is the menu's only while a ray is on its window (`Around::on_options`). Before,
+  it was the menu's whenever the menu showed.
+- Options on the belt puts the menu away and opens the pages.
+- New Laser rows: "Laser lighter inside the model" (`LASER_HIDDEN_LIGHTER`) and the favourite
+  tools (`FAVOURITE_TOOLS`, Section 3.16). The controllers' row now reads "Controller, sphere and
+  tools opacity inside the model".
+
+**Tested:** `the_left_menu_button_shows_the_context_menu_and_puts_it_away` (changed: five
+contexts, and the stick off the window), and the test in `context_menu.rs` (changed for the
+choice).
+
+### 3.38 The Control layout view
+
+**Files:** `crates/ui-egui/src/vr_control_layout.rs` (new, the drawing),
+`crates/vr-ui/src/control_layout.rs` (new, the table of uses), `Pages::show_layout`, `close_layout` and `layout_shown` in
+`vr_options.rs`, `Services::vr_control_layout` (Section 2.5), and
+`assets/locales/pending/vr-control-layout.json`. Described in `docs/vr.md` ("Control layout").
+
+**What it does for the user:**
+- A page of the Options window, opened by "Control layout" under the page list (above Restore
+  Defaults) or from the context menu's tab. Back returns to the pages.
+- Both controllers are drawn from above in plain lines at the window's two sides, live: pressed
+  parts lit, touched parts tinted, a finger near shown fainter. Trigger and grip fill by how far
+  they are pulled, and the stick's cap moves.
+- Under each controller's name, a chip says what that hand's pointer is on or holds, or
+  "Pointer free".
+- Across the top, the contexts the session is in, outermost first, with chevrons between them
+  and the innermost lit. On one line 22 points high; if too long, the outer ones become "…".
+- Between the controllers, each part (trigger, B or Y, stick, A or X, menu, grip) has a label in
+  a fixed slot: its name, its reading (the trigger's force, curl and slide sensors too), and its
+  uses as "how: what", or "free", or the system's. Leaders run at right angles in lanes of their
+  own and do not cross.
+- The table is worked out only while the view shows.
+
+**Design decision:** the table of uses is written by hand beside the code that acts, so it must
+be changed with every binding change.
+
+**Tested:** `the_models_uses`, `the_select_tools_uses_in_a_sketch` and
+`what_is_over_takes_the_inputs` (`control_layout.rs`),
+`the_labels_stand_between_the_controllers`, `a_parts_lines_say_how_each_use_is_made` and
+`a_part_is_lit_by_what_is_most` (`vr_control_layout.rs`). Status: not yet judged on a headset.
+
+### 3.39 Smaller changes
+
+- **The belt has no Edit group** (Undo, Redo): `belt::GROUPS` has six groups. The left stick
+  undoes and redoes (the owner's decision, 2026-12-09).
+- **Favourite tools are put away.** `FAVOURITE_TOOLS` is 0, which turns off the thumb slide, the
+  double click and their ring whatever Preferences say, because a thumb sliding over the sensors
+  is not how they are to be picked (comment). The context menu's Laser row brings them back.
+- **The thumb rest no longer opens the microphone** out of the box (`SPOKEN_THUMB_REST` is 0, was
+  1). The right A held does instead (Section 3.29).
+
 ---
 
 ## 4. Behaviour that deliberately differs from desktop SolidCraft
@@ -1452,14 +1936,15 @@ desktop app's VR view, which share `crates/vr-ui`.
 | A sketch opened by a drag on a face and the first shape drawn in it are one undo step | VR; `crates/vr-ui/src/sketch_draw.rs` (`fold`) | "Undo takes the sketch, and with it its automatic border, away with that shape" (comment) |
 | Render resolution 100 % means the headset's physical panel (a table by device: Quest 3, 3S, Pro, 2), not the runtime's recommended size, and nothing above 100 % is offered | VR; `crates/xr/src/plan.rs` `native_eye`, `vr_settings.rs` | `492304868` message. Reason: the owner asked for 100 % to mean the panel's own pixel count and for the choices above it to go; the runtime's recommended size is shown on the same scale (about 81 % on a Quest 3). Drawing more pixels than the panel has only costs frame time |
 | Indirect draws turned off on Qualcomm GPUs | headset; `headset_device` in `crates/vr-ui/src/lib.rs` | instanced copies drew wrongly on the Quest's Adreno GPU (Section 3.10) |
-| Save and Close work without the desktop: an automatic name in the designs folder, and an unsaved-changes question in VR | headset; `toolbar::save_named`, `crates/vr-ui/src/lib.rs` | the desktop's file dialog and prompt are never seen in the headset |
+| Save and Close work without the desktop: an automatic name in the designs folder, and an unsaved-changes question in VR. Since the next commit the designs folder is the one in the app's external files folder, which a computer on the cable can reach (Section 3.30) | headset; `toolbar::save_named`, `crates/vr-ui/src/lib.rs`, `storage.rs` | the desktop's file dialog and prompt are never seen in the headset |
+| With a VR session open, starting Section Analysis (or Edit on one of its planes) puts the plane in the right hand and opens no dialog; the trigger places it as a plane of the design's own section | VR, the desktop app's VR view included (`vr_connected`); `vr_section.rs`, hooks in `lib.rs` and `dialogs.rs` | since the next commit; the dialog cannot be used from the headset, and the plane is placed by hand (Section 3.26) |
 | The design Origin is drawn by the headset's own corner widget; the view leaves its planes and axes out and picks only open planes | headset with Options › Corner widget; `viewport.headset_origin*` | Section 3.6 |
 | No legends, placement notes, ribbon, panels, status bar, Home or desktop windows in the hidden window | headset; `chrome_hidden` | frame cost; nobody sees them |
 | While a VR ray points, the window picks faces, edges and corners whatever its pick setting, and the mouse lights nothing | VR; `selection_mode::picks`, `viewport::show_view` | the headset's filter decides; the two pointers must not fight |
 | A release commits where the hand was just before the finger let go, and right A commits a held drawing, drag or pull at once | VR; `Rollback` in `crates/vr-ui/src/lib.rs` (live switch `ROLLBACK`), `SketchDraw::commits`, `SketchEdit::commits`, `Handles::commit` | releasing a trigger or grip moves the controller a little (doc comment; `1aa1b6359` "Release wobble") |
 | A dragged sketch point snaps onto the sketch origin with no modifier, and is tied to it with Coincident when let go there | VR; `crates/vr-ui/src/sketch_edit.rs` (`ORIGIN_SNAP`, 1.5°) | `1aa1b6359` message. Reason: the owner expected a dragged corner to catch the sketch origin as a drawn point does; before, drag snapping ran only with the right trigger held during a grip drag and never for a laser drag |
-| With the Select tool, a tap inside a closed shape selects the whole shape (sides, corners and the shape); relation glyphs are picked before curves; B deletes a relations-only selection | VR; `vr_sketch_edit` (`shape`, `delete_selected_relations`), `crates/vr-ui/src/sketch_edit.rs` | `1aa1b6359` message. Reason: the owner wants to remove a whole drawn shape in one go; relation icons are drawn over everything, so they are picked before everything, and with nothing else to do with a selected relation B deletes it |
-| Buttons: left stick left/right is Undo/Redo nearly everywhere; left Y accepts; right B goes back a step and never undoes; right A in a sketch accepts and applies; left X toggles the Browser menu; left stick click opens the History list; left trigger held is the Dimension tool in a sketch; since the 2026-12-07 commit the left menu button shows the context menu (Section 3.22), and in a sketch the right B puts the tool down to Select, which is no longer on the tool ring (Section 3.19) | VR; `vr_settings.rs` defaults, `crates/vr-ui` | the owner's button scheme since 2026-12-02, not yet confirmed as final (owner's notes) |
+| With the Select tool, a tap inside a closed shape selects the whole shape (sides, corners and the shape); relation glyphs are picked before curves; B deletes a relations-only selection. Since the next commit, B tapped clears any selection and B held 0.3 s deletes it, in a sketch or in the model (where the desktop's dependants check asks first) | VR; `vr_sketch_edit` (`shape`, `delete_selection`), `crates/vr-ui/src/sketch_edit.rs`, `delete_selected` in `crates/vr-ui/src/lib.rs` | `1aa1b6359` message. Reason: the owner wants to remove a whole drawn shape in one go; relation icons are drawn over everything, so they are picked before everything. B's tap and hold: docs/vr.md "Deleting with B" and Section 3.31, no reason recorded |
+| Buttons: left stick left/right is Undo/Redo nearly everywhere; left Y accepts; right B goes back a step and never undoes; right A in a sketch accepts and applies; left X toggles the Browser menu; left stick click opens the History list; left trigger held is the Dimension tool in a sketch; since the 2026-12-07 commit the left menu button shows the context menu (Section 3.22), and in a sketch the right B puts the tool down to Select, which is no longer on the tool ring (Section 3.19). Since the next commit: right B tapped clears a selection and held deletes it (Section 3.31); right A in a sketch no longer finishes it, opens a relation list (Section 3.27) and, held, the microphone (Section 3.29); in mode A the right trigger held still opens a finished sketch (Section 3.28); the left grip with B holds Trim (Section 3.32); the left trigger short of 0.6 snaps nothing, past it snaps to the grid (Section 3.34); the belt has no Undo or Redo (Section 3.39) | VR; `vr_settings.rs` defaults, `crates/vr-ui` | the owner's button scheme since 2026-12-02, not yet confirmed as final (owner's notes); the belt's Edit group removed by the owner's decision of 2026-12-09 (comment) |
 | Each design's own "Certify geometry" is followed | headset; `follow_designs` in `host.rs` | not a difference: this makes the headset match the desktop since 0.54 (Section 3.1) |
 | Delete Sketch Entities with part of the open sketch selected deletes the selection | **also the desktop** (Section 2.5, `lib.rs`) | the tool arc offers Delete for a sketch selection |
 | A sketch entity plus a body edge or vertex takes relations from the selection | **also the desktop** (Section 2.2) | relations from the grab sphere to the workpiece |
@@ -1578,6 +2063,26 @@ on 2026-12-01: the targeted test suites, clippy and fmt were green, about 925 te
     - On trial: mode A's light trigger (Section 3.15).
     - Translation calls: the new code adds 27 lines with `tr(…)` and 5 with `tr_label`, and none
       with `tr!` (counted as in Section 6, comments left out).
+    - It adds no `unsafe` and no dependencies.
+14. **The next commit** (work of 2026-12-08 to 2026-12-12; Sections 3.26 to 3.39) is fast-lane
+    work as well.
+    - Tests: 15 were added, 8 in the new files and 7 in existing ones. Existing tests were
+      changed to the new behaviour (B's hold, the pull in an open sketch, the context menu's
+      contexts, the section plane's outline). Whether they pass is not verified here.
+    - No tests for the section plane's link to the desktop (`vr_section.rs`), the plugin card
+      (`plugin_menu_vr.rs`), the headset's shared designs folder, or the sketch's new look.
+    - Strings: 3 more pending files with 152 strings (139, 10 and 3), English only, and 46 more
+      strings in existing files (39 and 5 English only; 2 in English and German).
+    - `docs/vr.md` now describes B's tap and hold and the Control layout view, and nothing else
+      of it. The module comments of `vr_section.rs`, `relation_popup.rs` and `sketch_pick.rs`
+      cite sections of `docs/vr.md` ("The section", "Relations", "Opening a sketch") that it does
+      not have.
+    - Translation calls: the new code adds 50 lines with `tr(…)`, 2 with `tr_label` and 3 with
+      `tr!`.
+    - Upstream's own files: three more are changed, and a VR session now changes what Section
+      Analysis does on the desktop too (Sections 2.2 and 2.5).
+    - Not yet judged on a headset, as far as the repository shows: everything in Sections 3.26 to
+      3.38.
     - It adds no `unsafe` and no dependencies.
 
 ---

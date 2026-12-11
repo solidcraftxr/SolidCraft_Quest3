@@ -3629,3 +3629,7 @@ fn font_field_row(ui: &mut egui::Ui, field: &Field, text: &mut String) -> egui::
 #[cfg(test)]
 #[path = "plugin_menu_tests.rs"]
 pub(crate) mod tests;
+
+/// Plugin commands and their dialogs in the headset's tools window.
+#[path = "plugin_menu_vr.rs"]
+pub(crate) mod vr;

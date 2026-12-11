@@ -38,6 +38,34 @@ use solidcraft_vr::marks::{self, Vertex};
 pub(crate) const MAX_VERTICES: usize = 2_400;
 pub(crate) const SNAP_VERTICES: usize = DOT_PIECES * 6;
 
+/// The guides of what the point being drawn is lined up with ([`guides`]): whether they are
+/// drawn (over a half), how wide they are in the laser's own width, and their colour, a reddish
+/// pink (linear light).
+pub(crate) const SNAP_GUIDES: f64 = 1.0;
+pub(crate) const SNAP_GUIDE_WIDTH: f64 = 0.5;
+const SNAP_GUIDE_COLOUR: [f32; 3] = [1.0, 0.08, 0.32];
+pub(crate) const GUIDE_VERTICES: usize = solidcraft_ui_egui::vr_sketch_draw::MAX_GUIDES * 12;
+
+/// Whether the guides are drawn now ([`SNAP_GUIDES`]).
+pub(crate) fn guides_on() -> bool {
+    solidcraft_vr::tune!(SNAP_GUIDES) > 0.5
+}
+
+/// A thin line along each of `lines` (the room: from what the point drawn is lined up with to
+/// where it is), lying on the surface (`normal`, else facing the head), a little nearer the head
+/// than the sketch so it shows over it.
+pub(crate) fn guides(head: [f64; 3], lines: &[[[f64; 3]; 2]], normal: Option<[f64; 3]>) -> Vec<Vertex> {
+    let mut out = Vec::with_capacity(GUIDE_VERTICES);
+    for [a, b] in lines.iter().take(solidcraft_ui_egui::vr_sketch_draw::MAX_GUIDES) {
+        let middle = [0, 1, 2].map(|k| (a[k] + b[k]) * 0.5);
+        let Some(toward) = unit(sub(head, middle)) else { continue };
+        let half = solidcraft_vr::tune!(SNAP_GUIDE_WIDTH).clamp(0.05, 4.0) * marks::RAY_HALF_WIDTH * grow(head, middle);
+        let lift = scale(toward, solidcraft_vr::tune!(SNAP_MARK_NEARER).clamp(0.0, 0.05));
+        marks::line(&mut out, add(*a, lift), add(*b, lift), normal.unwrap_or(toward), half, SNAP_GUIDE_COLOUR);
+    }
+    out
+}
+
 /// How big the figure is: the length its measures are in, in the laser's own width.
 pub(crate) const LASER_TIP_SCALE: f64 = 1.5;
 /// How thick the figure's lines are, in the laser's own width.
@@ -264,6 +292,17 @@ const LASER_NAME_MOST_SHARE: f64 = 0.9;
 /// a kind has is five), so it stays where it is as the stick goes through the kinds; the laser
 /// is whole between the dashes there are and the name.
 const LASER_NAME_DASHES: usize = 6;
+
+/// How much lighter the lasers and the dashes are where the model is in front of them (0 to 1:
+/// that far toward white), so a laser going into or behind the workpiece reads as inside it. At 0
+/// they are one colour all along, and the model's depth is not read for them.
+pub(crate) const LASER_HIDDEN_LIGHTER: f64 = 0.25;
+
+/// [`LASER_HIDDEN_LIGHTER`] as it is set now (0 to 1).
+pub(crate) fn hidden_lighter() -> f32 {
+    let lighter = solidcraft_vr::tune!(LASER_HIDDEN_LIGHTER);
+    if lighter.is_finite() { lighter.clamp(0.0, 1.0) as f32 } else { 0.0 }
+}
 
 /// Whether the tool just picked is named on the laser ([`LASER_NAME`]).
 pub(crate) fn names() -> bool {

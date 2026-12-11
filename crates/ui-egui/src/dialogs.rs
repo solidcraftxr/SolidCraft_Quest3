@@ -7601,6 +7601,10 @@ pub fn edit_section_plane(app: &mut SolveApp, plane: Option<u64>) {
     .copied() else {
         return;
     };
+    // In the headset: that plane taken in hand (`vr_section`).
+    if crate::vr_section::ask(app, Some(plane.id)) {
+        return;
+    }
     let edit = (planes.len() > 1).then_some(plane.id);
     let last = app.tree.section_dialog.iter().rev().find(|last| last.id == plane.id && same_cut((plane.origin, plane.normal), last.cut)).cloned();
     let section_hatch = app.session.section_hatch;

@@ -8933,7 +8933,7 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
                 if let Some(ss) = st.sketch(*sketch)
                     && let Some(ci) = ss.sketch.curve_index(id)
                 {
-                    for pts in &crate::sketch_display::curve_sample(app, *sketch, ci, &ss.plane, &display_proj(app)).parts {
+                    for pts in &highlight_curve(app, &ss.sketch, *sketch, ci, &ss.plane, &display_proj(app)) {
                         let mode = ss.sketch.curves.get(ci).map_or(0, |c| if c.centerline { 2 } else { u8::from(c.construction) });
                         let phase = crate::sketch_display::dash_phase(&ss.sketch, ci, &ss.plane, pts);
                         for (a, b) in sketch_segments(pts, mode, grid_step(app.cam.half_height()).0, phase) {
@@ -8955,8 +8955,13 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
                 if let Some(ss) = open.and_then(|sid| st.sketch(sid))
                     && let Some(ci) = ss.sketch.curve_index(id)
                 {
-                    let sel_edge = feedback.color(c4(t.sel_edge));
-                    for pts in &crate::sketch_display::curve_sample(app, ss.feature, ci, &ss.plane, &display_proj(app)).parts {
+                    // In a headset, in the colour it sets for a sketch's selection (`Stereo`).
+                    let selected = app.viewport.stereo.sketch_selected.filter(|_| app.viewport.stereo.on).unwrap_or(t.sel_edge);
+                    let sel_edge = feedback.color(c4(selected));
+                    // A headset's eyes look anywhere, not where this view does: the curve whole
+                    // (`sketch_display::curve_whole`, as the sketch's own curves are there), not
+                    // cut to this view.
+                    for pts in &highlight_curve(app, &ss.sketch, ss.feature, ci, &ss.plane, &display_proj(app)) {
                         let mode = ss.sketch.curves.get(ci).map_or(0, |c| if c.centerline { 2 } else { u8::from(c.construction) });
                         let phase = crate::sketch_display::dash_phase(&ss.sketch, ci, &ss.plane, pts);
                         for (a, b) in sketch_segments(pts, mode, grid_step(app.cam.half_height()).0, phase) {
@@ -9003,7 +9008,7 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
     for ss in sketches.iter().filter_map(|id| st.sketch(*id)) {
         let mut owners = Vec::new();
         let lines = sketch_lines_with_sampler(&ss.sketch, &ss.plane, false, &[], |_, index, plane| {
-            let parts = crate::sketch_display::curve_sample(app, ss.feature, index, plane, &proj).parts.clone();
+            let parts = highlight_curve(app, &ss.sketch, ss.feature, index, plane, &proj);
             owners.extend(std::iter::repeat_n(index, parts.len()));
             parts
         });
@@ -9020,7 +9025,7 @@ fn build_highlight_with_projection(app: &SolveApp, projection: impl FnOnce() -> 
         let hover_edge_col = feedback.color(c4(t.hover_profile_edge));
         let mut owners = Vec::new();
         let lines = sketch_lines_with_sampler(&ss.sketch, &ss.plane, false, &[], |_, index, plane| {
-            let parts = crate::sketch_display::curve_sample(app, ss.feature, index, plane, &proj).parts.clone();
+            let parts = highlight_curve(app, &ss.sketch, ss.feature, index, plane, &proj);
             owners.extend(std::iter::repeat_n(index, parts.len()));
             parts
         });
@@ -12959,6 +12964,19 @@ fn draw_notes(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
         // The wrapped layout the box was sized from, not a fresh single-line one: a long note
         // wraps inside its box instead of running out of it.
         painter.galley(note.text_rect.min + vec2(6.0, 4.0), note.galley.clone(), t.text);
+    }
+}
+
+/// Curve `index` of `sketch` (feature `feature`) on `plane` as the highlights draw it: sampled
+/// for this view; but whole while a headset shows the picture (`sketch_display::curve_whole`),
+/// whose eyes look anywhere, so a selected or lit curve is not cut where the window's view ends
+/// (as the sketch's own curves are not, `build_sketch_scene`).
+fn highlight_curve(app: &SolveApp, sketch: &solidcraft_engine::sketch::Sketch, feature: u64, index: usize, plane: &Plane, proj: &Proj) -> Vec<Vec<Vec3>> {
+    if app.viewport.stereo.on {
+        let mut budget = crate::sketch_display::WHOLE_VERTICES;
+        crate::sketch_display::curve_whole(sketch, index, plane, Some(proj), &mut budget)
+    } else {
+        crate::sketch_display::curve_sample(app, feature, index, plane, proj).parts.clone()
     }
 }
 

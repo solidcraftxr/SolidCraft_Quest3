@@ -30,6 +30,8 @@ pub struct Tools {
     /// The ribbon's tab when the headset last drew: a change there (a sketch opened, which brings
     /// its own tab) is followed.
     followed: String,
+    /// The plugin command dialog shown as a card, and what its last run said.
+    plugins: crate::plugin_menu::vr::Card,
 }
 
 /// Whether a dialog the tools window shows is open ([`crate::dialogs::detached`]): the window turns
@@ -51,7 +53,8 @@ pub fn recovery_offered(app: &SolveApp) -> bool {
 }
 
 /// The tools window's content into `ui` (of the headset's context): the offer to recover unsaved
-/// designs, the running tool, the open dialog, then the tools of the tab shown.
+/// designs, the running tool, the open dialog, the open plugin command's dialog, then the tools
+/// of the tab shown.
 pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, tools: &mut Tools) {
     // The dialog's value fields read SolidCraft's expressions here as on the desktop: plain
     // numbers and their units, which the headset's hand changes (`ui_kit::hand_scrub`).
@@ -61,8 +64,27 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, tools: &mut Tools) {
         recovery(app, ui);
         running(app, ui);
         dialog(app, ui);
+        plugin_dialog(app, ui, tools);
         palette(app, ui, tools);
     });
+}
+
+/// The plugin command's dialog a button of the window opened, as a card like the open dialog's
+/// (`plugin_menu::vr`): its rows, Run and Cancel.
+fn plugin_dialog(app: &mut SolveApp, ui: &mut egui::Ui, tools: &mut Tools) {
+    let t = Tokens::get();
+    let mut drawn = false;
+    crate::plugin_menu::vr::show(app, ui, &mut tools.plugins, |ui, icon, title, rows| {
+        drawn = true;
+        card(ui, t.accent, |ui| {
+            card_title(ui, icon, title);
+            ui.separator();
+            rows(ui);
+        });
+    });
+    if drawn {
+        ui.add_space(t.space_8);
+    }
 }
 
 /// A card of the window: `stroke` around what `add` draws, the window's width.
@@ -1443,10 +1465,31 @@ fn palette(app: &mut SolveApp, ui: &mut egui::Ui, tools: &mut Tools) {
         });
         ui.add_space(t.space_4);
     }
+    // The plugins' commands, where the desktop's ribbon has them: on the Model tab, a group each.
+    let mut open = None;
+    if tab == "MODEL" {
+        for group in crate::plugin_menu::vr::groups(app) {
+            ui.label(egui::RichText::new(&group.heading).size(t.font_small).color(t.form_dim));
+            ui.horizontal_wrapped(|ui| {
+                for button in group.buttons {
+                    let pressed = crate::plugin_menu::vr::is_open(app, &tools.plugins, &button);
+                    let response = tool_button(ui, &button.icon, &button.label, true, pressed);
+                    crate::scenario::publish_target(&format!("vr_plugin_tool:{}:{}", button.plugin, button.entry), response.rect);
+                    if response.clicked() {
+                        open = Some(button);
+                    }
+                }
+            });
+            ui.add_space(t.space_4);
+        }
+    }
     // After the drawing: a tool starts as its ribbon button starts it, with no button of the
     // window's to drop a menu from.
     if let Some(id) = start {
         app.start_at(id, None);
+    }
+    if let Some(button) = open {
+        crate::plugin_menu::vr::open(app, &mut tools.plugins, &button);
     }
 }
 

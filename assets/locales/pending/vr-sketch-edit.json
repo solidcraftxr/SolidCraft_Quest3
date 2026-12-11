@@ -13,6 +13,8 @@
     "vr.sketch_dimension_value": "{tool} · {value}",
     "vr.sketch_deleted": "Deleted",
     "vr.sketch_driven": "A driven dimension measures the sketch: it has no value to change",
+    "vr.sketch_drag_at": "{x} · {y}",
+    "vr.sketch_drag_by": "Δ{x} · Δ{y}",
     "vr.sketch_moved": "Moved by {x}, {y}",
     "vr.sketch_turned": "{moved} · turned {angle}",
     "vr.sketch_nothing_deleted": "Nothing to delete"
@@ -31,6 +33,8 @@
     "vr.sketch_dimension_value": "{tool} · {value}",
     "vr.sketch_deleted": "Gelöscht",
     "vr.sketch_driven": "Eine getriebene Bemaßung misst die Skizze: Sie hat keinen Wert zum Ändern",
+    "vr.sketch_drag_at": "{x} · {y}",
+    "vr.sketch_drag_by": "Δ{x} · Δ{y}",
     "vr.sketch_moved": "Verschoben um {x}, {y}",
     "vr.sketch_turned": "{moved} · gedreht um {angle}",
     "vr.sketch_nothing_deleted": "Nichts zu löschen"

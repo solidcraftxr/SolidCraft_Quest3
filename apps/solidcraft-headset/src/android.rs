@@ -34,7 +34,11 @@ fn android_main(app: AndroidApp) {
     }));
     // The app's own files folder: Android sets no HOME or XDG folders, so SolidCraft is told
     // where its data and cache folders are, before anything reads them.
-    let dirs = app.internal_data_path().map(|files| Dirs::under(&files));
+    // Designs are kept in the external files folder, which a computer on the cable reaches.
+    let dirs = app.internal_data_path().map(|files| match app.external_data_path() {
+        Some(shared) => Dirs::under(&files).sharing(&shared),
+        None => Dirs::under(&files),
+    });
     // The control channel's token and port go in the app's external files folder
     // (/sdcard/Android/data/<package>/files/control), which `adb shell` reads and other apps
     // cannot; a port written there by `cargo xtask headset control` opens the channel.

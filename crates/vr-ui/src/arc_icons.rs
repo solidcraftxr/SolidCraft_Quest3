@@ -7,6 +7,10 @@
 //! and one bind group, in the room's depth as the controllers are (what is nearer hides them). A
 //! card whose tool has no model, or before the models are on the GPU, shows its flat icon as
 //! before.
+//!
+//! They are in the frame's layers as the controllers are: faint where the model hides them
+//! ([`IconGpu::draw_hidden`]), and the lasers drawn over everything are not drawn across them
+//! ([`IconGpu::stamp`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -246,6 +250,7 @@ struct V { view_proj: mat4x4<f32> };
 
 struct Item { world: mat4x4<f32>, look: vec4<f32>, tint: vec4<f32> };
 struct Icons {
+    // Where the head is; its w, how opaque an icon is where the model hides it.
     head: vec4<f32>,
     // light, mid, dark, accent, glass, then the card's body.
     colours: array<vec4<f32>, 6>,
@@ -261,8 +266,7 @@ struct O {
     @location(3) @interpolate(flat) item: u32,
 };
 
-@vertex
-fn vs_icon(@location(0) at: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) role: f32, @builtin(instance_index) item: u32) -> O {
+fn placed(at: vec3<f32>, normal: vec3<f32>, role: f32, item: u32) -> O {
     var o: O;
     o.item = min(item, 79u);
     let m = icons.items[o.item].world;
@@ -273,6 +277,11 @@ fn vs_icon(@location(0) at: vec3<f32>, @location(1) normal: vec3<f32>, @location
     o.at = world.xyz;
     o.role = u32(clamp(role + 0.5, 0.0, 4.0));
     return o;
+}
+
+@vertex
+fn vs_icon(@location(0) at: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) role: f32, @builtin(instance_index) item: u32) -> O {
+    return placed(at, normal, role, item);
 }
 
 // Matte, lit from above the head (a key toward the viewer, a little sky), as the room's light;
@@ -345,6 +354,29 @@ fn fs_icon_glass(i: O) -> @location(0) vec4<f32> {
     let a = c.a * clamp(icons.items[i.item].look.z, 0.0, 1.0);
     return vec4<f32>(c.rgb * a, a);
 }
+
+// An icon where the model hides it: all of it faint over the model (its faces turned toward the
+// head only: the others are culled).
+@fragment
+fn fs_icon_through(i: O) -> @location(0) vec4<f32> {
+    let c = shade(i);
+    let a = c.a * clamp(icons.items[i.item].look.z, 0.0, 1.0) * clamp(icons.head.w, 0.0, 1.0);
+    return vec4<f32>(c.rgb * a, a);
+}
+
+// An icon's shape alone at the nearest depth there is (no colour is written): the lasers drawn
+// over everything after it are not drawn across an icon.
+@vertex
+fn vs_icon_stamp(@location(0) at: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) role: f32, @builtin(instance_index) item: u32) -> O {
+    var o = placed(at, normal, role, item);
+    o.pos.z = 0.0;
+    return o;
+}
+
+@fragment
+fn fs_icon_stamp(i: O) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
 "#;
 
 /// The icons on the GPU, while they are sent and once they are there.
@@ -371,6 +403,10 @@ pub struct IconGpu {
     glass: wgpu::RenderPipeline,
     /// The outline round the one the hand is on (`vs_outline`).
     outline: wgpu::RenderPipeline,
+    /// The icons where what was drawn before them is nearer (`fs_icon_through`).
+    through: wgpu::RenderPipeline,
+    /// The icons' shapes into the depth alone (`vs_icon_stamp`).
+    stamp: wgpu::RenderPipeline,
     bind: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     sent: Option<Sent>,
@@ -380,6 +416,8 @@ pub struct IconGpu {
     glows: Vec<f32>,
     /// Each one drawn see-through (its alpha under 1): all of it with the glass.
     see_through: Vec<bool>,
+    /// They are drawn where the model hides them too (their opacity there is over nothing).
+    hidden_shown: bool,
 }
 
 impl IconGpu {
@@ -436,6 +474,7 @@ impl IconGpu {
                     buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
                     blend: Option<wgpu::BlendState>,
                     cull: wgpu::Face,
+                    write_mask: wgpu::ColorWrites,
                     depth_stencil: wgpu::DepthStencilState| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("sc_vr_icons"),
@@ -444,7 +483,7 @@ impl IconGpu {
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
                     entry_point: Some(stages[1]),
-                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask })],
                     compilation_options: Default::default(),
                 }),
                 // The icons are closed and wound outward (glTF's counter-clockwise): their back
@@ -456,17 +495,31 @@ impl IconGpu {
                 cache: None,
             })
         };
-        let solid = make(["vs_icon", "fs_icon"], &[Some(vertices.clone())], None, wgpu::Face::Back, depth(true, wgpu::CompareFunction::Less));
-        let glass = make(
-            ["vs_icon", "fs_icon_glass"],
-            &[Some(vertices.clone())],
-            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-            wgpu::Face::Back,
-            depth(false, wgpu::CompareFunction::LessEqual),
-        );
+        use wgpu::{ColorWrites, CompareFunction, Face};
+        let blended = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        let solid = make(["vs_icon", "fs_icon"], &[Some(vertices.clone())], None, Face::Back, ColorWrites::ALL, depth(true, CompareFunction::Less));
+        let glass =
+            make(["vs_icon", "fs_icon_glass"], &[Some(vertices.clone())], blended, Face::Back, ColorWrites::ALL, depth(false, CompareFunction::LessEqual));
+        let through =
+            make(["vs_icon", "fs_icon_through"], &[Some(vertices.clone())], blended, Face::Back, ColorWrites::ALL, depth(false, CompareFunction::Greater));
+        let stamp =
+            make(["vs_icon_stamp", "fs_icon_stamp"], &[Some(vertices.clone())], None, Face::Back, ColorWrites::empty(), depth(true, CompareFunction::Always));
         let outline =
-            make(["vs_outline", "fs_outline"], &[Some(vertices), Some(edges)], None, wgpu::Face::Front, depth(false, wgpu::CompareFunction::Less));
-        IconGpu { solid, glass, outline, bind, uniform, sent: None, shown: Vec::new(), glows: Vec::new(), see_through: Vec::new() }
+            make(["vs_outline", "fs_outline"], &[Some(vertices), Some(edges)], None, Face::Front, ColorWrites::ALL, depth(false, CompareFunction::Less));
+        IconGpu {
+            solid,
+            glass,
+            outline,
+            through,
+            stamp,
+            bind,
+            uniform,
+            sent: None,
+            shown: Vec::new(),
+            glows: Vec::new(),
+            see_through: Vec::new(),
+            hidden_shown: false,
+        }
     }
 
     /// Every icon of the ones being sent is on the GPU: cards may show them.
@@ -511,10 +564,12 @@ impl IconGpu {
 
     /// Get `draws` ready (at most [`MAX_SHOWN`]): their places and looks, the `colours` and where
     /// the `head` is written once for both eyes. Nothing while the icons are not all on the GPU.
-    pub fn prepare(&mut self, queue: &wgpu::Queue, draws: &[Draw], colours: &Colours, head: [f64; 3]) {
+    /// `hidden`: how opaque an icon is where the model hides it (0 to 1; 0: not drawn there).
+    pub fn prepare(&mut self, queue: &wgpu::Queue, draws: &[Draw], colours: &Colours, head: [f64; 3], hidden: f32) {
         self.shown.clear();
         self.glows.clear();
         self.see_through.clear();
+        self.hidden_shown = hidden.is_finite() && hidden > 0.004;
         if !self.ready() || draws.is_empty() {
             return;
         }
@@ -527,7 +582,41 @@ impl IconGpu {
             self.see_through.push(draw.alpha.is_finite() && draw.alpha < 0.999);
             items.push(*draw);
         }
-        queue.write_buffer(&self.uniform, 0, &uniform_bytes(head, colours, &items));
+        queue.write_buffer(&self.uniform, 0, &uniform_bytes(head, hidden, colours, &items));
+    }
+
+    /// This frame's icons where what is in `pass`'s depth buffer already is nearer (the model,
+    /// drawn before them): all of each faint over it, writing no depth. Before
+    /// [`IconGpu::draw_solid`], whose own depth would otherwise count as what hides them.
+    pub fn draw_hidden(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.hidden_shown {
+            self.draw_whole(pass, &self.through);
+        }
+    }
+
+    /// This frame's icons' shapes into `pass`'s depth buffer at the nearest depth there is, no
+    /// colour: the lasers drawn over everything after it are not drawn across an icon. The last
+    /// thing but those in a pass: the depth is no use after it.
+    pub fn stamp(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_whole(pass, &self.stamp);
+    }
+
+    /// Every part of every icon shown, solid and glass alike, with `pipeline`.
+    fn draw_whole(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline) {
+        let Some(sent) = &self.sent else { return };
+        if !self.shown.iter().any(|s| s.solid + s.glass > 0) {
+            return;
+        }
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &self.bind, &[]);
+        pass.set_vertex_buffer(0, sent.vertices.slice(..));
+        pass.set_index_buffer(sent.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for (k, span) in self.shown.iter().enumerate() {
+            let n = span.solid + span.glass;
+            if n > 0 {
+                pass.draw_indexed(span.first_index..span.first_index + n, span.base_vertex as i32, k as u32..k as u32 + 1);
+            }
+        }
     }
 
     /// Draw this frame's icons' solid parts ([`IconGpu::prepare`]) into `pass`, in the room as the
@@ -595,10 +684,12 @@ impl IconGpu {
     }
 }
 
-/// The uniform as the shader takes it ([`UNIFORM`]): the head, the colours, then each of `items`
-/// (its place, its opacity and its highlight), the rest left as they are.
-fn uniform_bytes(head: [f64; 3], colours: &Colours, items: &[Draw]) -> Vec<u8> {
-    let mut bytes: Vec<u8> = [head[0] as f32, head[1] as f32, head[2] as f32, 1.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+/// The uniform as the shader takes it ([`UNIFORM`]): the head (and with it `hidden`, how opaque an
+/// icon is where the model hides it), the colours, then each of `items` (its place, its opacity
+/// and its highlight), the rest left as they are.
+fn uniform_bytes(head: [f64; 3], hidden: f32, colours: &Colours, items: &[Draw]) -> Vec<u8> {
+    let hidden = if hidden.is_finite() { hidden.clamp(0.0, 1.0) } else { 0.0 };
+    let mut bytes: Vec<u8> = [head[0] as f32, head[1] as f32, head[2] as f32, hidden].iter().flat_map(|v| v.to_le_bytes()).collect();
     bytes.extend(colours.iter().flatten().flat_map(|v| v.to_le_bytes()));
     for item in items.iter().take(MAX_SHOWN) {
         bytes.extend(item.world.iter().flatten().flat_map(|v| (*v as f32).to_le_bytes()));
@@ -627,10 +718,10 @@ mod tests {
         world[3] = [0.1, 0.2, 0.3, 1.0];
         let mut draws = vec![Draw { icon: 0, world, opacity: f32::NAN, glow: f32::NAN, alpha: 1.0, tint: NO_TINT }; MAX_SHOWN + 3];
         draws[1].glow = 3.0;
-        let bytes = uniform_bytes([1.0, 2.0, 3.0], &colours, &draws);
+        let bytes = uniform_bytes([1.0, 2.0, 3.0], 0.35, &colours, &draws);
         assert_eq!(bytes.len() as u64, UNIFORM);
         let float = |at: usize| f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-        assert_eq!([float(0), float(4), float(8)], [1.0, 2.0, 3.0]);
+        assert_eq!([float(0), float(4), float(8), float(12)], [1.0, 2.0, 3.0, 0.35], "the head, and how opaque behind the model");
         let accent = 16 + 16 * Role::Accent.index();
         assert_eq!([float(accent), float(accent + 4), float(accent + 12)], [1.0, 0.0, 1.0], "the accent, linear");
         let first = 16 + 6 * 16;
@@ -670,12 +761,12 @@ mod tests {
     }
 
     /// The icons' shader is valid, with its vertex and fragment stages: the icons', the glass's
-    /// and the outline's.
+    /// and the outline's, the icons where the model hides them, and their shapes for the depth.
     #[test]
     fn the_icons_shader_is_valid() {
         let module = wgpu::naga::front::wgsl::parse_str(SHADER).expect("the shader parses");
         let names: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["vs_icon", "fs_icon", "vs_outline", "fs_outline", "fs_icon_glass"]);
+        assert_eq!(names, ["vs_icon", "fs_icon", "vs_outline", "fs_outline", "fs_icon_glass", "fs_icon_through", "vs_icon_stamp", "fs_icon_stamp"]);
         let flags = wgpu::naga::valid::ValidationFlags::all();
         wgpu::naga::valid::Validator::new(flags, wgpu::naga::valid::Capabilities::empty()).validate(&module).expect("the shader is valid");
     }

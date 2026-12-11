@@ -70,7 +70,7 @@ pub(crate) struct Labels {
 
 /// `text` as `slot` lets it be written at `now`: the words it said, while they are younger than
 /// [`EVERY`]; else these, from now on.
-fn paced(slot: &mut Option<(String, f64)>, text: String, now: f64) -> String {
+pub(crate) fn paced(slot: &mut Option<(String, f64)>, text: String, now: f64) -> String {
     match slot {
         Some((was, at)) if *was != text && now - *at < EVERY && now >= *at => was.clone(),
         Some((was, _)) if *was == text => text,

@@ -19,6 +19,18 @@
 //!   Sizes said with no shape under way wait for the next one, for [`SPOKEN_WAIT_SECONDS`]. What
 //!   is left once the shape they went into is made is dropped, and new words replace what waits.
 //!
+//! - **A dimension.** With the microphone opened on a dimension of the open sketch (the sphere
+//!   or the laser on it, or it alone selected; [`SpokenSizes::aim`]) and no shape under way, the
+//!   first size in the words is that dimension's value, as typed into it: a length with the
+//!   unit said, an angle in degrees. Said again while the microphone is open, it is changed
+//!   again.
+//! - **A line, or two.** Opened on a curve (the sphere or the laser on it, or it alone
+//!   selected), the size is the value of the dimension that sizes it (a line's length, a
+//!   circle's radius or diameter): the one it has, else a new one made at that size. Opened
+//!   with two curves selected, it is the dimension between them: an angle said ("25 degrees",
+//!   or a number alone where they are not parallel) the angle between two lines, a length the
+//!   distance between them; the one they have, else a new one ([`aim_at`]).
+//!
 //! The words come from the recogniser's thread through a channel ([`SpokenSizes::listen`]), read
 //! every frame; nothing here listens or recognises. That thread is asked to open the microphone
 //! ([`SpokenSizes::hold`]) while the right trigger draws: in control mode A once the trigger is
@@ -43,8 +55,9 @@ use solidcraft_vr::spoken::{self, Role, Spoken};
 const SPOKEN_WAIT_SECONDS: f64 = 20.0;
 
 /// Whether the right thumb on its rest opens the microphone (over a half: it does), anywhere:
-/// outside a sketch, and in one while a shape is under way between its presses.
-const SPOKEN_THUMB_REST: f64 = 1.0;
+/// outside a sketch, and in one while a shape is under way between its presses. Off: in a sketch
+/// the right A held opens it instead (`control_mode::MicHold`).
+const SPOKEN_THUMB_REST: f64 = 0.0;
 /// The right thumb held on its rest this long (seconds) opens the microphone, where it does: at
 /// once.
 const SPOKEN_HOLD_SECONDS: f64 = 0.0;
@@ -131,6 +144,79 @@ fn named(role: Role, label: &str) -> Option<f64> {
     }
 }
 
+/// What of the open sketch a size said is for ([`SpokenSizes::aim`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Aim {
+    /// A dimension, by its constraint's id: the size is its value.
+    Dimension(String),
+    /// One curve, or two, with no dimension of their own yet (their ids): the size makes it.
+    Curves(Vec<String>),
+}
+
+/// What a size said now is for, with the sphere or the laser on the dimension `on_dimension` or
+/// the curve `on_curve` of the open sketch (their ids), and the selection as it is. In this
+/// order: the dimension pointed at; the one dimension selected; two curves selected, the
+/// dimension between them; the curve pointed at; the one curve selected. A curve or a pair that
+/// has its dimension already is that dimension.
+pub(crate) fn aim_at(app: &SolveApp, on_dimension: Option<&str>, on_curve: Option<&str>) -> Option<Aim> {
+    use solidcraft_ui_egui::vr_sketch_edit as edit;
+    if let Some(id) = on_dimension.map(str::to_string).or_else(|| edit::selected_dimension(app)) {
+        return Some(Aim::Dimension(id));
+    }
+    let chosen = edit::selected_curves(app);
+    if let [a, b] = chosen.as_slice() {
+        return Some(edit::angle_between(app, a, b).map_or_else(|| Aim::Curves(chosen.clone()), Aim::Dimension));
+    }
+    let curve = on_curve.map(str::to_string).or_else(|| match chosen.as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
+    })?;
+    Some(edit::dimension_of_curve(app, &curve).map_or_else(|| Aim::Curves(vec![curve.clone()]), Aim::Dimension))
+}
+
+/// A new dimension on the open sketch's `curves` (one, or two) at the size said: one curve's own
+/// size; between two, the angle where the size may be one and they have one, else the distance.
+/// What the right controller says of it (the value it took, or why not), and the dimension
+/// made.
+fn make_dimension(app: &mut SolveApp, curves: &[String], size: &Spoken) -> (String, Option<String>) {
+    use solidcraft_ui_egui::vr_sketch_edit as edit;
+    let entities: Vec<serde_json::Value> = curves.iter().map(|id| serde_json::Value::String(id.clone())).collect();
+    let kinds: &[SizeKind] = if curves.len() == 2 { &[SizeKind::Angle, SizeKind::Length] } else { &[SizeKind::Length] };
+    let mut refused = None;
+    for kind in kinds {
+        if !fits(size, *kind) {
+            continue;
+        }
+        let angle = matches!(kind, SizeKind::Angle);
+        let value = expression(size, *kind, 1.0);
+        let text = if angle { format!("{value} deg") } else { value };
+        match edit::dimension_at(app, &entities, &text, angle) {
+            Ok(id) => return (text, Some(id)),
+            Err(why) => refused = Some(why),
+        }
+    }
+    let words = refused.unwrap_or_else(|| solidcraft_ui_text::tr(if size.is_angle() { "vr.spoken_wants_length" } else { "vr.spoken_wants_angle" }).to_string());
+    (words, None)
+}
+
+/// The open sketch's dimension `id` given the size said, as typed into it; what the right
+/// controller says of it: the value it took, or why not.
+fn say_dimension(app: &mut SolveApp, id: &str, size: &Spoken) -> String {
+    use solidcraft_ui_egui::vr_sketch_edit as edit;
+    let Some(angle) = edit::dimension_is_angle(app, id) else {
+        return solidcraft_ui_text::tr("vr.sketch_driven").to_string();
+    };
+    let kind = if angle { SizeKind::Angle } else { SizeKind::Length };
+    if !fits(size, kind) {
+        return solidcraft_ui_text::tr(if angle { "vr.spoken_wants_angle" } else { "vr.spoken_wants_length" }).to_string();
+    }
+    let text = expression(size, kind, 1.0);
+    match edit::type_value(app, id, &text) {
+        Ok(()) => text,
+        Err(why) => why,
+    }
+}
+
 /// Whether an unnamed size fits a box of `kind`.
 fn fits(size: &Spoken, kind: SizeKind) -> bool {
     match (kind, size.unit) {
@@ -193,6 +279,9 @@ fn stage(app: &SolveApp) -> Option<(&'static str, usize)> {
 /// Sizes said aloud, between frames.
 #[derive(Default)]
 pub(crate) struct SpokenSizes {
+    /// What of the open sketch the microphone was opened on ([`SpokenSizes::aim`]): the sizes
+    /// said are its dimension's value.
+    aim: Option<Aim>,
     /// Sizes heard that no box had a place for yet.
     waiting: Vec<Spoken>,
     /// When they were heard (the frame's time).
@@ -397,6 +486,10 @@ impl SpokenSizes {
     pub(crate) fn step(&mut self, app: &mut SolveApp, now: f64) -> Option<String> {
         let texts: Vec<(String, bool)> = self.words.as_ref().map(|words| words.try_iter().take(PER_FRAME).collect()).unwrap_or_default();
         let mut said = None;
+        // A shape under way takes the sizes said: no dimension does.
+        if stage(app).is_some_and(|(_, points)| points > 0) {
+            self.aim = None;
+        }
         for (text, settled) in texts {
             // Shown as it is said; read as sizes once it is settled. One word with no size in
             // it is nothing said (a recogniser makes "and" of a breath): not shown either.
@@ -405,6 +498,23 @@ impl SpokenSizes {
             }
             self.live = Some((text.clone(), now));
             if !settled {
+                continue;
+            }
+            // The microphone was opened on a dimension, or on what one can size: the first size
+            // said is its value. A dimension made now is the one changed by what is said next.
+            if let Some(aim) = self.aim.clone() {
+                if let Some(size) = spoken::sizes(&text).first() {
+                    said = Some(match aim {
+                        Aim::Dimension(id) => say_dimension(app, &id, size),
+                        Aim::Curves(ids) => {
+                            let (words, made) = make_dimension(app, &ids, size);
+                            if let Some(id) = made {
+                                self.aim = Some(Aim::Dimension(id));
+                            }
+                            words
+                        }
+                    });
+                }
                 continue;
             }
             // Said during a drawing press whose shape is down by now: for that shape, not the next.
@@ -424,9 +534,69 @@ impl SpokenSizes {
         said
     }
 
+    /// The microphone opened on `aim` of the open sketch ([`aim_at`]; `None`: on nothing of
+    /// it): the sizes said from now are its dimension's value, until it opens again.
+    pub(crate) fn aim(&mut self, aim: Option<Aim>) {
+        self.aim = aim;
+    }
+
     /// How many sizes wait for a box.
     #[cfg(test)]
     pub(crate) fn waiting(&self) -> usize {
         self.waiting.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+    use solidcraft_engine::Sel;
+    use solidcraft_ui_egui::scenario::Harness;
+    use solidcraft_ui_egui::vr_sketch_edit as edit;
+
+    /// A size said on a line with no dimension makes its length's dimension, and the line is
+    /// that dimension's from then on. An angle said on one line makes nothing. With two lines
+    /// selected, an angle said makes the angle between them, which what is said next changes.
+    #[test]
+    fn a_size_said_on_a_line_or_on_two_makes_its_dimension() {
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        let line = |h: &mut Harness, points: Value| h.app.run("sketch.line", json!({ "points": points })).unwrap()["curves"][0].as_str().unwrap().to_string();
+        let a = line(&mut h, json!([[0, 0], [30, 0]]));
+        let b = line(&mut h, json!([[0, 10], [20, 30]]));
+        h.settle();
+        let said = |text: &str| spoken::sizes(text).into_iter().next().expect("a size");
+        let value = |h: &Harness, id: &str| {
+            let sk = h.app.session.doc.sketch(edit::open(&h.app).unwrap()).unwrap();
+            sk.constraints.iter().find(|c| c.id == id).and_then(|c| c.kind.value()).unwrap()
+        };
+        let constraints = |h: &Harness| h.app.session.doc.sketch(edit::open(&h.app).unwrap()).unwrap().constraints.len();
+        // The first line has no dimension: one is made at the size said.
+        assert_eq!(aim_at(&h.app, None, Some(&a)), Some(Aim::Curves(vec![a.clone()])));
+        let (words, made) = make_dimension(&mut h.app, std::slice::from_ref(&a), &said("40 mm"));
+        let length = made.unwrap_or_else(|| panic!("refused: {words}"));
+        h.settle();
+        assert_eq!(edit::dimension_is_angle(&h.app, &length), Some(false));
+        assert!((value(&h, &length) - 40.0).abs() < 1e-6, "{}", value(&h, &length));
+        assert_eq!(aim_at(&h.app, None, Some(&a)), Some(Aim::Dimension(length.clone())), "the line has its dimension now");
+        // An angle said on one line: refused, and the sketch is as it was.
+        let before = constraints(&h);
+        let (_, none) = make_dimension(&mut h.app, std::slice::from_ref(&b), &said("25 degrees"));
+        assert_eq!((none, constraints(&h)), (None, before));
+        // Two lines selected: the pair goes before the line pointed at, and an angle said is
+        // the angle between them.
+        h.app.session.selection = vec![Sel::SketchCurve { id: a.clone(), sketch: None }, Sel::SketchCurve { id: b.clone(), sketch: None }];
+        assert_eq!(aim_at(&h.app, None, Some(&a)), Some(Aim::Curves(vec![a.clone(), b.clone()])));
+        let (words, made) = make_dimension(&mut h.app, &[a.clone(), b.clone()], &said("25 degrees"));
+        let angle = made.unwrap_or_else(|| panic!("refused: {words}"));
+        h.settle();
+        assert_eq!(words, "25 deg");
+        assert_eq!(edit::dimension_is_angle(&h.app, &angle), Some(true));
+        assert!((value(&h, &angle).abs().to_degrees() - 25.0).abs() < 1e-6, "{}", value(&h, &angle).to_degrees());
+        assert_eq!(aim_at(&h.app, None, None), Some(Aim::Dimension(angle.clone())), "the pair has its angle now");
+        assert_eq!(say_dimension(&mut h.app, &angle, &said("30 degrees")), "30");
+        h.settle();
+        assert!((value(&h, &angle).abs().to_degrees() - 30.0).abs() < 1e-6, "{}", value(&h, &angle).to_degrees());
     }
 }

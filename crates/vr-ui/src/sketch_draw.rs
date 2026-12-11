@@ -101,8 +101,22 @@ const READOUT_EVERY: f64 = 0.1;
 
 /// How far (degrees) the ray must sweep off where the trigger went down on a face or a plane,
 /// with nothing open, before the drag opens a sketch there: wider than a click's
-/// (`solidcraft_vr::sketch_draw::DRAG_DEGREES`), so a trigger pull's twitch opens none.
-const OPEN_SKETCH_DEGREES: f64 = 2.5;
+/// (`solidcraft_vr::sketch_draw::DRAG_DEGREES`), so a trigger pull's twitch opens none. On a
+/// finished sketch it is also the sideways sweep that makes the press a drawing, not a pull
+/// ([`decide`]).
+pub(crate) const OPEN_SKETCH_DEGREES: f64 = 2.5;
+
+/// Not in a sketch, in control mode A: the right trigger pulled further than this (0 to 1, as the
+/// controller gives it) with the ray on a finished sketch opens that sketch for editing; with
+/// several sketches under the ray there, a list of them to choose from. At 1 it never does:
+/// the default, so that a press on a finished sketch has the trigger's hold
+/// (`SKETCH_EDIT_TRIGGER_SECONDS`) to become a drag that starts a new sketch there instead.
+pub(crate) const SKETCH_ENTER_FULL: f64 = 1.0;
+
+/// Whether the right trigger at `pull` (0 to 1) is pulled all the way ([`SKETCH_ENTER_FULL`]).
+pub(crate) fn enter_full(pull: f32) -> bool {
+    f64::from(pull) > solidcraft_vr::tune!(SKETCH_ENTER_FULL).clamp(0.05, 1.0)
+}
 
 /// How far off the right ray (degrees, seen from the controller) the drawn point snaps onto a
 /// point (an end, a centre, the origin, a middle, a model corner): more than the window's reach
@@ -117,6 +131,26 @@ pub(crate) const SNAP_CURVE_DEGREES: f64 = 1.0;
 /// What the point is snapped to holds it to this many times its reach, so a hand at rest does
 /// not flicker on and off it.
 const SNAP_HOLD: f64 = 1.5;
+
+/// With the left hand snapping to the grid, the Line tool's line keeps to whole steps of this
+/// many degrees from the sketch's X at the normal level, three times it at the large level and a
+/// fifth of it at the fine one (5: 15°, 5° and 1°), as its length keeps to the grid's steps. At 0
+/// its angle is free.
+pub(crate) const SNAP_ANGLE_DEGREES: f64 = 5.0;
+
+/// The point drawn lines up, level or plumb, with the sketch's points wherever they are (above
+/// a half) or only with those within the ray's own picture, 15° round it (`vr_point`).
+pub(crate) const ALIGN_ANYWHERE: f64 = 1.0;
+
+/// The step a snapped line's angle keeps to at `level` (degrees, [`SNAP_ANGLE_DEGREES`]).
+fn angle_step(level: Level) -> f64 {
+    let normal = solidcraft_vr::tune!(SNAP_ANGLE_DEGREES).clamp(0.0, 90.0);
+    match level {
+        Level::Large => normal * 3.0,
+        Level::Normal => normal,
+        Level::Fine => normal / 5.0,
+    }
+}
 
 /// How far the hand goes across the sketch's plane (along its normal), toward the sketch or back
 /// from it, with the trigger held in a closed region of the sketch and the ray not yet swept into
@@ -236,6 +270,85 @@ struct Trimming {
     trail: Vec<[f64; 3]>,
     removed: Vec<Vec<[f64; 3]>>,
     asked: f64,
+    /// The left trigger makes it delete ([`TRIM_DELETE_LINGER_SECONDS`]): whether it does as of
+    /// the last frame held, when the left trigger was last down, the curves the path has crossed
+    /// so far (their ids, each once) and the path's first point not yet looked at for them.
+    deletes: bool,
+    left_at: f64,
+    crossed: Vec<String>,
+    checked: usize,
+    /// It is the Select tool's stroke ([`SELECT_STROKE`]), not a trim: nothing is trimmed or
+    /// deleted. As a line, every curve its path crosses joins the selection as it is crossed.
+    selects: bool,
+    /// That stroke is a box, as the window's is (the standard; the right A turns it into the
+    /// line and back, `turn`): from `start` to `end`, its sides along `right` (the sketch's
+    /// plane: what is to the right as the user sees it) and square to it. Dragged to the right
+    /// it takes the curves wholly inside it, to the left those it touches as well; `taken` is
+    /// what it would take as it is now, asked for with `end` at `asked_end`. They join the
+    /// selection when it is let go.
+    boxed: bool,
+    turn: bool,
+    right: [f64; 2],
+    end: [f64; 2],
+    asked_end: Option<[f64; 2]>,
+    taken: Vec<String>,
+}
+
+impl Trimming {
+    /// Whether the box is a crossing one: dragged to the left.
+    fn crossing(&self) -> bool {
+        (self.end[0] - self.start[0]) * self.right[0] + (self.end[1] - self.start[1]) * self.right[1] < 0.0
+    }
+}
+
+/// At 1, with Select in hand, the right trigger pressed in the open sketch on none of its
+/// elements and dragged draws a selection box as the window's (to the right: what is wholly
+/// inside it, its outline solid; to the left: what it touches as well, its outline dashed); the
+/// right A while it is dragged turns it into a dashed path, every curve the path crosses joining
+/// the selection, and back. What was selected stays, so a second drag adds to the first; let go
+/// without a drag, it selects nothing: the selection is cleared. At 0 such a press is a click
+/// as ever.
+pub(crate) const SELECT_STROKE: f64 = 1.0;
+
+/// Whether Select's press on nothing is a selecting stroke ([`SELECT_STROKE`]): not while such
+/// a press is watched for a pull into Extrude ([`PULL_IN_SKETCH`]).
+fn select_stroke_on() -> bool {
+    solidcraft_vr::tune!(SELECT_STROKE) > 0.5 && solidcraft_vr::tune!(PULL_IN_SKETCH) <= 0.5
+}
+
+/// With Trim in hand the left trigger held makes it delete: a drag takes every curve its path
+/// crosses whole, a click the curve the pointer is on. The left trigger let go this long
+/// (seconds) before the right one still counts as held, so that letting both go together never
+/// trims what was shown as going.
+const TRIM_DELETE_LINGER_SECONDS: f64 = 0.15;
+
+/// At 1 the right B pressed in a sketch with the left grip held and Select in hand holds Trim
+/// for as long as it is held ([`SketchDraw::hold_trim`]); at 0, and with a drawing tool in
+/// hand, it is B as ever.
+pub(crate) const TRIM_HOLD: f64 = 1.0;
+
+/// At 1 the B that holds Trim draws the trim's path itself, from where it goes down to where it
+/// is let go, with no trigger (either trigger held then makes it delete); at 0 the right trigger
+/// draws it, as with Trim from the tool ring.
+pub(crate) const TRIM_HOLD_DRAWS: f64 = 1.0;
+
+/// The delete of a trim is held by a trigger pulled this far (0 to 1, as the controller gives it:
+/// not the light touch that presses a trigger elsewhere, so a finger resting on it deletes
+/// nothing).
+pub(crate) const TRIM_DELETE_PULL: f64 = 0.5;
+
+/// At 1 a press in the open sketch is watched for a pull into Extrude (in a closed region, the
+/// hand moved along the sketch's normal); at 0 only a finished sketch is pulled, with nothing
+/// open.
+pub(crate) const PULL_IN_SKETCH: f64 = 0.0;
+
+/// How far the trim's trail and the pieces it would take are tinted toward the theme's error
+/// colour while it deletes (0 to 1; 0 the sketch's colour, as while it trims).
+pub(crate) const TRIM_DELETE_TINT: f64 = 0.65;
+
+/// Whether B with the left grip holds Trim at all ([`TRIM_HOLD`]).
+pub(crate) fn trim_hold_on() -> bool {
+    solidcraft_vr::tune!(TRIM_HOLD) > 0.5
 }
 
 /// Trim in hand: the ray's way on the sketch's plane past which a press is a drag (room metres),
@@ -253,6 +366,11 @@ const TRIM_ASK_SECONDS: f64 = 0.05;
 /// to draw back to nothing once let go (seconds), and the most points it keeps.
 const TRIM_DOT_METRES: f64 = 0.004;
 const TRIM_GAP_METRES: f64 = 0.004;
+
+/// A crossing selection box's outline: its dashes' length and the gap between them (room
+/// metres; the window's are 6 and 4 points).
+const BOX_DASH_METRES: f64 = 0.006;
+const BOX_GAP_METRES: f64 = 0.004;
 const TRIM_FADE_SECONDS: f64 = 0.35;
 const TRIM_TRAIL_POINTS: usize = 2_000;
 
@@ -395,6 +513,9 @@ pub(crate) struct Step<'a> {
     pub now: f64,
     /// The snapping's centre, in powers of ten from the normal step (`scrub::Quantity::grid`).
     pub centre: i32,
+    /// The left and the right trigger as the controllers give them (0 to 1), whatever the control
+    /// mode makes of them.
+    pub pulls: [f32; 2],
 }
 
 /// What a frame of the drawing did: what each hand feels, and what to say at its controller.
@@ -511,6 +632,14 @@ pub(crate) struct SketchDraw {
     /// The point drawn snaps onto nothing of the sketch or the model, as the frame last said
     /// ([`SketchDraw::free_of_geometry`]): it is where the ray is.
     no_geometry: bool,
+    /// The left trigger held snaps the shape's size to no steps, as the frame last said
+    /// ([`SketchDraw::free_of_grid`]).
+    no_grid: bool,
+    /// What holds the point being drawn where it is, as lines to draw (the design's units,
+    /// `vr_sketch_draw::guides`), and the line being drawn held level (`true`) or plumb with
+    /// where its relation's glyph would stand (`vr_sketch_draw::axis_held`).
+    guides: Vec<([f64; 3], [f64; 3])>,
+    axis: Option<(bool, [f64; 3])>,
     /// The sketch's construction mode was turned on for the shape under way
     /// ([`SketchDraw::toggle_construction`]), whatever its tool: off again once it is made or ended.
     construction_item: bool,
@@ -521,6 +650,21 @@ pub(crate) struct SketchDraw {
     /// it was let go (the design's units, and when).
     trim: Option<Trimming>,
     fading: Option<(Vec<[f64; 3]>, f64)>,
+    /// The right B holds Trim ([`SketchDraw::hold_trim`]): the tool that was in hand before it
+    /// (the drawing tool, and whether it was put down for Select), which is in hand again once B
+    /// is let go; and whether B is still down.
+    trim_from: Option<(&'static str, bool)>,
+    trim_b: bool,
+    /// The trail drawing back ([`SketchDraw::fading`]) is a deleting drag's.
+    fading_deletes: bool,
+    /// The trim under way is the one the B that holds Trim draws ([`TRIM_HOLD_DRAWS`]): it ends
+    /// when B is let go, whatever the trigger does. And that B's one trim has been started.
+    b_stroke: bool,
+    b_stroke_done: bool,
+    /// The press starting now is Select's stroke ([`SELECT_STROKE`]), for [`Trimming::selects`].
+    stroke_selects: bool,
+    /// What the last B with the left grip found, for `vr.state`.
+    trim_note: Option<String>,
     /// The Origin widget has a plane selected outside a sketch (`origin_widget`): the tool ring
     /// shows as in a sketch, the tool in hand the one a drag on the plane draws with. And whether
     /// a drawing tool was used this session (else the plane starts on the corner rectangle).
@@ -578,10 +722,20 @@ impl Default for SketchDraw {
             clicks: false,
             one_line: false,
             no_geometry: false,
+            no_grid: false,
+            guides: Vec::new(),
+            axis: None,
             construction_item: false,
             advance: false,
             trim: None,
             fading: None,
+            trim_from: None,
+            trim_b: false,
+            fading_deletes: false,
+            b_stroke: false,
+            b_stroke_done: false,
+            stroke_selects: false,
+            trim_note: None,
             plane: false,
             used: false,
         }
@@ -830,6 +984,41 @@ impl SketchDraw {
         list.contains(&id).then(|| self.apply(app, id, &list))
     }
 
+    /// The relations the selection fits now, and the place among them of the one in the ring's
+    /// middle: what the relation list at the laser shows (`relation_popup`). `None` where there
+    /// are none on offer.
+    pub(crate) fn relations_offered(&mut self, app: &SolveApp) -> Option<(Vec<&'static str>, usize)> {
+        if !self.picks_tools(app) {
+            return None;
+        }
+        self.refresh_relations(app);
+        let list = self.fitting(app);
+        let shown = self.shown_relation(&list)?;
+        let at = list.iter().position(|r| *r == shown)?;
+        Some((list, at))
+    }
+
+    /// The relation `id`, chosen in the relation list at the laser, applied to the selection as
+    /// [`SketchDraw::apply_relation`] applies the one in the ring's middle (during a drag: once
+    /// it ends). `None` where the selection no longer fits it.
+    pub(crate) fn apply_picked(&mut self, app: &mut SolveApp, id: &'static str, now: f64, dragging: bool) -> Option<(String, bool)> {
+        if !self.picks_tools(app) {
+            return None;
+        }
+        self.refresh_relations(app);
+        let list = self.fitting(app);
+        if !list.contains(&id) {
+            return None;
+        }
+        self.relation = Some(id);
+        self.pick_at(true, now);
+        if dragging {
+            self.queued = Some(id);
+            return Some((bridge::name(app, id), false));
+        }
+        Some(self.apply(app, id, &list))
+    }
+
     /// The relation `id` of `list` (the relations the selection fits) applied to the selection:
     /// what to say and whether it was applied.
     fn apply(&mut self, app: &mut SolveApp, id: &'static str, list: &[&'static str]) -> (String, bool) {
@@ -881,6 +1070,92 @@ impl SketchDraw {
         Some(solidcraft_ui_text::tr("vr.did_stop_tool").to_string())
     }
 
+    /// The right B, pressed in the open sketch with the left grip held and Select in hand
+    /// ([`SketchDraw::select_in_hand`], the caller's to ask), holds Trim (`held`, every frame):
+    /// Trim is in hand for as long as B is down, and what was in hand again once it is let go
+    /// (a trim still held then is finished first). Not with a shape under way, whose B ends it as ever. Whether Trim was taken in
+    /// hand by this call. Another tool picked meanwhile stays.
+    pub(crate) fn hold_trim(&mut self, app: &mut SolveApp, held: bool) -> bool {
+        let was_b = self.trim_b;
+        self.trim_b = held && self.trim_from.is_some();
+        if self.trim_b && !was_b {
+            self.b_stroke_done = false;
+        }
+        match self.trim_from {
+            None if held => {
+                // Whatever the right hand was at ends first: a shape under way as B ends it (a
+                // line's chain where it is, another shape's points dropped), a press held (a
+                // light touch of the trigger is one) let go, a drawing tool stopped.
+                if self.shape || !bridge::points(app).is_empty() {
+                    bridge::end(app, self.ours.is_some());
+                    self.shape_done(app);
+                }
+                self.gesture = None;
+                self.trim = None;
+                bridge::stop(app);
+                if !bridge::can_draw(app) || app.tool.is_some() {
+                    self.last = Some("trim_refused");
+                    return false;
+                }
+                self.ours = None;
+                self.trim_from = Some((self.current, self.none));
+                self.current = bridge::TRIM;
+                self.none = false;
+                self.trim_b = true;
+                (self.b_stroke, self.b_stroke_done) = (false, false);
+                self.last = Some("trim_held");
+                true
+            }
+            Some((was, none)) if !held && (self.gesture.is_none() || !bridge::can_draw(app)) => {
+                self.trim_from = None;
+                if self.current == bridge::TRIM && !self.none {
+                    (self.current, self.none) = (was, none);
+                    self.trim = None;
+                    self.last = Some("trim_let_go");
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Select is in hand: no drawing tool, and no shape under way. The only tool the right B
+    /// with the left grip holds Trim from.
+    pub(crate) fn select_in_hand(&self) -> bool {
+        self.none && !self.shape && self.trim_from.is_none()
+    }
+
+    /// Why [`SketchDraw::hold_trim`] would not take Trim in hand now, for the log.
+    pub(crate) fn trim_hold_state(&self, app: &SolveApp) -> String {
+        format!(
+            "held already {}, press under way {}, shape {}, can draw {}, points {}, tool {:?}, none {}",
+            self.trim_from.is_some(),
+            self.gesture.is_some(),
+            self.shape,
+            bridge::can_draw(app),
+            bridge::points(app).len(),
+            app.tool.as_ref().map(|t| t.cmd),
+            self.none
+        )
+    }
+
+    /// What the last B with the left grip found (`vr.state`).
+    pub(crate) fn note_trim(&mut self, note: String) {
+        self.trim_note = Some(note);
+    }
+
+    /// How far the preview is tinted toward the error colour now (0 to 1): a trim that deletes
+    /// is dragged, or its trail draws back ([`TRIM_DELETE_TINT`]).
+    pub(crate) fn preview_tint(&self) -> f32 {
+        let deleting = self.trim.as_ref().is_some_and(|trim| trim.dragged && trim.deletes) || (self.fading.is_some() && self.fading_deletes);
+        if deleting { solidcraft_vr::tune!(TRIM_DELETE_TINT).clamp(0.0, 1.0) as f32 } else { 0.0 }
+    }
+
+    /// Whether Trim is the tool in hand (from the tool ring, or held by B).
+    pub(crate) fn trims(&self, app: &SolveApp) -> bool {
+        self.tool_shown(app) == Some(bridge::TRIM)
+    }
+
     /// Whether the right trigger holds the press that starts a shape: the one that puts its first
     /// point down in the open sketch, or that opens a sketch to draw in (the microphone is open
     /// for as long, `spoken_sizes`). Not a press that puts a further point of the shape down.
@@ -916,6 +1191,27 @@ impl SketchDraw {
         self.none && self.picks_tools(app) && bridge::running(app).is_none()
     }
 
+    /// Whether Select's stroke is dragged now: the right A turns it (box and line), and opens no
+    /// microphone.
+    pub(crate) fn stroking(&self) -> bool {
+        self.trim.as_ref().is_some_and(|trim| trim.selects)
+    }
+
+    /// The selection being dragged, once it is: a box (true) or a line (the Control layout view
+    /// says which).
+    pub(crate) fn stroke_boxed(&self) -> Option<bool> {
+        self.trim.as_ref().filter(|trim| trim.selects && trim.dragged).map(|trim| trim.boxed)
+    }
+
+    /// With Select in hand, the right trigger's press in the open sketch that the Select tool's
+    /// pick did not take (it is on none of the sketch's elements) is a selecting stroke's
+    /// ([`SELECT_STROKE`]): no click to anything else, from the frame it goes down.
+    pub(crate) fn take_stroke(&mut self, select: &mut Button) {
+        if select_stroke_on() && self.gesture.as_ref().is_some_and(|g| g.stage == Stage::Region) {
+            *select = Button::default();
+        }
+    }
+
     /// The trigger's press was taken by the Select tool's pick (`sketch_edit`): it is no click
     /// watched for a pull into Extrude.
     pub(crate) fn drop_region(&mut self) {
@@ -929,6 +1225,24 @@ impl SketchDraw {
     /// tool's inference holds it.
     pub(crate) fn free_of_geometry(&mut self, on: bool) {
         self.no_geometry = on;
+    }
+
+    /// The left trigger held snaps the shape's size to no steps while `on` (control mode A: it
+    /// is not pulled far enough for the grid, `SNAP_GRID_PULL`).
+    pub(crate) fn free_of_grid(&mut self, on: bool) {
+        self.no_grid = on;
+    }
+
+    /// What holds the point being drawn where it is, as lines to draw (the design's units): from
+    /// each point it is lined up with to where it is, and along what an inference took it from.
+    pub(crate) fn guides(&self) -> &[([f64; 3], [f64; 3])] {
+        &self.guides
+    }
+
+    /// The line being drawn would be made level (`true`) or plumb: where that relation's glyph
+    /// would stand (the design's units), shown dimmed until the line is made.
+    pub(crate) fn axis_glyph(&self) -> Option<(bool, [f64; 3])> {
+        self.axis
     }
 
     /// The shape held or under way is made construction geometry, or normal again (control mode
@@ -1205,13 +1519,33 @@ impl SketchDraw {
     }
 
     fn take_right(&mut self, buttons: &mut [Button; ACTIONS], t: &Take<'_>) {
+        // The B that holds Trim is its trigger too, where set so ([`TRIM_HOLD_DRAWS`]).
+        // The B that holds Trim draws its path itself, where set so ([`TRIM_HOLD_DRAWS`]): one
+        // trim for each press of it, from the first frame the ray is free to where B is let go;
+        // the trigger starts nothing meanwhile.
+        let by_b = self.trim_b && solidcraft_vr::tune!(TRIM_HOLD_DRAWS) > 0.5;
         self.right_select = self.right_select.next(t.select);
         self.right_back = self.right_back.next(t.back);
         let select = self.right_select;
         self.clicks = t.clicks;
+        if self.gesture.is_none() {
+            self.b_stroke = false;
+        }
         if let Some(gesture) = self.gesture.as_mut() {
-            gesture.released |= !select.down || t.commit;
-            gesture.committed |= t.commit;
+            let let_go = if self.b_stroke { !self.trim_b } else { !select.down };
+            // The right A while Select's stroke is dragged turns the box into the line and
+            // back; it ends nothing.
+            let turns = t.commit && gesture.stage == Stage::Trim && self.trim.as_ref().is_some_and(|trim| trim.selects);
+            if turns && let Some(trim) = self.trim.as_mut() {
+                trim.turn = true;
+            }
+            gesture.released |= let_go || (t.commit && !turns);
+            gesture.committed |= t.commit && !turns;
+        } else if by_b {
+            if !self.b_stroke_done && t.free && !buttons[GRAB].down && bridge::can_draw(t.app) {
+                self.gesture = Some(Gesture::new(Stage::Trim));
+                (self.b_stroke, self.b_stroke_done) = (true, true);
+            }
         } else if t.commit && self.shape {
             // A with a shape under way and the trigger not on it: its next point, in the step.
             self.advance = true;
@@ -1271,6 +1605,9 @@ impl SketchDraw {
     pub(crate) fn step(&mut self, app: &mut SolveApp, design: &mut DesignPointer, handles: &mut crate::handles::Handles, s: Step<'_>) -> Stepped {
         let mut out = Stepped::default();
         self.centre = s.centre;
+        // Free of the sketch's elements, a line is pulled level or plumb by nothing either.
+        bridge::free_axis(self.no_geometry);
+        bridge::align_anywhere(solidcraft_vr::tune!(ALIGN_ANYWHERE) > 0.5);
         // Another sketch open (or none): the selection it opened with is left over (offered no
         // relations), and a tool B put down is picked again; the left-over selection changed, it
         // no longer counts.
@@ -1427,6 +1764,16 @@ impl SketchDraw {
         if let Some(t) = s.transform.filter(|_| self.active()) {
             design.preview = room_preview(app, design, t);
         }
+        // What the tool's own snapping holds the point by (lined up with a point, along a line's
+        // extension), and the relation the line under way will get, for the frame to show.
+        let tool_runs = bridge::running(app).is_some();
+        let lined = !self.guides.is_empty();
+        self.guides = if tool_runs && !self.no_geometry && self.snapped.is_none() { bridge::guides(app) } else { Vec::new() };
+        // A tick as the point comes into line with something.
+        if !lined && !self.guides.is_empty() && out.pulses[RIGHT].is_none() {
+            out.pulses[RIGHT] = Some(STEPPED);
+        }
+        self.axis = s.transform.filter(|_| tool_runs && self.active()).and_then(|t| bridge::axis_held(app, crate::sketch_edit::glyph_size() / t.scale));
         // The trim's trail, dashed, while it is dragged, and drawing back from its start once let
         // go.
         if let Some(t) = s.transform {
@@ -1435,7 +1782,7 @@ impl SketchDraw {
                 self.fading = None;
             }
             let shown = match (&self.trim, &self.fading) {
-                (Some(trim), _) if trim.dragged => Some((trim.trail.as_slice(), 0.0)),
+                (Some(trim), _) if trim.dragged && !(trim.selects && trim.boxed) => Some((trim.trail.as_slice(), 0.0)),
                 (_, Some((trail, at))) => Some((trail.as_slice(), ((s.now - at) / fade).clamp(0.0, 1.0))),
                 _ => None,
             };
@@ -1445,6 +1792,22 @@ impl SketchDraw {
                 let room = room.get(skip..).unwrap_or(&[]);
                 let room_left = crate::PREVIEW_SEGMENTS.saturating_sub(design.preview.len());
                 design.preview.extend(dashes(room, solidcraft_vr::tune!(TRIM_DOT_METRES), solidcraft_vr::tune!(TRIM_GAP_METRES)).into_iter().take(room_left));
+            }
+            // Select's box: its outline, solid while it takes what is inside it and dashed
+            // while it takes what it touches, as the window draws its own.
+            if let Some(trim) = self.trim.as_ref().filter(|trim| trim.dragged && trim.selects && trim.boxed) {
+                let corners: Vec<[f64; 3]> =
+                    bridge::box_corners(trim.start, trim.end, trim.right).iter().filter_map(|p| bridge::plane_point(app, *p)).map(|p| t.apply(p)).collect();
+                if let [a, b, c, d] = corners.as_slice() {
+                    let round = [*a, *b, *c, *d, *a];
+                    let sides: Vec<[[f64; 3]; 2]> = if trim.crossing() {
+                        dashes(&round, solidcraft_vr::tune!(BOX_DASH_METRES), solidcraft_vr::tune!(BOX_GAP_METRES))
+                    } else {
+                        round.windows(2).filter_map(|pair| Some([*pair.first()?, *pair.get(1)?])).collect()
+                    };
+                    let room_left = crate::PREVIEW_SEGMENTS.saturating_sub(design.preview.len());
+                    design.preview.extend(sides.into_iter().take(room_left));
+                }
             }
             // The pieces the drag would remove, drawn over the sketch's own while it is held.
             if let Some(trim) = self.trim.as_ref().filter(|trim| trim.dragged) {
@@ -1493,6 +1856,12 @@ impl SketchDraw {
         // (The Origin widget's press comes with its own: the origin where it snapped there.)
         if g.new && g.from.is_none() {
             g.from = ray;
+        }
+        // With Select in hand, a press on none of the sketch's elements: a selecting stroke,
+        // drawn and followed as a trim's path is.
+        if g.stage == Stage::Region && g.new && select_stroke_on() {
+            g.stage = Stage::Trim;
+            self.stroke_selects = true;
         }
         if g.stage == Stage::Trim {
             return self.trimming(app, design, g, ray, s, out);
@@ -1547,7 +1916,8 @@ impl SketchDraw {
         // while the trigger is held (the press selected as ever).
         if g.stage == Stage::Region {
             if std::mem::take(&mut g.new) {
-                g.pull = ray.zip(s.hands[RIGHT].aim).zip(s.ball).and_then(|(((origin, direction), aim), ball)| {
+                let pulls = solidcraft_vr::tune!(PULL_IN_SKETCH) > 0.5;
+                g.pull = ray.filter(|_| pulls).zip(s.hands[RIGHT].aim).zip(s.ball).and_then(|(((origin, direction), aim), ball)| {
                     let (profiles, at) = bridge::profiles_at(app, origin, direction)?;
                     let normal = room_way(s.transform?, at, bridge::normal(app)?)?;
                     Some(PullWatch { profiles, under: None, at, from: aim.position, normal, ball })
@@ -1616,7 +1986,8 @@ impl SketchDraw {
             design.hand = RIGHT;
             // In a closed region (before a tool starting clears what is selected): watched for a
             // pull into Extrude.
-            g.pull = bridge::profiles_at(app, origin, direction).zip(s.hands[RIGHT].aim).zip(s.ball).and_then(|(((profiles, at), aim), ball)| {
+            let pulls = solidcraft_vr::tune!(PULL_IN_SKETCH) > 0.5;
+            g.pull = bridge::profiles_at(app, origin, direction).filter(|_| pulls).zip(s.hands[RIGHT].aim).zip(s.ball).and_then(|(((profiles, at), aim), ball)| {
                 let normal = room_way(s.transform?, at, bridge::normal(app)?)?;
                 Some(PullWatch { profiles, under: None, at, from: aim.position, normal, ball })
             });
@@ -1659,9 +2030,28 @@ impl SketchDraw {
         let at = ray.and_then(|(origin, direction)| bridge::on_sketch(app, origin, direction));
         if std::mem::take(&mut g.new) {
             design.hand = RIGHT;
+            let selects = std::mem::take(&mut self.stroke_selects);
             let Some(at) = at.filter(|_| bridge::can_draw(app)) else { return false };
             self.fading = None;
-            self.trim = Some(Trimming { start: at, dragged: false, path: Vec::new(), trail: Vec::new(), removed: Vec::new(), asked: f64::NEG_INFINITY });
+            self.trim = Some(Trimming {
+                start: at,
+                dragged: false,
+                path: Vec::new(),
+                trail: Vec::new(),
+                removed: Vec::new(),
+                asked: f64::NEG_INFINITY,
+                deletes: false,
+                left_at: f64::NEG_INFINITY,
+                crossed: Vec::new(),
+                checked: 0,
+                selects,
+                boxed: selects,
+                turn: false,
+                right: selects.then(|| stroke_right(app, ray, s.transform)).flatten().unwrap_or([1.0, 0.0]),
+                end: at,
+                asked_end: None,
+                taken: Vec::new(),
+            });
             return true;
         }
         if g.released {
@@ -1672,7 +2062,17 @@ impl SketchDraw {
             return false;
         }
         let scale = s.transform.map_or(1.0, |t| t.scale);
-        let (Some(at), Some(trim)) = (at, self.trim.as_mut()) else { return true };
+        let by_b = self.b_stroke;
+        let Some(trim) = self.trim.as_mut() else { return true };
+        // The left trigger held makes it delete (and still does just after it is let go); where
+        // B draws the path, the right trigger does as well.
+        let pulled = |i: usize| s.pulls.get(i).is_some_and(|pull| f64::from(*pull) >= solidcraft_vr::tune!(TRIM_DELETE_PULL).clamp(0.05, 1.0));
+        if !trim.selects && (pulled(LEFT) || (by_b && pulled(RIGHT))) {
+            trim.left_at = s.now;
+        }
+        let deletes = s.now - trim.left_at <= TRIM_DELETE_LINGER_SECONDS;
+        let switched = std::mem::replace(&mut trim.deletes, deletes) != deletes && trim.dragged;
+        let Some(at) = at else { return true };
         if !trim.dragged {
             let moved = (at[0] - trim.start[0]).hypot(at[1] - trim.start[1]) * scale;
             if !(moved >= solidcraft_vr::tune!(TRIM_DRAG_METRES)) {
@@ -1682,15 +2082,92 @@ impl SketchDraw {
             trim.path.push(trim.start);
             trim.trail.extend(bridge::plane_point(app, trim.start));
         }
-        // Another point of the path once the ray has gone far enough from the last one.
-        let far = trim.path.last().is_none_or(|last| (at[0] - last[0]).hypot(at[1] - last[1]) * scale >= solidcraft_vr::tune!(TRIM_STEP_METRES));
-        if !far || trim.path.len() >= TRIM_TRAIL_POINTS {
+        if trim.selects {
+            // Select's stroke. Its path is kept from where the press went down, whichever way
+            // it is read: as a box from there to the pointer, or as the line the pointer drew.
+            // The right A changes how it is read, so what was dragged already counts either
+            // way. What it would take is shown over the sketch, and joins the selection when
+            // it is let go.
+            trim.end = at;
+            let far = trim.path.last().is_none_or(|last| (at[0] - last[0]).hypot(at[1] - last[1]) * scale >= solidcraft_vr::tune!(TRIM_STEP_METRES));
+            let grown = far && trim.path.len() < TRIM_TRAIL_POINTS;
+            if grown {
+                trim.path.push(at);
+                trim.trail.extend(bridge::plane_point(app, at));
+            }
+            let turned = std::mem::take(&mut trim.turn);
+            if turned {
+                trim.boxed = !trim.boxed;
+                (trim.checked, trim.asked_end) = (0, None);
+                trim.crossed.clear();
+                out.said[RIGHT] = Some(solidcraft_ui_text::tr(if trim.boxed { "vr.select_box" } else { "vr.select_line" }).to_string());
+            }
+            let taken = if trim.boxed {
+                // Asked again once the pointer has gone a step.
+                let asks = trim.asked_end.is_none_or(|last| (at[0] - last[0]).hypot(at[1] - last[1]) * scale >= solidcraft_vr::tune!(TRIM_STEP_METRES));
+                asks.then(|| {
+                    trim.asked_end = Some(at);
+                    bridge::box_curves(app, trim.start, at, trim.right, trim.crossing())
+                })
+            } else {
+                // The path's new pieces (all of it just after a turn).
+                (grown || turned).then(|| {
+                    for id in bridge::crossed_curves(app, &trim.path, trim.checked) {
+                        if !trim.crossed.contains(&id) {
+                            trim.crossed.push(id);
+                        }
+                    }
+                    trim.checked = trim.path.len().saturating_sub(1);
+                    trim.crossed.clone()
+                })
+            };
+            if let Some(taken) = taken {
+                if taken.len() > trim.taken.len() || turned {
+                    out.pulses[RIGHT] = Some(STEPPED);
+                }
+                trim.removed = taken.iter().map(|id| bridge::curve_outline(app, id).iter().filter_map(|p| bridge::plane_point(app, *p)).collect()).collect();
+                trim.taken = taken;
+            }
             return true;
         }
-        trim.path.push(at);
-        trim.trail.extend(bridge::plane_point(app, at));
+        // Another point of the path once the ray has gone far enough from the last one.
+        let far = trim.path.last().is_none_or(|last| (at[0] - last[0]).hypot(at[1] - last[1]) * scale >= solidcraft_vr::tune!(TRIM_STEP_METRES));
+        let grown = far && trim.path.len() < TRIM_TRAIL_POINTS;
+        if grown {
+            trim.path.push(at);
+            trim.trail.extend(bridge::plane_point(app, at));
+        }
+        if switched {
+            out.pulses[RIGHT] = Some(STEPPED);
+            out.said[RIGHT] = Some(if deletes { solidcraft_ui_text::tr("vr.trim_deletes").to_string() } else { bridge::name(app, bridge::TRIM) });
+        }
+        if !grown && !switched {
+            return true;
+        }
+        if deletes {
+            // The curves the path crosses, whole: only its new pieces are looked at.
+            let more = bridge::crossed_curves(app, &trim.path, trim.checked);
+            trim.checked = trim.path.len().saturating_sub(1);
+            let before = trim.crossed.len();
+            for id in more {
+                if !trim.crossed.contains(&id) {
+                    trim.crossed.push(id);
+                }
+            }
+            if trim.crossed.len() > before || switched {
+                if trim.crossed.len() > before {
+                    out.pulses[RIGHT] = Some(STEPPED);
+                }
+                trim.removed = trim
+                    .crossed
+                    .iter()
+                    .map(|id| bridge::curve_outline(app, id).iter().filter_map(|p| bridge::plane_point(app, *p)).collect())
+                    .collect();
+            }
+            return true;
+        }
         // What the path would remove so far, asked no oftener than the dry run is worth.
-        if s.now - trim.asked >= solidcraft_vr::tune!(TRIM_ASK_SECONDS).max(0.0) {
+        if switched || s.now - trim.asked >= solidcraft_vr::tune!(TRIM_ASK_SECONDS).max(0.0) {
             trim.asked = s.now;
             let removed: Vec<Vec<[f64; 3]>> =
                 bridge::trim_path_preview(app, &trim.path).iter().map(|piece| piece.iter().filter_map(|p| bridge::plane_point(app, *p)).collect()).collect();
@@ -1707,13 +2184,62 @@ impl SketchDraw {
     /// a drag trims every piece its path crossed (Trim Along Path: one undo step), and its trail
     /// draws back. What it did is felt (and a refusal said).
     fn trim_released(&mut self, app: &mut SolveApp, s: &Step<'_>, out: &mut Stepped) {
-        let Some(trim) = self.trim.take() else { return };
+        let Some(mut trim) = self.trim.take() else { return };
+        if trim.selects && trim.boxed && trim.dragged {
+            // What the box takes as it is let go joins the selection.
+            let taken = bridge::box_curves(app, trim.start, trim.end, trim.right, trim.crossing());
+            solidcraft_ui_egui::vr_sketch_edit::select_curves(app, &taken);
+            self.last = Some(if taken.is_empty() { "box_took_nothing" } else { "box_selected" });
+            if !taken.is_empty() {
+                out.pulses[RIGHT] = Some(Pulse::TICK);
+            }
+            return;
+        }
+        if trim.selects {
+            if trim.dragged {
+                // Everything the line crossed, to where the pointer was last, joins the
+                // selection; the trail draws back.
+                trim.path.push(trim.end);
+                for id in bridge::crossed_curves(app, &trim.path, trim.checked) {
+                    if !trim.crossed.contains(&id) {
+                        trim.crossed.push(id);
+                    }
+                }
+                solidcraft_ui_egui::vr_sketch_edit::select_curves(app, &trim.crossed);
+                self.last = Some(if trim.crossed.is_empty() { "stroke_crossed_nothing" } else { "stroke_selected" });
+                if !trim.crossed.is_empty() {
+                    out.pulses[RIGHT] = Some(Pulse::TICK);
+                }
+                (self.fading, self.fading_deletes) = (Some((trim.trail, s.now)), false);
+            } else {
+                // A click on none of the sketch's elements: nothing is selected.
+                if !app.session.selection.is_empty() {
+                    bridge::clear_selection(app);
+                    out.pulses[RIGHT] = Some(Pulse::TICK);
+                }
+                self.last = Some("unselected");
+            }
+            return;
+        }
         if trim.dragged {
-            let done = if trim.path.len() >= 2 { bridge::trim_path(app, &trim.path) } else { Ok((0, None)) };
+            let done = if trim.deletes {
+                // The left trigger held: every curve the path crossed goes whole.
+                for id in bridge::crossed_curves(app, &trim.path, trim.checked) {
+                    if !trim.crossed.contains(&id) {
+                        trim.crossed.push(id);
+                    }
+                }
+                bridge::delete_curves(app, &trim.crossed).map(|gone| (gone, None))
+            } else if trim.path.len() >= 2 {
+                bridge::trim_path(app, &trim.path)
+            } else {
+                Ok((0, None))
+            };
             self.fading = Some((trim.trail, s.now));
+            self.fading_deletes = trim.deletes;
             match done {
                 Ok((cut, _)) if cut > 0 => {
-                    self.last = Some("trimmed");
+                    self.last = Some(if trim.deletes { "deleted" } else { "trimmed" });
                     out.pulses[RIGHT] = Some(Pulse::TICK);
                 }
                 Ok((_, skipped)) => {
@@ -1729,10 +2255,12 @@ impl SketchDraw {
             return;
         }
         let reach = solidcraft_vr::tune!(TRIM_PICK_METRES) / s.transform.map_or(1.0, |t| t.scale).max(1e-9);
+        // A click with the left trigger held: the curve the pointer is on goes whole.
+        let deletes = trim.deletes || s.pulls.get(LEFT).is_some_and(|pull| f64::from(*pull) >= solidcraft_vr::tune!(TRIM_DELETE_PULL).clamp(0.05, 1.0));
         match bridge::trim_nearest(app, trim.start, reach) {
-            Some((id, at)) => match bridge::trim(app, &id, at) {
+            Some((id, at)) => match if deletes { bridge::delete_curves(app, std::slice::from_ref(&id)).map(|_| ()) } else { bridge::trim(app, &id, at) } {
                 Ok(()) => {
-                    self.last = Some("trimmed");
+                    self.last = Some(if deletes { "deleted" } else { "trimmed" });
                     out.pulses[RIGHT] = Some(Pulse::TICK);
                 }
                 Err(why) => {
@@ -1895,7 +2423,7 @@ impl SketchDraw {
             self.level = level;
             out.pulses[LEFT] = Some(LEVEL);
         }
-        let snap = self.snap_button.down;
+        let snap = self.snap_button.down && !self.no_grid;
         if snap != self.snap {
             self.snap = snap;
             out.pulses[LEFT] = Some(LEVEL);
@@ -1908,7 +2436,7 @@ impl SketchDraw {
         let mut at = raw;
         // Free of the sketch's elements (`free_of_geometry`): the tool's own inference has the
         // point on something, and it goes back to where the ray is.
-        let free = self.no_geometry && on_something && travel.is_some();
+        let free = self.no_geometry && travel.is_some();
         if let Some(travel) = travel.filter(|_| free) {
             at = travel;
         }
@@ -1933,6 +2461,10 @@ impl SketchDraw {
             && !held_by_inference
             && let Some(shape) = shape_of(cmd)
         {
+            // A line's angle to whole steps first, then its length along that way.
+            if let (Shape::Line, Some(last)) = (shape, points.last()) {
+                at = maths::angled(*last, at, angle_step(level));
+            }
             at = maths::sized(shape, &points, at, maths::grid_mm(level, self.centre, bridge::unit_mm(app)));
             if self.snapped_at.is_some_and(|was| was != at) {
                 out.pulses[RIGHT] = Some(STEPPED);
@@ -1966,11 +2498,15 @@ impl SketchDraw {
     /// while the left hand snaps or the level is not the middle one. `None` with neither a shape
     /// under way nor a snap.
     pub(crate) fn controller(&self, app: &SolveApp) -> Option<(&'static str, Option<String>)> {
-        if !self.active() && self.snapped.is_none() {
+        if !self.active() && self.snapped.is_none() && self.guides.is_empty() {
             return None;
         }
         let cmd = bridge::running(app).unwrap_or(self.current);
-        let snapped = self.snapped.as_ref().map(|s| solidcraft_ui_text::tr(s.kind.words()).to_string());
+        let snapped = self
+            .snapped
+            .as_ref()
+            .map(|s| solidcraft_ui_text::tr(s.kind.words()).to_string())
+            .or_else(|| (!self.guides.is_empty()).then(|| solidcraft_ui_text::tr("vr.snap_lined_up").to_string()));
         let step = (self.snap || self.level != Level::Normal).then(|| {
             let step = solidcraft_ui_egui::prefs::show_mm(app, maths::grid_mm(self.level, self.centre, bridge::unit_mm(app)), 1);
             solidcraft_ui_text::format(if self.snap { "vr.readout_step_snap" } else { "vr.readout_step" }, &[("step", &step)])
@@ -2033,6 +2569,12 @@ impl SketchDraw {
             .collect()
     }
 
+    /// Whether the press held is a pull or a drawing by now ([`decide`]): a press on a finished
+    /// sketch is neither until the hand has gone far enough one way.
+    pub(crate) fn press_decided(&self) -> bool {
+        self.gesture.as_ref().is_some_and(|g| g.decided.is_some())
+    }
+
     /// Everything is let go (the headset was taken off, the session ends): the press is gone,
     /// what was drawn and the shape under way stay.
     pub(crate) fn let_go_all(&mut self) {
@@ -2078,6 +2620,11 @@ impl SketchDraw {
             "readout": self.readout,
             "last": self.last,
             "taken": {"right_select": self.own_right, "left_select": self.own_left, "back": self.own_back},
+            "trim_hold": {"held": self.trim_from.is_some(), "b": self.trim_b, "by_b": self.b_stroke, "note": self.trim_note},
+            "stroke": self.trim.as_ref().filter(|trim| trim.selects).map(|trim| json!({
+                "box": trim.boxed, "crossing": trim.boxed && trim.crossing(), "dragged": trim.dragged,
+                "taken": if trim.boxed { trim.taken.len() } else { trim.crossed.len() },
+            })),
             "relations": {"listed": self.relating, "picked": self.relation, "applied": self.applied},
             "construction": self.construction_in.is_some(),
             "no_tool": self.none,
@@ -2221,6 +2768,22 @@ pub(crate) fn carousel_models(
         ([0, 1, 2].map(|k| middle[k] + right[k] * side * HINT_AT[0] * 1.3 + out[k] * side * 0.4), solidcraft_vr::tune!(HINT_HEIGHT))
     });
     Some(CarouselShown { middle, draws, modelled, hint })
+}
+
+/// Which way across the open sketch's plane is to the right as the user sees it, for Select's
+/// box (of length 1 there): square to the right ray `ray` (the design's units) and to the
+/// room's vertical. `None` where that is no way (the ray straight up or down, or square to the
+/// plane's own right).
+fn stroke_right(app: &SolveApp, ray: Option<([f64; 3], [f64; 3])>, transform: Option<&Transform>) -> Option<[f64; 2]> {
+    let (_, d) = ray?;
+    let up = transform?.direction_to_model([0.0, 1.0, 0.0]);
+    // Forward crossed with up is right.
+    let right = [d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]];
+    let length = right.iter().map(|x| x * x).sum::<f64>().sqrt();
+    if !(length.is_finite() && length > 0.2 * d.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12)) {
+        return None;
+    }
+    bridge::plane_way(app, right.map(|x| x / length))
 }
 
 /// The way `way` of the design (from its point `at`) as it runs in the room with the design placed
@@ -2440,6 +3003,8 @@ mod tests {
                 };
                 self.draw.take(i, &mut self.buttons[i], hand, take);
             }
+            // Select's stroke takes the press on none of the sketch's elements, as `lib` has it.
+            self.draw.take_stroke(&mut self.buttons[RIGHT][SELECT]);
             if self.buttons[RIGHT][SELECT].pressed {
                 let (origin, direction) = (aim.position, [0.0, 0.0, -1.0]);
                 if vr_point::wanted(&self.h.app) {
@@ -2473,6 +3038,7 @@ mod tests {
                 ball: Some(aim.position),
                 now: self.now,
                 centre: 0,
+                pulls: [on(hands.left_trigger), on(hands.trigger)],
             };
             let out = self.draw.step(&mut self.h.app, &mut self.design, &mut self.handles, step);
             self.now += 0.2;
@@ -2933,6 +3499,118 @@ mod tests {
         assert!(lines.iter().all(|(a, b)| a[0].max(b[0]) < 0.5), "the right half is gone: {lines:?}");
         assert_eq!(rig.h.app.session.undo.len(), undo + 1, "one undo step");
         assert_eq!(rig.draw.json()["last"], "trimmed");
+    }
+
+    /// The right B holding Trim (the left grip held, Select in hand) puts Trim in hand for as
+    /// long, and Select again after; with the left trigger held a drag deletes the curves its
+    /// path crosses whole, in one undo step, and a click the curve it is on.
+    #[test]
+    fn b_holds_trim_from_select_and_the_left_trigger_makes_it_delete() {
+        let mut rig = Rig::sketch();
+        for points in [[[-30.0, 0.0], [30.0, 0.0]], [[0.0, -20.0], [0.0, 20.0]], [[-30.0, 15.0], [30.0, 15.0]], [[-30.0, -40.0], [30.0, -40.0]]] {
+            rig.h.app.run("sketch.line", json!({ "points": points })).unwrap();
+        }
+        rig.h.settle();
+        rig.frame(at(10.0, 25.0, 0.0));
+        // From a drawing tool in hand, which is in hand again after.
+        rig.draw.none = false;
+        let was = rig.draw.current;
+        assert!(was != bridge::TRIM && rig.draw.hold_trim(&mut rig.h.app, true) && rig.draw.trims(&rig.h.app));
+        rig.draw.hold_trim(&mut rig.h.app, false);
+        assert!(rig.draw.current == was && !rig.draw.none && !rig.draw.trims(&rig.h.app));
+        // From Select, a press of the trigger under way (a light touch of it): let go for it.
+        rig.draw.none = true;
+        assert!(rig.draw.selecting(&rig.h.app));
+        rig.frame(at(10.0, 25.0, 0.0).pressed());
+        assert!(rig.draw.hold_trim(&mut rig.h.app, true) && rig.draw.trims(&rig.h.app) && !rig.draw.selecting(&rig.h.app));
+        assert!(!rig.draw.hold_trim(&mut rig.h.app, true), "taken once");
+        let undo = rig.h.app.session.undo.len();
+        // Down across the two level lines right of the plumb one, the left trigger held: B
+        // itself draws the path, from where it went down.
+        let left = |x: f64, y: f64| Hands { left_trigger: true, ..at(x, y, 0.0).pressed() };
+        rig.frame(left(10.0, 25.0));
+        rig.frame(left(10.0, 8.0));
+        rig.frame(left(10.0, -8.0));
+        assert_eq!(rig.draw.trim.as_ref().map(|trim| trim.crossed.len()), Some(2), "the two lines it crossed");
+        assert!(rig.draw.preview_tint() > 0.0, "shown as deleting");
+        assert_eq!(rig.lines().len(), 4, "nothing gone yet");
+        // B and the left trigger let go together: still a delete.
+        rig.draw.hold_trim(&mut rig.h.app, false);
+        rig.frame(at(10.0, -8.0, 0.0));
+        let lines = rig.lines();
+        assert!(lines.len() == 2 && lines.iter().all(|(a, b)| a[0].abs().max(b[0].abs()) < 0.5 || a[1] < -30.0), "both went whole: {lines:?}");
+        assert_eq!(rig.h.app.session.undo.len(), undo + 1, "one undo step");
+        assert_eq!(rig.draw.json()["last"], "deleted");
+        // B down and up again on the lowest line with the left trigger held takes it whole.
+        assert!(rig.draw.trims(&rig.h.app), "Trim still, until the drag was done");
+        rig.frame(Hands { left_trigger: true, ..at(10.0, -40.0, 0.0) });
+        rig.draw.hold_trim(&mut rig.h.app, true);
+        rig.frame(Hands { left_trigger: true, ..at(10.0, -40.0, 0.0) });
+        rig.draw.hold_trim(&mut rig.h.app, false);
+        rig.frame(Hands { left_trigger: true, ..at(10.0, -40.0, 0.0) });
+        assert_eq!(rig.lines().len(), 1, "{:?}", rig.lines());
+        // B let go: Select again, the drawing tool that was last in hand unchanged.
+        rig.frame(at(10.0, 25.0, 0.0));
+        rig.draw.hold_trim(&mut rig.h.app, false);
+        assert!(rig.draw.selecting(&rig.h.app) && rig.draw.current == was);
+    }
+
+    /// With Select in hand a drag from none of the sketch's elements is a selection box: to the
+    /// right it takes what is wholly inside it, to the left what it touches as well, each added
+    /// to what is selected; a click on nothing clears the selection; the right A while it is
+    /// dragged turns the box into a line that selects what it crosses, as it crosses it.
+    #[test]
+    fn selects_drag_is_a_box_and_a_turns_it_into_a_line() {
+        let mut rig = Rig::sketch();
+        // A short level line about the origin, and a long one above it.
+        for points in [[[-5.0, 0.0], [5.0, 0.0]], [[-30.0, 10.0], [30.0, 10.0]]] {
+            rig.h.app.run("sketch.line", json!({ "points": points })).unwrap();
+        }
+        rig.h.settle();
+        rig.frame(at(-10.0, -5.0, 0.0));
+        rig.draw.none = true;
+        assert!(rig.draw.selecting(&rig.h.app));
+        let curves = |rig: &Rig| rig.h.app.session.selection.iter().filter(|s| matches!(s, Sel::SketchCurve { .. })).count();
+        // To the right, round the short line and across the long one: the short one alone.
+        rig.frame(at(-10.0, -5.0, 0.0).pressed());
+        rig.frame(at(0.0, 5.0, 0.0).pressed());
+        rig.frame(at(10.0, 15.0, 0.0).pressed());
+        assert_eq!(rig.draw.json()["stroke"], json!({"box": true, "crossing": false, "dragged": true, "taken": 1}));
+        assert_eq!(curves(&rig), 0, "nothing selected until it is let go");
+        assert_eq!(rig.clicks, 0, "the press is no click in the design");
+        rig.frame(at(10.0, 15.0, 0.0));
+        assert_eq!((curves(&rig), rig.draw.json()["last"].clone()), (1, json!("box_selected")));
+        // To the left, touching the long line: it is added. (A frame with the trigger up between
+        // two presses, as there always is.)
+        rig.frame(at(10.0, 15.0, 0.0));
+        rig.frame(at(10.0, 15.0, 0.0).pressed());
+        rig.frame(at(0.0, 10.0, 0.0).pressed());
+        rig.frame(at(-10.0, 5.0, 0.0).pressed());
+        assert_eq!(rig.draw.json()["stroke"]["crossing"], true);
+        rig.frame(at(-10.0, 5.0, 0.0));
+        assert_eq!(curves(&rig), 2, "{:?}", rig.h.app.session.selection);
+        // A click on nothing: nothing is selected.
+        rig.frame(at(20.0, -20.0, 0.0));
+        rig.frame(at(20.0, -20.0, 0.0).pressed());
+        rig.frame(at(20.0, -20.0, 0.0));
+        assert_eq!((curves(&rig), rig.draw.json()["last"].clone()), (0, json!("unselected")));
+        // A while it is dragged: the path dragged so far is read as a line, so the long line
+        // it crossed before A counts; let go, what the line crossed is selected.
+        rig.frame(at(-20.0, 5.0, 0.0));
+        rig.frame(at(-20.0, 5.0, 0.0).pressed());
+        rig.frame(at(-20.0, 8.0, 0.0).pressed());
+        rig.frame(at(-20.0, 12.0, 0.0).pressed());
+        assert_eq!(rig.draw.json()["stroke"]["taken"], 0, "a box to the right round nothing");
+        let said = rig.frame(Hands { a: true, ..at(-20.0, 12.0, 0.0).pressed() });
+        assert_eq!(said.said[RIGHT], Some(solidcraft_ui_text::tr("vr.select_line").to_string()));
+        assert_eq!(rig.draw.json()["stroke"], json!({"box": false, "crossing": false, "dragged": true, "taken": 1}));
+        assert_eq!(curves(&rig), 0, "nothing selected until it is let go");
+        // On down across the short line, and let go: both.
+        rig.frame(at(-2.0, 5.0, 0.0).pressed());
+        rig.frame(at(-2.0, -5.0, 0.0).pressed());
+        rig.frame(at(-2.0, -5.0, 0.0));
+        assert_eq!((curves(&rig), rig.draw.json()["last"].clone()), (2, json!("stroke_selected")));
+        assert!(rig.draw.selecting(&rig.h.app), "Select still in hand");
     }
 
     /// Quick presses with the Line tool draw a polyline, a point each, and a press on its first
@@ -3612,9 +4290,19 @@ mod tests {
         assert_eq!((extruding(&rig), bridge::points(&rig.h.app).len()), (None, 1), "a press: a point");
     }
 
-    /// With several profiles selected and the press in one of them, the pull extrudes them all.
+    /// In an open sketch a press pulls nothing ([`PULL_IN_SKETCH`]); where that is switched on,
+    /// with several profiles selected and the press in one of them, the pull extrudes them all.
     #[test]
     fn a_pull_extrudes_every_profile_selected() {
+        let mut rig = rectangles(&[([0.0, 0.0], [10.0, 10.0]), ([20.0, 0.0], [30.0, 10.0])]);
+        // Open, the same press and pull start no Extrude.
+        rig.frame(at(5.0, 5.0, 0.0));
+        rig.frame(at(5.0, 5.0, 0.0).pressed());
+        rig.frame(Hands { lift: 0.03, ..at(5.0, 5.0, 0.0).pressed() });
+        rig.frame(at(5.0, 5.0, 0.0));
+        assert_eq!(extruding(&rig), None, "no pull in the open sketch: {}", rig.draw.json());
+        let switch = "solidcraft_vr_ui::sketch_draw::PULL_IN_SKETCH";
+        assert!(solidcraft_vr::tune::set(switch, Some(1.0)));
         let mut rig = rectangles(&[([0.0, 0.0], [10.0, 10.0]), ([20.0, 0.0], [30.0, 10.0])]);
         let sketch = rig.h.app.session.active_sketch.unwrap();
         let items = [Sel::Profile { sketch, index: 0 }, Sel::Profile { sketch, index: 1 }];
@@ -3622,6 +4310,8 @@ mod tests {
         rig.frame(at(5.0, 5.0, 0.0));
         rig.frame(at(5.0, 5.0, 0.0).pressed());
         rig.frame(Hands { lift: 0.03, ..at(5.0, 5.0, 0.0).pressed() });
-        assert_eq!(extruding(&rig), Some(2), "{}", rig.draw.json());
+        let pulled = extruding(&rig);
+        solidcraft_vr::tune::set(switch, None);
+        assert_eq!(pulled, Some(2), "{}", rig.draw.json());
     }
 }

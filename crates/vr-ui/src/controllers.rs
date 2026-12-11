@@ -34,6 +34,13 @@ const OPAQUE: f32 = 0.999;
 /// it is not drawn there at all, as before 2026-12-07.
 pub(crate) const CONTROLLER_HIDDEN_OPACITY: f64 = 0.35;
 
+/// [`CONTROLLER_HIDDEN_OPACITY`] as it is set now (0 to 1): what is drawn with a controller where
+/// the model hides it (the grab sphere, the tools' 3D icons) is that faint too.
+pub(crate) fn hidden_opacity() -> f32 {
+    let hidden = solidcraft_vr::tune!(CONTROLLER_HIDDEN_OPACITY);
+    if hidden.is_finite() { hidden.clamp(0.0, 1.0) as f32 } else { 0.0 }
+}
+
 /// How much lighter a part pressed all the way is (its colour toward white).
 const PRESS_LIGHTEN: f32 = 0.4;
 
@@ -855,8 +862,7 @@ impl Controllers {
         self.pictures.retain(|id, _| live.contains(id));
         self.shown.clear();
         self.see_through = false;
-        let hidden = solidcraft_vr::tune!(CONTROLLER_HIDDEN_OPACITY);
-        let hidden = if hidden.is_finite() { hidden.clamp(0.0, 1.0) as f32 } else { 0.0 };
+        let hidden = hidden_opacity();
         self.hidden_shown = hidden > 0.004;
         for draw in draws {
             if !self.pictures.contains_key(&draw.key.0) {

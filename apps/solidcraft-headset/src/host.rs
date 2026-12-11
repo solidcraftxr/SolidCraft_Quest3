@@ -192,10 +192,19 @@ impl Host {
             log::warn!("SolidCraft headset: designs cannot be saved in {}: {e}", dirs.designs().display());
         }
         // The belt's File › Open lists the designs saved here too (on a computer, where this
-        // folder is the user's to put files in, it is the only one).
+        // folder is the user's to put files in, it is the only one), and those saved among the
+        // app's own files before the shared folder took them.
         if let Some(dirs) = dirs {
             solidcraft_vr_ui::open_designs_from(dirs.designs());
+            solidcraft_vr_ui::open_designs_from(dirs.own_designs());
             solidcraft_vr_ui::open_pictures_from(dirs.pictures());
+            // The shared pictures folder is there from the first start, to be found from a
+            // computer, as the designs folder is.
+            if let Some(pictures) = dirs.pictures_shared()
+                && let Err(e) = std::fs::create_dir_all(&pictures)
+            {
+                log::warn!("SolidCraft headset: no pictures folder at {}: {e}", pictures.display());
+            }
         }
         let mut app = SolveApp::new(solidcraft_engine::Session::default(), services(dirs.map(Dirs::designs)));
         // A rebuild goes on beside the frames, which the headset needs on time: the frame never

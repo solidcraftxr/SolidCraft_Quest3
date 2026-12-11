@@ -107,6 +107,8 @@ thread_local! {
     static COMB_OPTIONS: Cell<CombOptions> = const { Cell::new(CombOptions::DEFAULT) };
     /// The points that snap lined the cursor up with, and where it went (#7828).
     static LINED: RefCell<Option<(Vec2, Vec<Lined>)>> = const { RefCell::new(None) };
+    /// The cursor lines up with the sketch's points wherever they are ([`set_align_anywhere`]).
+    static ALIGN_ANYWHERE: Cell<bool> = const { Cell::new(false) };
     /// The drawing tool's points so far, whether it is the Line tool, and whether it is the
     /// 3-Point Arc waiting for its third point, from the last hover: a click takes the tool out of
     /// the app while it runs, and must place what the hover showed.
@@ -571,11 +573,21 @@ pub struct Lined {
     pub horizontal: bool,
 }
 
+/// The cursor lines up with the sketch's visible points wherever they are while `on`, not only
+/// with those in the picture ([`align_targets`]). The headset sets it each frame a sketch is drawn
+/// in (`vr_sketch_draw::align_anywhere`): its picture is a small square round the controller's
+/// ray, and a point across the sketch is as good to line up with as one beside the ray. Nothing
+/// else sets it, so it is off wherever no headset runs.
+pub fn set_align_anywhere(on: bool) {
+    ALIGN_ANYWHERE.with(|anywhere| anywhere.set(on));
+}
+
 /// The points the cursor can line up with: the sketch's visible points on screen (line ends,
 /// centres, standalone points, the origin) and the shape's own points so far.
 fn align_targets(proj: &Proj, sk: &solidcraft_engine::sketch::Sketch, plane: &solidcore_record::Plane, own: &[Vec2]) -> Vec<(Option<String>, Vec2)> {
     let visible = solidcraft_engine::view::SketchPointVisibility::new(sk);
-    let on_screen = |p: Vec2| proj.to_screen(plane.to_world(p)).is_some_and(|q| proj.rect.contains(q));
+    let anywhere = ALIGN_ANYWHERE.with(Cell::get);
+    let on_screen = |p: Vec2| anywhere || proj.to_screen(plane.to_world(p)).is_some_and(|q| proj.rect.contains(q));
     let mut out: Vec<(Option<String>, Vec2)> =
         sk.points.iter().filter(|p| visible.takes(p) && on_screen(p.pos)).map(|p| (Some(p.id.clone()), p.pos)).collect();
     out.extend(own.iter().map(|p| (None, *p)));

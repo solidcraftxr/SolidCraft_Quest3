@@ -2869,7 +2869,7 @@ pub fn section_row_label(id: u64) -> String {
 
 /// Whether a section plane's own eye is open: it cuts, or it comes back with the hidden Analysis
 /// folder.
-fn section_plane_shown(app: &SolveApp, id: u64, cutting: bool) -> bool {
+pub(crate) fn section_plane_shown(app: &SolveApp, id: u64, cutting: bool) -> bool {
     cutting || app.session.section_folder.as_ref().is_some_and(|back| back.contains(&id))
 }
 

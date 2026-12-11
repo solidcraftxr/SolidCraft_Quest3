@@ -13,6 +13,9 @@ pub type Data = BTreeMap<String, Value>;
 
 /// Same native settings directory as the desktop's preferences, including its isolation override.
 /// The CLI and headless MCP use this too; a plugins-folder override does not move preferences.
+/// Where the environment names no such folder (a standalone headset: Android gives an app no
+/// HOME), the data folder its host named with [`crate::recovery::use_app_dirs`], beside its
+/// preferences.
 pub fn settings_dir() -> Option<PathBuf> {
     if cfg!(target_arch = "wasm32") {
         return None;
@@ -21,7 +24,7 @@ pub fn settings_dir() -> Option<PathBuf> {
         let path = PathBuf::from(path);
         return path.is_absolute().then_some(path);
     }
-    if cfg!(windows) {
+    let platform = if cfg!(windows) {
         std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("SolidCraft/data"))
     } else if cfg!(target_os = "macos") {
         std::env::home_dir().map(|p| p.join("Library/Application Support/SolidCraft"))
@@ -31,7 +34,8 @@ pub fn settings_dir() -> Option<PathBuf> {
             .filter(|p| p.is_absolute())
             .or_else(|| std::env::home_dir().map(|p| p.join(".local/share")))
             .map(|p| p.join("solidcraft"))
-    }
+    };
+    platform.or_else(|| crate::recovery::named_data_dir().filter(|data| data.is_absolute()))
 }
 
 fn invalid(reason: impl std::fmt::Display) -> HostError {

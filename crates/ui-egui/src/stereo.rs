@@ -57,6 +57,9 @@ pub struct Stereo {
     /// a colour of its own, so the two show at once. `None` on a desktop, and while the sphere is
     /// on nothing.
     pub(crate) touch: Option<crate::viewport::Hit>,
+    /// The colour a headset shows the open sketch's selected curves in, where it has one of
+    /// its own (`None`: the selection's, `sel_edge`, as the window has them).
+    pub sketch_selected: Option<egui::Color32>,
 }
 
 impl Stereo {

@@ -494,6 +494,111 @@ pub fn trim_path(app: &mut SolveApp, points: &[[f64; 2]]) -> Result<(usize, Opti
     Ok((cut, skipped))
 }
 
+/// The curves Trim may change ([`trimmable`]) that the path `points` (the open sketch's plane)
+/// crosses from its piece `from` on (the piece from point `from` to the next), on their exact
+/// geometry: each curve's id once, in the order the path meets them.
+pub fn crossed_curves(app: &SolveApp, points: &[[f64; 2]], from: usize) -> Vec<String> {
+    let curves = trimmable(app);
+    let mut found: Vec<String> = Vec::new();
+    for pair in points.get(from..).unwrap_or(&[]).windows(2) {
+        let (Some(a), Some(b)) = (pair.first(), pair.get(1)) else { continue };
+        let (a, b) = (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]));
+        if !(a.is_finite() && b.is_finite()) || a.dist(b) <= 1e-12 {
+            continue;
+        }
+        let mut met: Vec<(f64, &str)> = curves
+            .iter()
+            .filter(|(id, _)| !found.iter().any(|f| f == id))
+            .filter_map(|(id, segs)| {
+                segs.iter().flat_map(|seg| seg_crossings(a, b, seg)).map(|(t, _)| t).min_by(f64::total_cmp).map(|t| (t, id.as_str()))
+            })
+            .collect();
+        met.sort_by(|x, y| x.0.total_cmp(&y.0));
+        found.extend(met.into_iter().map(|(_, id)| id.to_string()));
+    }
+    found
+}
+
+/// The way `way` of the design laid on the open sketch's plane, of length 1 there: which way
+/// across the sketch something that runs along `way` in the design goes. `None` for a way square
+/// to the plane, or with no sketch open.
+pub fn plane_way(app: &SolveApp, way: [f64; 3]) -> Option<[f64; 2]> {
+    let state = crate::open_meshing::session_world(&app.session);
+    let plane = state.sketch(crate::sketch_view::active_sketch(app)?)?.plane;
+    let from = plane.to_world(Vec2::new(0.0, 0.0));
+    let to = plane.to_local(from + solidcore_record::Vec3::new(way[0], way[1], way[2]));
+    let length = to.x.hypot(to.y);
+    (length.is_finite() && length > 1e-6).then(|| [to.x / length, to.y / length])
+}
+
+/// The corners of the selection box dragged from `a` to `b` (the open sketch's plane) with its
+/// sides along `right` (of length 1) and square to it, in order round it.
+pub fn box_corners(a: [f64; 2], b: [f64; 2], right: [f64; 2]) -> [[f64; 2]; 4] {
+    let up = [-right[1], right[0]];
+    let along = |p: [f64; 2], way: [f64; 2]| p[0] * way[0] + p[1] * way[1];
+    let (x0, x1) = (along(a, right).min(along(b, right)), along(a, right).max(along(b, right)));
+    let (y0, y1) = (along(a, up).min(along(b, up)), along(a, up).max(along(b, up)));
+    [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(|[x, y]| [right[0] * x + up[0] * y, right[1] * x + up[1] * y])
+}
+
+/// The curves of the open sketch the selection box from `a` to `b` takes ([`box_corners`]), as
+/// the window's box does: a window (`crossing` false, dragged to the right) those wholly inside
+/// it, a crossing box (dragged to the left) those inside it or touched by it. Which side a curve
+/// is on is found on its exact geometry: a curve none of the box's sides crosses ([`crossings`])
+/// is inside when a point of it is. The curves Trim may change ([`trimmable`]), each id once.
+pub fn box_curves(app: &SolveApp, a: [f64; 2], b: [f64; 2], right: [f64; 2], crossing: bool) -> Vec<String> {
+    let ok = |p: [f64; 2]| p[0].is_finite() && p[1].is_finite();
+    if !(ok(a) && ok(b) && ok(right)) {
+        return Vec::new();
+    }
+    let corners = box_corners(a, b, right);
+    let mut crossed: Vec<String> = Vec::new();
+    for k in 0..4 {
+        for (_, id, _) in crossings(app, corners[k], corners[(k + 1) % 4]) {
+            if !crossed.contains(&id) {
+                crossed.push(id);
+            }
+        }
+    }
+    let up = [-right[1], right[0]];
+    let along = |p: Vec2, way: [f64; 2]| p.x * way[0] + p.y * way[1];
+    let (c0, c2) = (Vec2::new(corners[0][0], corners[0][1]), Vec2::new(corners[2][0], corners[2][1]));
+    let inside = |p: Vec2| {
+        let (x, y) = (along(p, right), along(p, up));
+        x >= along(c0, right) && x <= along(c2, right) && y >= along(c0, up) && y <= along(c2, up)
+    };
+    let mut taken: Vec<String> = if crossing { crossed.clone() } else { Vec::new() };
+    for (id, segs) in trimmable(app) {
+        if crossed.contains(&id) {
+            continue;
+        }
+        // A point of the curve itself: where its first exact piece begins.
+        if segs.first().and_then(|seg| crate::vr_sketch_edit::piece_point(seg, 0.0)).is_some_and(inside) {
+            taken.push(id);
+        }
+    }
+    taken
+}
+
+/// Curve `id` of the open sketch as a polyline on its plane, to show it by (never to decide
+/// anything by). Empty where there is no such curve.
+pub fn curve_outline(app: &SolveApp, id: &str) -> Vec<[f64; 2]> {
+    let state = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = crate::sketch_view::active_sketch(app).and_then(|sketch| state.sketch(sketch)) else { return Vec::new() };
+    let sk = &ss.sketch;
+    sk.curves.iter().position(|c| c.id == id).map(|ci| sk.polyline(ci).into_iter().map(|p| [p.x, p.y]).collect()).unwrap_or_default()
+}
+
+/// The curves `ids` of the open sketch deleted whole, as the window deletes them (`sketch.delete`,
+/// one undo step). How many went, or why none did.
+pub fn delete_curves(app: &mut SolveApp, ids: &[String]) -> Result<usize, String> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    app.run("sketch.delete", serde_json::json!({ "entities": ids }))?;
+    Ok(ids.len())
+}
+
 /// With nothing open, the flat face or the plane (an origin or a construction one, where shown)
 /// the design's pointer is on (`vr_point::over`), as New Sketch takes it, and where the ray is on
 /// it (the design's units). Flat by the face's exact surface (`dialogs::planar_face`). On a
@@ -916,6 +1021,75 @@ pub fn plane_point(app: &SolveApp, p: [f64; 2]) -> Option<[f64; 3]> {
     at.is_finite().then_some([at.x, at.y, at.z])
 }
 
+/// The most guides [`guides`] gives.
+pub const MAX_GUIDES: usize = 4;
+
+/// What the running drawing tool's next point is held by, as lines to draw (the design's units):
+/// from each point it is lined up with, level or plumb, to where it is (`sketch_tools::Lined`,
+/// the window's dotted guides), and the guide of each inference that put it there (along a
+/// line's extension, parallel or square to a line, tangent to a circle: `inference`). None once
+/// the headset moved the point elsewhere ([`set_hover`], [`set_snap`]).
+pub fn guides(app: &SolveApp) -> Vec<([f64; 3], [f64; 3])> {
+    let Some(tool) = app.tool.as_ref().filter(|t| draws(t.cmd)) else { return Vec::new() };
+    let Some((at, _)) = tool.hover.as_ref() else { return Vec::new() };
+    let lined = crate::sketch_tools::lined_at(*at);
+    let inferred: Vec<(Vec2, Vec2)> = crate::inference::all().into_iter().filter(|i| i.at.dist(*at) < 1e-9).map(|i| i.guide).collect();
+    if lined.is_empty() && inferred.is_empty() {
+        return Vec::new();
+    }
+    let Some(sketch) = crate::sketch_view::active_sketch(app) else { return Vec::new() };
+    let state = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = state.sketch(sketch) else { return Vec::new() };
+    let world = |p: Vec2| {
+        let w = ss.plane.to_world(p);
+        [w.x, w.y, w.z]
+    };
+    lined
+        .iter()
+        .map(|l| (world(l.at), world(*at)))
+        .chain(inferred.into_iter().map(|(a, b)| (world(a), world(b))))
+        .filter(|(a, b)| a.iter().chain(b.iter()).all(|v| v.is_finite()))
+        .take(MAX_GUIDES)
+        .collect()
+}
+
+/// The Line tool's line under way, as a click would put it now, lies level (`true`) or plumb
+/// (`false`) with its start, so it is made with that relation: and where the relation's glyph
+/// would stand, beside the line's middle, for glyphs `side` across (the design's units).
+pub fn axis_held(app: &SolveApp, side: f64) -> Option<(bool, [f64; 3])> {
+    let tool = app.tool.as_ref().filter(|t| t.cmd == LINE)?;
+    let a = tool.pts.last()?.0;
+    let b = crate::sketch_dims::shown(app, tool, tool.hover.as_ref()?);
+    let v = b - a;
+    let length = v.len();
+    if !(length.is_finite() && length > 1e-6 && side.is_finite() && side > 0.0) {
+        return None;
+    }
+    let tol = 1e-9 * (1.0 + length);
+    let level = if v.y.abs() <= tol {
+        true
+    } else if v.x.abs() <= tol {
+        false
+    } else {
+        return None;
+    };
+    let along = v * (1.0 / length);
+    let at = a + v * 0.5 + Vec2::new(-along.y, along.x) * (side * 0.9);
+    plane_point(app, [at.x, at.y]).map(|at| (level, at))
+}
+
+/// A line drawn is pulled horizontal or vertical by nothing while `on` (`sketch_dims`' axis
+/// snap): the headset's hand asks for no snapping. Set every frame a sketch is drawn in.
+pub fn free_axis(on: bool) {
+    crate::sketch_dims::set_axis_free(on);
+}
+
+/// The point drawn lines up with the sketch's points wherever they are while `on`, not only with
+/// those near the ray (`sketch_tools::set_align_anywhere`). Set every frame a sketch is drawn in.
+pub fn align_anywhere(on: bool) {
+    crate::sketch_tools::set_align_anywhere(on);
+}
+
 /// What the drawn point snaps onto with the headset's reach ([`snap`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SnapKind {
@@ -929,6 +1103,8 @@ pub enum SnapKind {
     Origin,
     /// The middle of a line of the sketch.
     Midpoint,
+    /// Where two curves of the sketch cross (and it has no point).
+    Crossing,
     /// A point on a curve of the sketch.
     Curve,
     /// A corner of a model face lying in the sketch's plane.
@@ -950,6 +1126,7 @@ impl SnapKind {
             SnapKind::Centre => "centre",
             SnapKind::Origin => "origin",
             SnapKind::Midpoint => "midpoint",
+            SnapKind::Crossing => "crossing",
             SnapKind::Curve => "curve",
             SnapKind::Corner => "corner",
             SnapKind::EdgeMiddle => "edge_middle",
@@ -966,6 +1143,7 @@ impl SnapKind {
             SnapKind::Centre => "vr.snap_centre",
             SnapKind::Origin => "vr.snap_origin",
             SnapKind::Midpoint => "vr.snap_midpoint",
+            SnapKind::Crossing => "vr.snap_crossing",
             SnapKind::Curve => "vr.snap_curve",
             SnapKind::Corner => "vr.snap_corner",
             SnapKind::EdgeMiddle => "vr.snap_edge_middle",
@@ -982,7 +1160,8 @@ impl SnapKind {
 
 /// Where the drawn point snaps: what onto, where in the sketch's plane and in the design, and
 /// the point argument the drawing command takes for it (a sketch point's id, `mid:<line>`,
-/// `on:<curve>:x,y`, `vertex:x,y,z` for a model corner, which the command projects), or none for
+/// `x:<curve>+<curve>:x,y` for a crossing, `on:<curve>:x,y`, `vertex:x,y,z` for a model corner,
+/// which the command projects), or none for
 /// a free point there (a model edge's middle, a round edge's centre, a point on a model edge).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snap {
@@ -1155,7 +1334,8 @@ fn off_ray(o: solidcore_record::Vec3, d: solidcore_record::Vec3, p: solidcore_re
 /// What the drawn point snaps onto with the ray from `origin` along `direction` (the design's
 /// units) in the open sketch: the nearest point by its angle off the ray within `reach.points`
 /// (the sketch's points, its curves' ends and its circles' and arcs' centres, its origin, its
-/// lines' middles, then `model`'s points), else the nearest place on a curve within
+/// lines' middles, then `model`'s points), else where two of its curves cross within that reach
+/// of where the ray meets the plane, else the nearest place on a curve within
 /// `reach.curves` (the sketch's curves, then `model`'s edges, on their exact curves); what it was
 /// on (`held`) holds it to `reach.hold` times its reach, unless something else is within plain
 /// reach. All on the exact sketch and model, never a mesh. `None`: nothing near, the tool's own
@@ -1320,6 +1500,22 @@ fn snap_measured(
     // the one taken is named with where it is on its curve.
     let at = plane.intersect_ray(o, d).filter(|p| p.is_finite() && (*p - o).dot(d) > 0.0)?;
     let lp = plane.to_local(at);
+    // Where two curves cross, before a place on either of them: within the points' reach of
+    // where the ray meets the plane (held, as a point is, to `reach.hold` times that).
+    let held_here = held.is_some_and(|h| h.kind == SnapKind::Crossing);
+    let within = (at - o).len() * (reach.points * if held_here { reach.hold.max(1.0) } else { 1.0 }).to_radians().tan();
+    if let Some((q, i, j)) = solidcraft_engine::sketch::nearest_curve_intersection(sk, lp, within)
+        && solidcraft_engine::view::sketch_curve_visible(sk, i)
+        && solidcraft_engine::view::sketch_curve_visible(sk, j)
+        && let (Some(a), Some(b)) = (sk.curves.get(i), sk.curves.get(j))
+        && q.is_finite()
+    {
+        let w = plane.to_world(q);
+        let found = Snap { kind: SnapKind::Crossing, at: [q.x, q.y], world: [w.x, w.y, w.z], id: Some(format!("x:{}+{}:{},{}", a.id, b.id, q.x, q.y)) };
+        if !except(&found) {
+            return Some(found);
+        }
+    }
     let mut curves: Vec<(usize, Snap)> = Vec::new();
     for (i, curve) in sk.curves.iter().enumerate().take(MAX_SNAP_POINTS) {
         if !solidcraft_engine::view::sketch_curve_visible(sk, i) {

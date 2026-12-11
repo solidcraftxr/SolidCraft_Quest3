@@ -1,0 +1,14 @@
+{
+  "en": {
+    "vr.context_popup_alpha": "Relation list: ground's opacity",
+    "vr.context_popup_arm": "Relation list: how much turning counts",
+    "vr.context_popup_follow": "Relation list: row follows the hand",
+    "vr.context_popup_ground": "Relation list: ground's colour",
+    "vr.context_popup_icon": "Relation list: icon size",
+    "vr.context_popup_step": "Relation list: hand's way per relation",
+    "vr.ctx_relation_popup": "Relation list",
+    "vr.does_close_list": "Close the list",
+    "vr.does_pick_relation": "Apply the relation in the frame",
+    "vr.does_relation_list": "List the relations"
+  }
+}

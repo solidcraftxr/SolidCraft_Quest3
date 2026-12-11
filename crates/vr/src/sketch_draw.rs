@@ -285,6 +285,33 @@ pub fn sized(shape: Shape, points: &[[f64; 2]], at: [f64; 2], step: f64) -> [f64
     if finite2(snapped) { snapped } else { at }
 }
 
+/// The end `at` of a line from `from` turned about `from` so that the line's angle from the
+/// sketch's X is whole steps of `step` degrees, its length kept: level and plumb exactly so (the
+/// same y or the same x as `from`), so the line is made with that relation. `at` as it is for a
+/// step that is none, or an end on its start.
+pub fn angled(from: [f64; 2], at: [f64; 2], step: f64) -> [f64; 2] {
+    let v = sub2(at, from);
+    let length = length2(v);
+    if !(step.is_finite() && step > 0.0 && length.is_finite() && length > 0.0 && finite2(from)) {
+        return at;
+    }
+    let steps = (v[1].atan2(v[0]).to_degrees() / step).round();
+    let degrees = (steps * step).rem_euclid(360.0);
+    let quarter = (degrees / 90.0).round();
+    let turned = if (degrees - quarter * 90.0).abs() <= 1e-9 {
+        match quarter.rem_euclid(4.0) as i64 {
+            0 => [from[0] + length, from[1]],
+            1 => [from[0], from[1] + length],
+            2 => [from[0] - length, from[1]],
+            _ => [from[0], from[1] - length],
+        }
+    } else {
+        let radians = degrees.to_radians();
+        [from[0] + length * radians.cos(), from[1] + length * radians.sin()]
+    };
+    if finite2(turned) { turned } else { at }
+}
+
 fn dot2(a: [f64; 2], b: [f64; 2]) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
@@ -685,6 +712,29 @@ mod tests {
         assert_eq!(sizes(Shape::Slot, &[[0.0, 0.0], [10.0, 0.0]], [5.0, -3.0]), Some(Sizes::Slot { length: 10.0, width: 6.0 }));
         assert_eq!(sizes(Shape::Line, &[], [1.0, 1.0]), None, "no first point");
         assert_eq!(sizes(Shape::Circle, &o, [f64::NAN, 1.0]), None);
+    }
+
+    /// A snapped line's angle keeps to whole steps, its length kept; level and plumb exactly.
+    #[test]
+    fn a_snapped_lines_angle_keeps_to_whole_steps() {
+        let from = [3.0, 4.0];
+        let length = |p: [f64; 2]| (p[0] - from[0]).hypot(p[1] - from[1]);
+        // 32° to 30° at steps of 5°, as long as it was.
+        let at = [from[0] + 10.0 * 32f64.to_radians().cos(), from[1] + 10.0 * 32f64.to_radians().sin()];
+        let turned = angled(from, at, 5.0);
+        assert!(near2(turned, [from[0] + 10.0 * 30f64.to_radians().cos(), from[1] + 10.0 * 30f64.to_radians().sin()]), "{turned:?}");
+        assert!((length(turned) - 10.0).abs() < 1e-9);
+        // Near level and near plumb: exactly so, each way.
+        assert_eq!(angled(from, [13.0, 4.3], 5.0)[1], from[1]);
+        assert_eq!(angled(from, [-7.0, 3.8], 5.0)[1], from[1]);
+        assert!(angled(from, [-7.0, 3.8], 5.0)[0] < from[0]);
+        assert_eq!(angled(from, [3.2, 14.0], 15.0)[0], from[0]);
+        assert_eq!(angled(from, [2.9, -6.0], 15.0)[0], from[0]);
+        assert!(angled(from, [2.9, -6.0], 15.0)[1] < from[1]);
+        // No step, or an end on its start: as it is.
+        assert_eq!(angled(from, at, 0.0), at);
+        assert_eq!(angled(from, at, f64::NAN), at);
+        assert_eq!(angled(from, from, 5.0), from);
     }
 
     /// Snapping moves the next point so the shape's size is whole steps: a line's length keeps

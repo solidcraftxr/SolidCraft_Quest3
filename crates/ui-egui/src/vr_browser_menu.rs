@@ -28,11 +28,14 @@ pub enum Kind {
     Joints,
     /// The design's top-level placements, which the Browser lists under the design itself.
     Components,
+    /// The Section Analysis's planes (the Browser's Analysis folder).
+    Analysis,
 }
 
 impl Kind {
     /// Every group, in the Browser's order.
-    pub const ALL: [Kind; 7] = [Kind::Origin, Kind::Bodies, Kind::Sketches, Kind::Construction, Kind::Features, Kind::Joints, Kind::Components];
+    pub const ALL: [Kind; 8] =
+        [Kind::Origin, Kind::Bodies, Kind::Sketches, Kind::Construction, Kind::Features, Kind::Joints, Kind::Components, Kind::Analysis];
 
     /// Its name in `vr.state`.
     pub fn name(self) -> &'static str {
@@ -44,6 +47,7 @@ impl Kind {
             Kind::Features => "features",
             Kind::Joints => "joints",
             Kind::Components => "components",
+            Kind::Analysis => "analysis",
         }
     }
 
@@ -57,6 +61,7 @@ impl Kind {
             Kind::Features => "feature_group",
             Kind::Joints => "joint",
             Kind::Components => "component",
+            Kind::Analysis => "section",
         }
     }
 
@@ -72,6 +77,7 @@ impl Kind {
             Kind::Features => tr_label("Features"),
             Kind::Joints => tr_label("Joints"),
             Kind::Components => tr_label("Components"),
+            Kind::Analysis => tr_label("Analysis"),
         }
         .to_string()
     }
@@ -201,6 +207,10 @@ enum What {
     Placement {
         path: Vec<u64>,
     },
+    /// A plane of the Section Analysis (a row of the Analysis folder).
+    Section {
+        id: u64,
+    },
     /// The Features list's rollback bar ([`Entry::rollback_bar`]).
     Bar,
 }
@@ -285,6 +295,21 @@ pub fn entries(app: &mut SolveApp, kind: Kind) -> Vec<Entry> {
                 Entry { key, label, icon: "component", dim: false, rolled: false, what: What::Placement { path } }
             })
             .collect(),
+        Kind::Analysis => {
+            let mut planes: Vec<u64> = app.session.section.iter().chain(&app.session.section_hidden).map(|c| c.id).collect();
+            planes.sort_unstable();
+            planes
+                .into_iter()
+                .map(|id| Entry {
+                    key: format!("section_plane:{id}"),
+                    label: solidcraft_ui_text::tr_label(&crate::browser::section_row_label(id)).to_string(),
+                    icon: "section",
+                    dim: false,
+                    rolled: false,
+                    what: What::Section { id },
+                })
+                .collect()
+        }
     }
 }
 
@@ -318,6 +343,10 @@ pub fn state(app: &SolveApp, entry: &Entry) -> State {
             visible: Some(!s.occurrence_hidden(path)),
             selected: s.selection.iter().any(|x| matches!(x, Sel::Occurrence { path: p } if p == path)),
         },
+        What::Section { id } => {
+            let cutting = s.section.iter().any(|c| c.id == *id);
+            State { visible: Some(crate::browser::section_plane_shown(app, *id, cutting)), selected: false }
+        }
         What::Bar => State { visible: None, selected: false },
     }
 }
@@ -339,6 +368,10 @@ fn set_visible(app: &mut SolveApp, entry: &Entry, on: bool) -> Result<(), String
         What::Joint { id } => json!({ "joints": [id], "visible": on }),
         // With the selection, where the placement is in it, as the row's eye.
         What::Placement { path } => json!({ "paths": crate::browser::selected_occurrence_paths(app, path), "visible": on }),
+        What::Section { id } => {
+            crate::browser::set_section_shown(app, *id, on);
+            return Ok(());
+        }
         What::Bar => return Ok(()),
     };
     app.run("browser.visibility", params).map(|_| ())
@@ -353,6 +386,7 @@ fn target(entry: &Entry) -> Option<Target> {
         What::Feature { id, .. } => Some(Target::Feature { id: *id }),
         What::Joint { id } => Some(Target::Joint { id: *id }),
         What::Placement { path } => Some(Target::Occurrence { path: path.clone() }),
+        What::Section { id } => Some(Target::Section { plane: *id }),
         What::Bar => None,
     }
 }
@@ -377,6 +411,8 @@ const OFFERED: &[Offer] = &[
     Offer { id: "ui.editFeature", icon: "edit", closes: true },
     Offer { id: "ui.editSketch", icon: "sketch", closes: true },
     Offer { id: "ui.editJoint", icon: "edit", closes: true },
+    // A section plane's Edit takes it in hand to be placed again (`vr_section`).
+    Offer { id: "ui.editSection", icon: "section", closes: true },
     Offer { id: "sketch.create", icon: "sketch", closes: true },
     Offer { id: "ui.activate", icon: "component", closes: false },
     Offer { id: "ui.isolate", icon: "isolate", closes: false },
@@ -385,6 +421,7 @@ const OFFERED: &[Offer] = &[
     Offer { id: "joint.edit", icon: "suppress", closes: false },
     Offer { id: "timeline.roll_to", icon: "rollback", closes: false },
     Offer { id: DELETE, icon: "delete", closes: false },
+    Offer { id: "ui.removeSectionPlane", icon: "delete", closes: false },
 ];
 
 /// The menus' Delete entry.
@@ -588,7 +625,7 @@ pub fn select(app: &mut SolveApp, entry: &Entry) -> String {
         What::Feature { id, .. } => crate::browser::vr_click_feature(app, *id),
         What::Joint { id } => crate::dialogs_assembly::pick_joint(app, *id, false),
         What::Placement { path } => crate::browser::vr_click_placement(app, path),
-        What::Bar => {}
+        What::Section { .. } | What::Bar => {}
     }
     solidcraft_ui_text::format("vr.browser_menu_selected", &[("name", &entry.label)])
 }
@@ -642,7 +679,7 @@ pub fn light(app: &mut SolveApp, lit: &mut Lit, entry: Option<&Entry>) {
             Some(What::Feature { id, .. }) => now.feature = Some(*id),
             Some(What::Joint { id }) => now.joint = Some(*id),
             Some(What::Placement { path }) => bodies = app.session.occurrence_bodies(path, true).unwrap_or_default(),
-            Some(What::Origin { .. } | What::Bar) | None => {}
+            Some(What::Origin { .. } | What::Section { .. } | What::Bar) | None => {}
         }
         // What the menu lit before goes out, where it is still the menu's.
         let view = &mut app.viewport;
