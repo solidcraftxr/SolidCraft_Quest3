@@ -157,7 +157,7 @@ fn grow(head: [f64; 3], at: [f64; 3]) -> f64 {
 }
 
 /// The figure's measure at `at` seen from `head` (the room, metres).
-fn measure(head: [f64; 3], at: [f64; 3]) -> f64 {
+pub(crate) fn measure(head: [f64; 3], at: [f64; 3]) -> f64 {
     2.0 * marks::RAY_HALF_WIDTH * grow(head, at) * solidcraft_vr::tune!(LASER_TIP_SCALE).clamp(0.2, 10.0)
 }
 
@@ -276,22 +276,8 @@ pub(crate) fn dash_vertices(plan: &DashPlan, d: Dashes, aim: &solidcraft_xr::vie
     out
 }
 
-/// The name of the tool just picked lies on the laser behind the dashes ([`name_place`]) for
-/// [`LASER_NAME_SECONDS`], white words outlined dark, the laser cut away under it: whether it
-/// does at all (over a half), how tall its letters are and how far it is from the dashes (the
-/// figure's measure), and how far its top is tipped up off the laser toward the user (degrees;
-/// at 0 it lies flat on the laser).
-pub(crate) const LASER_NAME: f64 = 1.0;
-pub(crate) const LASER_NAME_SIZE: f64 = 5.0;
-pub(crate) const LASER_NAME_GAP: f64 = 1.5;
-pub(crate) const LASER_NAME_TILT_DEGREES: f64 = 20.0;
-const LASER_NAME_SECONDS: f64 = 1.5;
-/// The name and what is before it take at most this share of the laser.
-const LASER_NAME_MOST_SHARE: f64 = 0.9;
-/// The name lies where this many dashes would end, however many the kind in hand has (the most
-/// a kind has is five), so it stays where it is as the stick goes through the kinds; the laser
-/// is whole between the dashes there are and the name.
-const LASER_NAME_DASHES: usize = 6;
+/// How long the name of the tool just picked shows (seconds; it lies on the sketch, `crate::SURFACE_NAME`).
+const NAME_SECONDS: f64 = 1.5;
 
 /// How much lighter the lasers and the dashes are where the model is in front of them (0 to 1:
 /// that far toward white), so a laser going into or behind the workpiece reads as inside it. At 0
@@ -304,71 +290,16 @@ pub(crate) fn hidden_lighter() -> f32 {
     if lighter.is_finite() { lighter.clamp(0.0, 1.0) as f32 } else { 0.0 }
 }
 
-/// Whether the tool just picked is named on the laser ([`LASER_NAME`]).
-pub(crate) fn names() -> bool {
-    solidcraft_vr::tune!(LASER_NAME) > 0.5
-}
-
-/// Whether a name put on the laser `age` seconds ago still lies there ([`LASER_NAME_SECONDS`]).
-pub(crate) fn named(age: f64) -> bool {
-    names() && age <= solidcraft_vr::tune!(LASER_NAME_SECONDS).max(0.0)
-}
-
-/// How far back from the laser's end `at` the place of `tool`'s name begins (metres; the laser
-/// from `from`, seen from `head`, the figure showing `shows`): where [`LASER_NAME_DASHES`]
-/// dashes would end ([`DashPlan::cut`]), whatever dashes there are, so never before the end of
-/// those.
-pub(crate) fn name_from(tool: &str, head: [f64; 3], at: [f64; 3], from: [f64; 3], shows: f64) -> f64 {
-    let base = cut(tool, head, at, shows);
-    match dash_plan(Dashes { count: LASER_NAME_DASHES, active: 0, favourite: false }, base, head, at, from) {
-        Some(plan) => plan.cut,
-        None => base,
+/// How opaque the name of a tool picked `age` seconds ago still is (percent, in fifths): whole
+/// for [`NAME_SECONDS`] but for its last [`NAME_FADE_SECONDS`], over which it goes; 0 after.
+pub(crate) fn name_fade(age: f64) -> u8 {
+    let left = solidcraft_vr::tune!(NAME_SECONDS).max(0.0) - age;
+    if !(left.is_finite() && left > 0.0) {
+        return 0;
     }
+    ((left / NAME_FADE_SECONDS).clamp(0.0, 1.0) * 5.0).ceil() as u8 * 20
 }
-
-/// Where the tool's name lies on the laser: its middle (the room), the directions its words run
-/// along and their tops point, its letters' height (metres), and the part of the laser not
-/// drawn under it (how far back from the laser's end it begins and ends).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct NamePlace {
-    pub at: [f64; 3],
-    pub right: [f64; 3],
-    pub up: [f64; 3],
-    pub letters: f64,
-    pub near: f64,
-    pub cut: f64,
-}
-
-/// The name's place on the laser of `aim` that ends at `at`, seen from `head`, `behind` (metres)
-/// back from its end kept for the figure and the dashes ([`name_from`]): its middle on the laser a
-/// gap further back, its words along the controller's right (so it rolls with the hand), their
-/// tops toward the laser's end, tipped up off the laser toward the user by
-/// [`LASER_NAME_TILT_DEGREES`]; seen from under the laser, their tops toward the hand instead, so
-/// it is never read mirrored. Its size grows with the distance as the dashes' does. On a short
-/// laser it comes nearer the end ([`LASER_NAME_MOST_SHARE`]). `None` with no laser to speak of.
-pub(crate) fn name_place(aim: &solidcraft_xr::view::Pose, head: [f64; 3], at: [f64; 3], behind: f64) -> Option<NamePlace> {
-    let [right, hand_up, back] = aim.axes()?;
-    let way = back.map(|v| -v);
-    let length = dot(sub(at, aim.position), way);
-    if !(length.is_finite() && length > 0.0 && behind.is_finite() && behind >= 0.0) {
-        return None;
-    }
-    let measure = measure(head, at);
-    let letters = solidcraft_vr::tune!(LASER_NAME_SIZE).clamp(0.5, 60.0) * measure;
-    let gap = solidcraft_vr::tune!(LASER_NAME_GAP).clamp(0.0, 60.0) * measure;
-    let (s, c) = solidcraft_vr::tune!(LASER_NAME_TILT_DEGREES).clamp(0.0, 90.0).to_radians().sin_cos();
-    // Half of what the letters take along the laser.
-    let half = 0.5 * letters * c;
-    let far = (behind + 2.0 * (gap + half)).min(length * solidcraft_vr::tune!(LASER_NAME_MOST_SHARE).clamp(0.1, 1.0));
-    let middle = far - gap - half;
-    if !(middle.is_finite() && middle > 0.0 && letters > 0.0) {
-        return None;
-    }
-    let centre = sub(at, scale(way, middle));
-    let along = if dot(sub(head, centre), hand_up) >= 0.0 { 1.0 } else { -1.0 };
-    let up = add(scale(way, along * c), scale(hand_up, s));
-    Some(NamePlace { at: centre, right, up, letters, near: (far - 2.0 * (gap + half)).max(0.0), cut: far })
-}
+const NAME_FADE_SECONDS: f64 = 0.4;
 
 /// The measure Select's arrow head is made in at `at` seen from `head` (metres): the figure's
 /// ([`measure`]) by [`LASER_TIP_CONE_SCALE`].
@@ -869,6 +800,49 @@ pub(crate) fn vertices(tool: &str, head: [f64; 3], at: [f64; 3], from: [f64; 3],
     c.finish()
 }
 
+/// The Select tool's reach, drawn on the sketch ([`reach_ring`]): whether it is (over a half),
+/// how much of it covers what is behind (0 to 1: faint), and how wide its line is (the laser's
+/// widths).
+pub(crate) const SELECT_RING: f64 = 1.0;
+pub(crate) const SELECT_RING_OPACITY: f64 = 0.06;
+pub(crate) const SELECT_RING_WIDTH: f64 = 0.3;
+/// The pieces the circle is made of, and the vertices it takes at most.
+const REACH_PIECES: usize = 48;
+pub(crate) const REACH_VERTICES: usize = REACH_PIECES * 12;
+/// The circle is this much nearer the head than the sketch's plane (metres), clear of its lines.
+const RING_NEARER: f64 = 0.0005;
+
+/// The Select tool's reach: a thin, faint white circle round `at`, where its laser meets the
+/// sketch's plane (the room; the plane's `normal`), `radius` out (metres), seen from `head`.
+/// What of the sketch is inside it is what the tool is on, so the circle is exactly as big as
+/// the tool picks (`crate::SELECT_REACH_METRES`). Its line is never wider than a tenth of the
+/// radius. At most [`REACH_VERTICES`].
+pub(crate) fn reach_ring(head: [f64; 3], at: [f64; 3], normal: [f64; 3], radius: f64) -> Vec<Vertex> {
+    let alpha = solidcraft_vr::tune!(SELECT_RING_OPACITY).clamp(0.0, 1.0) as f32;
+    if solidcraft_vr::tune!(SELECT_RING) <= 0.5 || alpha <= 0.0 || !(radius.is_finite() && radius > 0.0) {
+        return Vec::new();
+    }
+    let (Some(normal), Some(toward)) = (unit(normal), unit(sub(head, at))) else { return Vec::new() };
+    let Some(right) = unit(cross(normal, [0.0, 1.0, 0.0])).or_else(|| unit(cross(normal, [1.0, 0.0, 0.0]))) else { return Vec::new() };
+    let up = cross(normal, right);
+    let half = (marks::RAY_HALF_WIDTH * solidcraft_vr::tune!(SELECT_RING_WIDTH).clamp(0.05, 4.0) * grow(head, at)).min(radius * 0.1);
+    let middle = add(at, scale(toward, RING_NEARER));
+    let rim = |k: usize, r: f64| {
+        let angle = std::f64::consts::TAU * k as f64 / REACH_PIECES as f64;
+        add(middle, add(scale(right, r * angle.cos()), scale(up, r * angle.sin()))).map(|v| v as f32)
+    };
+    let colour = [1.0, 1.0, 1.0, alpha];
+    let mut out = Vec::with_capacity(REACH_VERTICES);
+    for k in 0..REACH_PIECES {
+        // A piece of the band between the two radii, seen from both sides.
+        let [a, b, c, d] = [rim(k, radius - half), rim(k + 1, radius - half), rim(k + 1, radius + half), rim(k, radius + half)];
+        for position in [a, b, c, a, c, d, a, c, b, a, d, c] {
+            out.push(Vertex { position, colour });
+        }
+    }
+    out
+}
+
 /// Where the drawn point is snapped, marked at `at` (the room) seen from `head`, the laser coming
 /// from `from`: a small white dot for a place on a line (a curve, an edge), a small white square
 /// for a point (`point`: an end, a corner, a middle, a centre), lying on the surface whose
@@ -1079,35 +1053,6 @@ mod tests {
         let gold = dash_vertices(&plan, Dashes { favourite: true, ..d }, &aim, 1.0, green);
         let blue = |v: &Vertex| v.colour[2] / v.colour[0].max(1e-6);
         assert!(gold[2 * 36..3 * 36].iter().all(|v| blue(v) < 0.1), "gold among the favourites");
-    }
-
-    /// The tool's name lies on the laser behind the dashes, in one place however many dashes the
-    /// kind in hand has (behind where the most there are would end): its middle on the laser,
-    /// the laser not drawn under it; its words along the hand's right, their tops toward the
-    /// laser's end and tipped up toward a head over the laser, and toward the hand for a head
-    /// under it (never mirrored).
-    #[test]
-    fn the_tools_name_lies_on_the_laser_behind_the_dashes() {
-        let aim = solidcraft_xr::view::Pose { position: [0.0, 1.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0] };
-        let (head, at) = ([0.0, 1.5, 0.3], [0.0, 1.0, -1.0]);
-        let behind = name_from("sketch.rectangle.two_point", head, at, aim.position, 1.0);
-        for count in 1..=5 {
-            let plan = dash_plan(Dashes { count, active: 0, favourite: false }, 0.0, head, at, aim.position).unwrap();
-            assert!(plan.cut < behind, "{count} dashes end at {}, before the name's place at {behind}", plan.cut);
-        }
-        let place = name_place(&aim, head, at, behind).unwrap();
-        let back = dot(sub(at, place.at), [0.0, 0.0, -1.0]);
-        assert!(place.at[0].abs() < 1e-12 && (place.at[1] - 1.0).abs() < 1e-12, "on the laser: {:?}", place.at);
-        assert!((place.near - behind).abs() < 1e-12 && back > place.near && place.cut > back && place.cut < 1.0, "{behind} < {back} < {}", place.cut);
-        assert!(place.letters > 0.0);
-        assert_eq!(place.right, [1.0, 0.0, 0.0]);
-        assert!(place.up[2] < -0.5 && place.up[1] > 0.0, "tops away, tipped up: {:?}", place.up);
-        let under = name_place(&aim, [0.0, 0.5, 0.3], at, behind).unwrap();
-        assert!(under.up[2] > 0.5 && under.up[1] > 0.0, "from under: tops toward the hand: {:?}", under.up);
-        // A short laser: all of it nearer the end.
-        let short = name_place(&aim, head, [0.0, 1.0, -0.03], 0.02).unwrap();
-        assert!(short.cut <= 0.03 * LASER_NAME_MOST_SHARE + 1e-12);
-        assert_eq!(name_place(&aim, head, at, f64::NAN), None);
     }
 
     /// The snap's mark is a small white dot on a line and a small white square on a point, at

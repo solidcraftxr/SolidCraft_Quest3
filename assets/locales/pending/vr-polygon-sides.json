@@ -1,0 +1,9 @@
+{
+  "en": {
+    "vr.does_sides_fewer": "One side fewer",
+    "vr.does_sides_more": "One side more",
+    "vr.draw_sides": "{sides} sides",
+    "vr.stick_sides_fewer": "Fewer sides",
+    "vr.stick_sides_more": "More sides"
+  }
+}

@@ -891,7 +891,7 @@ with the ray beside the model the mouse has the view as ever.
   nothing at all clears. With Parts the rays point at whole parts and Select takes the part (alone,
   or added with the other grip held), as before the corners, edges and faces could be picked.
 - **Parts stay.** The Browser's window selects parts as ever. The part actions
-  (`vr_pick::acted_on`: hide, show, isolate) act on the parts the selection holds: the parts
+  (hide, show, isolate) act on the parts the selection holds: the parts
   selected, and the parts the selected faces, edges and corners belong to, each once.
 - **What is left to the open sketch.** A sketch's curves and points are picked while it is open
   (the ray's light is painted on the window's own picture; the grab sphere's is drawn in the room,
@@ -935,8 +935,8 @@ left X and Y, below).
   and down pick the way (the two seconds, or a shape held) it is awake: 15% bigger, brighter, the
   middle icon outlined in the VR accent. Before the 3D icons are read and on the GPU, the current
   tool's flat icon stands on a small opaque board at the carousel's middle instead. The places,
-  sizes and fades are first guesses (`solidcraft_vr::sketch_draw`'s `ROW_*` and `PEEK_*`, the
-  `CAROUSEL_*` constants in the VR interface's `sketch_draw`).
+  sizes and fades are first guesses (the `CAROUSEL_*` constants in the VR interface's
+  `sketch_draw`).
 
   The Line's kind has a second way: the Dimension tool (`vr_sketch_draw::DIMENSION`), peeking out
   below the Line. Flicked down to from the Line, with no shape held or under way, it is armed as

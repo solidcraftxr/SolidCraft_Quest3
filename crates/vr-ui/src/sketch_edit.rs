@@ -146,6 +146,16 @@ const SKETCH_MODEL_TOUCH: f64 = 1.0;
 const SKETCH_GLYPHS: f64 = 1.0;
 const SNAP_MODEL_EDGES: f64 = 1.0;
 
+/// Switches for measuring, live, what keeping work from one frame to the next saves (above 0.5
+/// the work is kept, as by default; off, it is done again as it was before the keeping came, and
+/// nothing else changes): the model's corners and edges the snapping offers, kept while the
+/// bodies and the sketch's plane are the same, so through a whole drag (off, they are made again
+/// whenever the session's revision moves, which a drag does on every frame); and the finished
+/// sketches' lines the grab sphere is tried against, kept while the design is the same (off,
+/// every shown sketch's curves are sampled again on every frame).
+const KEEP_MODEL_SNAPS: f64 = 1.0;
+const KEEP_TOUCHED_SKETCHES: f64 = 1.0;
+
 /// Whether only the relations near the hand stand now ([`GLYPHS_NEAR_ONLY`]).
 pub(crate) fn near_only() -> bool {
     solidcraft_vr::tune!(GLYPHS_NEAR_ONLY) > 0.5
@@ -160,6 +170,18 @@ pub(crate) fn glyph_size() -> f64 {
 /// drawing (`sketch_draw`) and a drag alike.
 pub(crate) fn snap_model_edges() -> bool {
     solidcraft_vr::tune!(SNAP_MODEL_EDGES) > 0.5
+}
+
+/// Whether the snapping keeps the model's corners and edges while the bodies and the plane are
+/// the same ([`KEEP_MODEL_SNAPS`]), for the drawing (`sketch_draw`) and a drag alike.
+pub(crate) fn keep_model_snaps() -> bool {
+    solidcraft_vr::tune!(KEEP_MODEL_SNAPS) > 0.5
+}
+
+/// Whether the finished sketches' lines are kept for the grab sphere ([`KEEP_TOUCHED_SKETCHES`];
+/// `vr_sketch_draw::sketch_touched`, asked every frame by `Vr::step`).
+pub(crate) fn keep_touched_sketches() -> bool {
+    solidcraft_vr::tune!(KEEP_TOUCHED_SKETCHES) > 0.5
 }
 
 /// The signs [`SketchEdit::boards`] puts up: the dimensions' values, then the relations' glyphs;
@@ -205,9 +227,81 @@ pub(crate) const MARK_VERTICES: usize = (CONTACT_SEGMENTS
     + 4)
     * 12;
 
-/// How tall a dimension's value stands in the room (metres); its picture is laid out for it
-/// (`vr_sketch_edit::LINE_PX` pixels a line).
-const TEXT_HEIGHT: f64 = 0.012;
+/// How tall a dimension's value stands in the room (metres) with the sketch near the head
+/// ([`TEXT_NEAR`]) and the model at the size it had when the sketch opened; its picture is laid
+/// out for it (`vr_sketch_edit::LINE_PX` pixels a line).
+pub(crate) const TEXT_HEIGHT: f64 = 0.018;
+
+/// Further from the head than this (metres) a dimension's value grows with the distance, so it
+/// looks as big from anywhere further (to [`TEXT_FAR_MOST`] times); nearer it keeps its height,
+/// and is never smaller. The distance is the head's to the nearest value standing.
+pub(crate) const TEXT_NEAR: f64 = 0.6;
+const TEXT_FAR_MOST: f64 = 6.0;
+
+/// How much a dimension's value grows and shrinks with the model as the model is made bigger
+/// and smaller from the size it had when the sketch opened (0 to 1): 0, it keeps its height in
+/// the room, so beside a model made bigger it looks smaller; 1, it is as if written on the
+/// model. Never more than [`TEXT_MOST`] times its height, nor less than [`TEXT_LEAST`] of it
+/// (it stays easy to read).
+pub(crate) const TEXT_FOLLOW: f64 = 0.5;
+const TEXT_MOST: f64 = 2.5;
+const TEXT_LEAST: f64 = 0.75;
+
+/// The height the values stand at is kept until the one wanted is this far off it (a share):
+/// the dimensions are laid out again only when it is. At 0.06 the values were seen to jump
+/// from size to size as the head moved in and out (the owner, 2026-12-16); at half a percent a
+/// step is not seen, and a head held still (which sways a millimetre or two) lays nothing out
+/// again. At 0 they are laid out every frame.
+pub(crate) const TEXT_STEP: f64 = 0.005;
+
+/// The dimensions and the relations' glyphs are laid out for the size they have in the design's
+/// units (their size in the room over the model's scale), and that layout is kept until the size
+/// wanted is this far off the one it was made for (a share). So a model being made bigger or
+/// smaller, or a head moving in and out, lays them out again at each such step and not on every
+/// frame. The values and the glyphs are still drawn at their size in the room on every frame, so
+/// nothing is seen to change size in steps; only where they stand and the room left for them is
+/// up to this share off. At 0 they are laid out again whenever the size moves at all (as it was
+/// before, for measuring).
+pub(crate) const LAYOUT_STEP: f64 = 0.08;
+
+/// The size a layout is made for ([`LAYOUT_STEP`]): the one it was `laid` for while the one
+/// wanted `now` is within the step of it, else the one wanted.
+fn layout_size(laid: f64, now: f64) -> f64 {
+    let step = solidcraft_vr::tune!(LAYOUT_STEP).clamp(0.0, 0.5);
+    if laid > 0.0 && (now / laid - 1.0).abs() <= step { laid } else { now }
+}
+
+/// How tall a dimension's value stands in the room (metres) with the model at `scale`, the
+/// sketch opened with it at `opened` ([`TEXT_FOLLOW`]), the nearest value `far` metres from the
+/// head ([`TEXT_NEAR`]).
+fn text_height(scale: f64, opened: f64, far: Option<f64>) -> f64 {
+    let grown = if scale.is_finite() && opened.is_finite() && scale > 0.0 && opened > 0.0 { scale / opened } else { 1.0 };
+    let follow = solidcraft_vr::tune!(TEXT_FOLLOW);
+    let follow = if follow.is_finite() { follow.clamp(0.0, 1.0) } else { 0.0 };
+    let near = solidcraft_vr::tune!(TEXT_NEAR).clamp(0.1, 5.0);
+    let away = far.filter(|far| far.is_finite()).map_or(1.0, |far| (far / near).clamp(1.0, TEXT_FAR_MOST));
+    solidcraft_vr::tune!(TEXT_HEIGHT).clamp(0.004, 0.1) * grown.powf(follow).clamp(TEXT_LEAST, TEXT_MOST) * away
+}
+
+/// Whether the right trigger held still on a curve or a dimension opens the microphone for its
+/// size (over 0.5), and after how long (seconds): a size said then is that dimension's value,
+/// or makes the curve's dimension. A switch, since numbers said in a conversation would go in.
+pub(crate) const QUICK_SPEAK: f64 = 1.0;
+pub(crate) const SPEAK_AFTER: f64 = 0.4;
+
+/// The microphone open for a size ([`QUICK_SPEAK`]) and nothing said yet, the pointer moved this
+/// many times the distance that starts a drag ([`DRAG_START`], [`SCRUB_START`]) is a move by
+/// hand after all: the microphone closes and the press drags, or changes the value, as ever.
+/// (At 0.115 s, [`SPEAK_AFTER`] took nearly every press on a line or a dimension before the
+/// hand had begun to move, and nothing could be dragged.)
+const SPEAK_MOVED: f64 = 3.0;
+
+/// With [`QUICK_SPEAK`] on: the laser or the sphere resting this long (seconds) on a dimension's
+/// value, nothing pressed, opens the microphone too; the first size heard is its value, and the
+/// microphone closes then, or once nothing was heard for [`SPEAK_QUIET`] seconds. It opens again
+/// only once the pointer has left the value and come back.
+pub(crate) const SPEAK_POINTED_AFTER: f64 = 0.05;
+pub(crate) const SPEAK_QUIET: f64 = 2.5;
 
 /// How far past its radius the grab sphere reaches a dimension's value (room metres).
 const TEXT_REACH: f64 = 0.008;
@@ -249,15 +343,28 @@ const DIM_LINE_REACH: f64 = 0.003;
 /// With the right trigger held, a dragged point snaps onto a point within this many degrees of it
 /// seen from the head, else onto a curve or an edge within the second; what it is snapped onto
 /// holds it to the third times that (the drawing's reach, `sketch_draw::SNAP_POINT_DEGREES`).
-const DRAG_SNAP_POINT_DEGREES: f64 = 1.5;
+const DRAG_SNAP_POINT_DEGREES: f64 = 0.84;
 
 /// A drag of the sketch's geometry (the grip's or the laser's) snaps its point onto the sketch's
 /// origin always, with no modifier, within this angle of it seen from the head (degrees); on at 1
 /// (a live switch). Let go there, the point is tied to the origin (Coincident).
-const ORIGIN_SNAP_DEGREES: f64 = 1.5;
+const ORIGIN_SNAP_DEGREES: f64 = 0.84;
 const ORIGIN_SNAP: f64 = 1.0;
-const DRAG_SNAP_CURVE_DEGREES: f64 = 1.0;
+const DRAG_SNAP_CURVE_DEGREES: f64 = 0.56;
 const DRAG_SNAP_HOLD: f64 = 1.5;
+
+/// What the Select tool's laser is on is kept until the laser's point is this many times the
+/// tool's reach from it (`crate::SELECT_REACH_METRES`, the circle drawn there,
+/// `laser_tip::reach_ring`): at 1 it is let go where the circle leaves it, so what is lit is
+/// always inside the circle. (The grab sphere keeps what it is on to `vr_point::HOLD` times its
+/// radius, against a hand's shake; the laser's point on the plane shakes less.)
+pub(crate) const SELECT_HOLD: f64 = 1.0;
+
+/// A second tap on the same curve this soon (seconds) after the first is a double press: it
+/// selects the whole closed shape the curve bounds (a square's four sides), else the chain of
+/// curves joined to it end to end (`vr_sketch_edit::chain`), in place of the selection or added
+/// to it. At 0 there is no double press: each tap selects or takes out as ever.
+pub(crate) const DOUBLE_TAP_SECONDS: f64 = 0.5;
 
 /// A drag that snaps onto other geometry and is on none lines its point up, level or plumb, with
 /// the sketch's points that stay where they are (above a half), within the curves' reach of it;
@@ -380,8 +487,10 @@ const DOT_HALF: std::ops::RangeInclusive<f64> = 0.003..=0.02;
 /// The open sketch's colours in the headset (0xRRGGBB, sRGB): what is selected (its curves, by
 /// the design view, and their points), and what the pointer or the sphere is on, drawn over the
 /// sketch's own a little thicker. What is neither keeps the sketch's own colours (blue until it
-/// is fully constrained).
-pub(crate) const SKETCH_SELECTED_COLOUR: f64 = 0xE0_40_6A as f64;
+/// is fully constrained). What was just selected shows the selection's colour and not the
+/// hover's until the pointer or the sphere has left it (`SketchEdit::hushed`): it is seen to be
+/// taken.
+pub(crate) const SKETCH_SELECTED_COLOUR: f64 = 0xE6_1E_1E as f64;
 pub(crate) const SKETCH_HOVER_COLOUR: f64 = 0xFF_A8_3C as f64;
 
 /// At 1 every point of the open sketch is drawn (a square at each line's end and corner, as the
@@ -462,6 +571,13 @@ pub(crate) struct Step<'a> {
     /// Where the right laser meets the sketch's plane (the room), whatever tool is in hand: the
     /// relations near it stand ([`GLYPHS_NEAR_ONLY`]).
     pub pointer: Option<[f64; 3]>,
+    /// The Dimension tool's own key and whether it is held (control mode A: the left Y); none:
+    /// the left trigger holds the tool, as in mode B.
+    pub dimension_key: Option<bool>,
+    /// Speech is on and there is a recogniser: a size can be said ([`QUICK_SPEAK`]).
+    pub speech: bool,
+    /// The open microphone has heard a voice since it opened.
+    pub voiced: bool,
 }
 
 /// What the right grip's press became.
@@ -545,8 +661,9 @@ type Asked = ([f64; 3], f64, u64, u64, Option<u64>);
 
 /// What the drawn sketch was last made from ([`SketchEdit::step`]), so an unchanged sketch makes
 /// nothing again: the dimensions and the centres from the design (its uid and revision), the
-/// scale (`px`), the dimension being placed, the ellipse axes' preference and the selection; the
-/// glyphs from those, their size, whether they are shown and the one the sphere is on; and the lit
+/// scale (`px`, in steps: [`LAYOUT_STEP`]), the dimension being placed, the ellipse axes'
+/// preference and the selection; the glyphs from those, their size (in the same steps), whether
+/// they are shown and the one the sphere is on; and the lit
 /// paths from the design, what the sphere is on, what a press takes together, whether the
 /// Dimension tool picks and its picks.
 #[derive(Default)]
@@ -621,6 +738,31 @@ pub(crate) struct SketchEdit {
     /// and the picked ones.
     lit: Vec<[f64; 3]>,
     picked: Vec<Vec<[f64; 3]>>,
+    /// What the pointer or the sphere is on was selected while it was on it: its hover's colour
+    /// is not drawn (the selection's shows) until it is on something else or on nothing; what it
+    /// was on last frame, and the selection then.
+    hushed: bool,
+    /// Nothing the pointer or the sphere is on is lit (the relations lie on the sketch,
+    /// `relation_row`: the laser chooses among them).
+    quiet: bool,
+    /// Since when the press has waited (the frame's time), and whether it has waited still long
+    /// enough on a curve or a dimension, by the trigger, for a size to be said ([`QUICK_SPEAK`]):
+    /// from then on it moves nothing. And whether a voice was heard meanwhile (`Step::voiced`).
+    waited: Option<f64>,
+    speaking: bool,
+    voiced: bool,
+    /// The dimension's value the pointer rests on and since when ([`SPEAK_POINTED_AFTER`]);
+    /// whether the microphone is open for it; and whether it was, or the value was pressed: no
+    /// more until the pointer has left it.
+    pointed: Option<(String, f64)>,
+    pointed_listens: bool,
+    pointed_spent: bool,
+    /// The model's scale when the sketch opened, and how tall a dimension's value stands now
+    /// (room metres, [`text_height`]).
+    text_from: Option<f64>,
+    text_tall: f64,
+    hush_on: Option<(&'static str, String)>,
+    hush_selection: Vec<solidcraft_engine::Sel>,
     /// Where the selected body edges and corners land on the sketch's plane (the design's units:
     /// runs of points, a point alone for a corner), and the selection and the design (its uid and
     /// revision) they were asked for.
@@ -647,6 +789,10 @@ pub(crate) struct SketchEdit {
     /// value's change is live, it snaps), and whether the left Select is this module's (read let
     /// go by everything else).
     snap: Button,
+    /// The key that holds the Dimension tool: its own (`Step::dimension_key`, `own_key`), else
+    /// the left trigger.
+    key: Button,
+    own_key: bool,
     own_left: bool,
     /// The right trigger as a button (held while the grip drags, the drag snaps onto other
     /// geometry), whether the right Select is this module's (read let go by everything else), and
@@ -690,6 +836,11 @@ pub(crate) struct SketchEdit {
     ray_glyph_asked: Option<String>,
     /// The press going on is the right trigger's (the Select tool), not the grip's.
     by_trigger: bool,
+    /// The frame's time, as last stepped.
+    clock: f64,
+    /// The curve last tapped alone, and when (the frame's time): tapped again within
+    /// [`DOUBLE_TAP_SECONDS`], its whole shape or chain is taken.
+    tapped: Option<(String, f64)>,
 }
 
 /// A value's quantity as the hand's maths takes it.
@@ -705,6 +856,12 @@ fn tr(id: &str) -> String {
 }
 
 impl SketchEdit {
+    /// While `on`, what the pointer or the sphere is on is not lit (the relations lie on the
+    /// sketch and the laser chooses among them, `relation_row`).
+    pub(crate) fn quiet(&mut self, on: bool) {
+        self.quiet = on;
+    }
+
     /// The open sketch's origin and its X and Y directions (the design's units), as last seen.
     pub(crate) fn plane(&self) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
         self.origin
@@ -743,7 +900,7 @@ impl SketchEdit {
     /// Whether the left trigger snaps what the right grip moves now: held, and not for the
     /// Dimension tool (but a drag or a value's change takes the held trigger over as its snap).
     fn snapping(&self) -> bool {
-        self.snap.down && !self.no_grid && (!self.held || self.takes_held_trigger())
+        self.snap.down && !self.no_grid && (self.own_key || !self.held || self.takes_held_trigger())
     }
 
     /// Whether the right hand's own drag or value's change takes the left trigger held for the
@@ -792,6 +949,49 @@ impl SketchEdit {
     pub(crate) fn dimension_on(&self) -> Option<&str> {
         match self.on.as_ref()? {
             On::Dimension { id, .. } | On::DimensionLine { id, .. } => Some(id.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Whether the microphone is open because the pointer rests on a dimension's value, and
+    /// after how long with nothing heard it closes (seconds, [`SPEAK_QUIET`]).
+    pub(crate) fn pointed_speak(&self) -> bool {
+        self.pointed_listens
+    }
+
+    pub(crate) fn speak_quiet() -> f64 {
+        solidcraft_vr::tune!(SPEAK_QUIET).max(0.2)
+    }
+
+    /// The microphone opened by the pointer on a value has done its work (a size was heard, or
+    /// nothing for long enough): it closes, and opens again only once the pointer has left the
+    /// value and come back.
+    pub(crate) fn pointed_done(&mut self) {
+        if self.pointed_listens {
+            (self.pointed_listens, self.pointed_spent) = (false, true);
+        }
+    }
+
+    /// Whether a size is said with the trigger held on a curve or a dimension ([`QUICK_SPEAK`]).
+    pub(crate) fn quick_speak() -> bool {
+        solidcraft_vr::tune!(QUICK_SPEAK) > 0.5
+    }
+
+    /// While the right trigger, held still on a dimension or a curve, has the microphone open
+    /// for its size ([`QUICK_SPEAK`]): that dimension's id, or that curve's.
+    pub(crate) fn speaks(&self) -> Option<(Option<&str>, Option<&str>)> {
+        // Or the pointer rests on a dimension's value ([`SPEAK_POINTED_AFTER`]).
+        if self.pointed_listens
+            && let Some((id, _)) = &self.pointed
+        {
+            return Some((Some(id.as_str()), None));
+        }
+        if !self.speaking {
+            return None;
+        }
+        match &self.press {
+            Some(Press::Waiting { on: On::Dimension { id, .. } | On::DimensionLine { id, .. }, .. }) => Some((Some(id.as_str()), None)),
+            Some(Press::Waiting { on: On::Curve { id, .. }, .. }) => Some((None, Some(id.as_str()))),
             _ => None,
         }
     }
@@ -989,8 +1189,29 @@ impl SketchEdit {
     /// either way.
     fn release(&mut self, app: &mut SolveApp, add: bool) {
         match self.press.take() {
-            Some(Press::Waiting { on, add: was, all, .. }) => {
+            // A size was said while it was held ([`QUICK_SPEAK`]): that was the press's work.
+            Some(Press::Waiting { .. }) if self.speaking && self.voiced => self.last = Some("said"),
+            Some(Press::Waiting { on, add: was, all, from }) => {
                 let added = was || add;
+                // A curve tapped alone a second time, soon after the first: its whole closed
+                // shape, or its chain ([`DOUBLE_TAP_SECONDS`]).
+                let within = solidcraft_vr::tune!(DOUBLE_TAP_SECONDS);
+                let alone = match &on {
+                    On::Curve { id, .. } if all.len() <= 1 => Some(id.clone()),
+                    _ => None,
+                };
+                let again = alone.as_ref().zip(self.tapped.as_ref()).is_some_and(|(id, (last, at))| id == last && self.clock - at <= within);
+                self.tapped = alone.clone().filter(|_| !again).map(|id| (id, self.clock));
+                if again && let Some(id) = &alone {
+                    let near = from.zip(self.transform).map(|(ball, t)| t.to_model(ball));
+                    let chain = edit::chain(app, id, near);
+                    if chain.len() > 1 {
+                        edit::select_together(app, &chain, added);
+                        self.last = Some("chain_selected");
+                        self.pulse = Some(Pulse::TICK);
+                        return;
+                    }
+                }
                 let taken = whole_shapes(app, if all.len() > 1 { all } else { vec![on] });
                 if taken.iter().all(|o| edit::selected(app, o)) {
                     edit::deselect(app, &taken);
@@ -1217,7 +1438,8 @@ impl SketchEdit {
     /// holds something of the sketch (dragged, changing or not), that is deleted
     /// ([`SketchEdit::delete_held`]); while it holds a pick, or nothing, the dimension being placed
     /// (or the picks made) is taken back; else a Dimension tool armed from the tool arc is
-    /// disarmed; else what the laser is on is deleted. With something selected B deletes nothing:
+    /// disarmed; else a dimension's value the pointer rests on is deleted, whatever is selected;
+    /// else what the laser is on is deleted. With something selected B deletes nothing else:
     /// after the dimension being placed and the armed tool it is Back's (`None`: the selection is
     /// cleared), whatever the pointer is on and whether or not the grip holds something (what the
     /// grip did ends where it is); B held deletes the selection instead
@@ -1239,6 +1461,14 @@ impl SketchEdit {
             self.last = Some("disarmed");
             return Some(tr("vr.sketch_dimension_off"));
         }
+        // The pointer resting on a dimension's value, nothing pressed: that dimension is deleted,
+        // whatever is selected and whether or not the microphone listens for its size (B there
+        // is B as it goes down, [`SketchEdit::on_value`]).
+        if self.on_value()
+            && let Some(on) = self.on.clone()
+        {
+            return Some(self.delete_pointed(app, on));
+        }
         // Something is selected: B only clears the selection (Back's), so nothing is deleted by a
         // B meant for the selection. What the grip does ends first, and it holds nothing after.
         if chosen {
@@ -1257,23 +1487,37 @@ impl SketchEdit {
         if self.on_by_ray
             && let Some(on) = on
         {
-            self.on = None;
-            self.asked = None;
-            self.ray_asked = None;
-            self.keep(app);
-            return Some(match edit::delete(app, &on) {
-                Ok(_) => {
-                    self.last = Some("deleted");
-                    tr("vr.sketch_deleted")
-                }
-                Err(why) => {
-                    self.pulse = Some(REFUSED);
-                    self.last = Some("refused");
-                    why
-                }
-            });
+            return Some(self.delete_pointed(app, on));
         }
         None
+    }
+
+    /// Whether the pointer (the Select tool's laser, or the sphere) rests on a dimension's value
+    /// with nothing pressed, no dimension being placed and no Dimension tool armed: the right B
+    /// then deletes that dimension as it goes down, with no hold of its own
+    /// ([`SketchEdit::back`]).
+    pub(crate) fn on_value(&self) -> bool {
+        self.press.is_none() && matches!(self.on, Some(On::Dimension { .. })) && self.draft.is_none() && self.picks.is_empty() && !self.armed
+    }
+
+    /// What the pointer is on (`on`), nothing pressed, deleted as the window deletes it; the
+    /// pointer is then on nothing until asked again. What to say.
+    fn delete_pointed(&mut self, app: &mut SolveApp, on: On) -> String {
+        self.on = None;
+        self.asked = None;
+        self.ray_asked = None;
+        self.keep(app);
+        match edit::delete(app, &on) {
+            Ok(_) => {
+                self.last = Some("deleted");
+                tr("vr.sketch_deleted")
+            }
+            Err(why) => {
+                self.pulse = Some(REFUSED);
+                self.last = Some("refused");
+                why
+            }
+        }
     }
 
     /// Right A pressed (Confirm), before Confirm's own: while a drag or a value's change is live it
@@ -1328,6 +1572,8 @@ impl SketchEdit {
         self.picks.clear();
         self.armed = false;
         self.held = false;
+        (self.pointed, self.pointed_listens, self.pointed_spent) = (None, false, false);
+        self.text_from = None;
         self.dims.clear();
         self.near.clear();
         self.lit.clear();
@@ -1350,8 +1596,15 @@ impl SketchEdit {
             self.sketch = sketch;
         }
         self.transform = s.transform.copied();
+        self.clock = s.now;
+        self.voiced = s.voiced;
         self.centre = s.centre;
         self.snap = self.snap.next(s.hands.get(OTHER).map_or(0.0, |h| h.trigger));
+        self.own_key = s.dimension_key.is_some();
+        self.key = match s.dimension_key {
+            Some(down) => self.key.next(if down { 1.0 } else { 0.0 }),
+            None => self.snap,
+        };
         self.geometry = self.geometry.next(s.hands.get(HAND).map_or(0.0, |h| h.trigger));
         // Another size of the sphere chooses otherwise: what it is on is asked again.
         if self.choice != Some(s.choice) {
@@ -1364,7 +1617,8 @@ impl SketchEdit {
             self.together.clear();
             self.asked = None;
             self.held = false;
-            self.trigger_elsewhere = self.snap.down;
+            (self.pointed, self.pointed_listens, self.pointed_spent) = (None, false, false);
+            self.trigger_elsewhere = self.key.down;
             self.contact = None;
             self.free = false;
             self.sketch_on = None;
@@ -1376,13 +1630,14 @@ impl SketchEdit {
         };
         self.contact = s.ball.filter(|_| s.free);
         self.free = s.free;
-        // The left trigger going down (as far as Select's press) with the right hand idle: the
+        // The Dimension tool's key (the left Y in control mode A, else the left trigger as far
+        // as Select's press) going down with the right hand idle: the
         // Dimension tool for as long as it is held, the right grip picking for a dimension. With
         // the right hand busy (its trigger down drawing, its grip holding something of the sketch,
         // a window's number or a handle on the model changing), it is that work's snap until let
         // go, and arms nothing when the work ends first; on a panel, it is the panel's click. A
         // latch from the tool arc gives way to the hold, so letting go leaves the tool disarmed.
-        if self.snap.pressed {
+        if self.key.pressed {
             let right_trigger = s.hands.get(HAND).is_some_and(|h| h.trigger >= solidcraft_xr::input::RELEASE);
             let busy = s.busy || right_trigger || self.press.is_some();
             if busy || s.left_on_panel {
@@ -1396,7 +1651,7 @@ impl SketchEdit {
         }
         // Let go, the right grip goes back to its own work at once: picks that made no dimension
         // go, a dimension standing stays to be kept, taken back or changed.
-        if !self.snap.down {
+        if !self.key.down {
             self.trigger_elsewhere = false;
             if self.held {
                 self.held = false;
@@ -1427,7 +1682,17 @@ impl SketchEdit {
         // design (its uid and revision), the selection, the scale, the dimension being placed, the
         // sphere's glyph (an unchanged sketch makes nothing a frame).
         let design = (app.session.uid, app.session.revision);
-        let px = solidcraft_vr::tune!(TEXT_HEIGHT) / edit::LINE_PX / transform.scale;
+        // How tall the values stand: by the model's size and by how far the nearest of them
+        // (as they stood last frame) is from the head. `near` is in the sketch's order, so the
+        // nearest is looked for among them.
+        let far = s.head.and_then(|head| self.near.iter().filter_map(|k| self.dims.get(*k)).map(|d| crate::between(transform.apply(d.at), head)).min_by(f64::total_cmp));
+        let tall = text_height(transform.scale, *self.text_from.get_or_insert(transform.scale), far);
+        if !(self.text_tall > 0.0) || (tall / self.text_tall - 1.0).abs() > solidcraft_vr::tune!(TEXT_STEP).clamp(0.0, 0.5) {
+            self.text_tall = tall;
+        }
+        // What they are laid out for: the height in the design's units, in steps
+        // ([`LAYOUT_STEP`]); `boards` draws them at the height itself.
+        let px = layout_size(self.made.px, self.text_tall / edit::LINE_PX / transform.scale);
         let keep = self.draft.as_ref().map(|d| d.constraint.clone());
         let half_axes = app.preferences.ellipse_axes;
         let same_design = self.made.design == Some(design);
@@ -1436,7 +1701,8 @@ impl SketchEdit {
             && self.made.keep == keep
             && self.made.half_axes == half_axes
             && self.made.selection == app.session.selection;
-        // The dimensions, laid out for a value [`TEXT_HEIGHT`] tall in the room, and the centres.
+        // The dimensions, laid out for a value as tall in the room as it stands now
+        // ([`text_height`]), and the centres.
         if !laid {
             self.dims = edit::dimensions(app, px, keep.as_deref());
             self.centres = if solidcraft_vr::tune!(SKETCH_POINTS) > 0.5 { edit::points_shown(app) } else { edit::centres(app) };
@@ -1451,7 +1717,7 @@ impl SketchEdit {
             _ => None,
         };
         // Switched off for measuring (`SKETCH_GLYPHS`), none stand.
-        let (side, glyphs_on) = (solidcraft_vr::tune!(GLYPH_SIZE) / transform.scale, solidcraft_vr::tune!(SKETCH_GLYPHS) > 0.5);
+        let (side, glyphs_on) = (layout_size(self.made.side, solidcraft_vr::tune!(GLYPH_SIZE) / transform.scale), solidcraft_vr::tune!(SKETCH_GLYPHS) > 0.5);
         if !(laid && self.made.side == side && self.made.glyphs_on == glyphs_on && self.made.touched_glyph == touched_glyph) {
             self.glyphs = if glyphs_on { edit::glyphs(app, side, &self.dims, touched_glyph.as_deref()) } else { Vec::new() };
         }
@@ -1536,6 +1802,7 @@ impl SketchEdit {
             if !same || !ray_same || glyph_now != self.ray_glyph_asked {
                 let standing: Vec<edit::ShownGlyph> = self.near_glyphs.iter().filter_map(|k| self.glyphs.get(*k).cloned()).collect();
                 let signs = edit::Signs {
+                    hold: None,
                     dims: &self.dims,
                     text_reach: TEXT_REACH / transform.scale,
                     line_reach: solidcraft_vr::tune!(DIM_LINE_REACH) / transform.scale,
@@ -1561,6 +1828,8 @@ impl SketchEdit {
                     .and_then(|id| self.glyphs.iter().find(|g| g.id == id))
                     .map(|g| (On::Glyph { id: g.id.clone(), at: g.at }, (g.at, glyph_ball / transform.scale)));
                 let by_ray = by_glyph.or_else(|| {
+                    // Let go at the tool's own reach, the circle drawn round its point.
+                    let signs = edit::Signs { hold: Some(solidcraft_vr::tune!(SELECT_HOLD).clamp(1.0, 3.0)), ..signs };
                     ray.filter(|_| free_of_sphere)
                         .and_then(|(centre, radius)| edit::touched(app, centre, radius, &signs, self.on.as_ref()).map(|o| (o, (centre, radius))))
                         .filter(|(o, _)| on.is_none() || !matches!(o, On::Profile { .. }))
@@ -1607,6 +1876,43 @@ impl SketchEdit {
         if !current {
             self.projection = edit::selected_projections(app).into_iter().take(MAX_PROJECTED).collect();
             self.projected_for = Some((app.session.selection.clone(), app.session.uid, app.session.revision));
+        }
+        // What was selected with the pointer or the sphere on it shows as selected, its hover
+        // put out, until the pointer or the sphere leaves it; come back, it is lit again.
+        let on_now = self.on.as_ref().map(|on| (on.kind(), on.id().to_string()));
+        if on_now != self.hush_on {
+            self.hushed = false;
+            self.hush_on = on_now;
+        }
+        if self.hush_selection != app.session.selection {
+            self.hush_selection.clone_from(&app.session.selection);
+            self.hushed = self.on.as_ref().is_some_and(|on| edit::selected(app, on));
+        }
+        // While the relations lie on the sketch too, and until the laser is on something else.
+        self.hushed |= self.quiet;
+        // The pointer resting on a dimension's value, nothing pressed: the microphone opens for
+        // its size ([`SPEAK_POINTED_AFTER`], [`SketchEdit::speaks`]), once for each time the
+        // pointer comes onto it. A press on it ends that (the press has its own hold).
+        let value = match &self.on {
+            Some(On::Dimension { id, .. }) if !self.quiet && !self.picking() && s.speech && solidcraft_vr::tune!(QUICK_SPEAK) > 0.5 => {
+                // One that only measures takes no size.
+                self.dims.iter().any(|d| d.id == *id && !d.driven).then(|| id.clone())
+            }
+            _ => None,
+        };
+        if self.press.is_some() {
+            self.pointed_listens = false;
+            self.pointed_spent |= self.pointed.is_some();
+        } else if let Some(id) = value {
+            if self.pointed.as_ref().is_none_or(|(on, _)| *on != id) {
+                (self.pointed, self.pointed_listens, self.pointed_spent) = (Some((id, s.now)), false, false);
+            }
+            let since = self.pointed.as_ref().map_or(s.now, |(_, since)| *since);
+            if !self.pointed_spent && !self.pointed_listens && s.now - since >= solidcraft_vr::tune!(SPEAK_POINTED_AFTER).max(0.0) {
+                self.pointed_listens = true;
+            }
+        } else {
+            (self.pointed, self.pointed_listens, self.pointed_spent) = (None, false, false);
         }
         // The paths to light, made again only when the design or what they light changed.
         let picking = self.picking();
@@ -1664,10 +1970,37 @@ impl SketchEdit {
         let stick = s.hands.get(OTHER).map_or(0.0, |h| h.stick[1]);
         // The right hand's right, up and back in the room, while its grip is tracked.
         let right_axes = s.hands.get(HAND).and_then(|h| h.grip).and_then(|g| g.axes());
+        if !matches!(self.press, Some(Press::Waiting { .. })) {
+            (self.waited, self.speaking) = (None, false);
+        }
         match self.press.take() {
             Some(Press::Waiting { on, from, add, all }) => {
                 let from = from.or(ball);
                 let moved = ball.zip(from).map_or(0.0, |(b, f)| crate::between(b, f));
+                // Held still by the trigger on a curve or a dimension for [`SPEAK_AFTER`]: the
+                // microphone opens for its size ([`SketchEdit::speaks`]), and from then on the
+                // press moves nothing (a hand is not still while one speaks). Moved first, it
+                // drags or changes the value as ever, and no microphone opens.
+                let since = *self.waited.get_or_insert(s.now);
+                let start = if matches!(on, On::Dimension { .. }) { solidcraft_vr::tune!(SCRUB_START) } else { solidcraft_vr::tune!(DRAG_START) };
+                if !self.speaking
+                    && self.by_trigger
+                    && s.speech
+                    && solidcraft_vr::tune!(QUICK_SPEAK) > 0.5
+                    && matches!(on, On::Dimension { .. } | On::DimensionLine { .. } | On::Curve { .. })
+                    && !self.picking()
+                    && moved <= start
+                    && s.now - since >= solidcraft_vr::tune!(SPEAK_AFTER).max(0.0)
+                {
+                    self.speaking = true;
+                    self.pulse = Some(Pulse::TICK);
+                }
+                // Open, the microphone holds the press still (a hand drifts while one speaks);
+                // moved plainly with nothing said yet, it is a move by hand ([`SPEAK_MOVED`]).
+                if self.speaking && !self.voiced && moved > start * solidcraft_vr::tune!(SPEAK_MOVED).max(1.0) {
+                    self.speaking = false;
+                }
+                let still = self.speaking;
                 let value = match &on {
                     On::Dimension { id, .. } => Some(id.clone()),
                     On::Point { .. } | On::Curve { .. } | On::DimensionLine { .. } | On::Glyph { .. } | On::Profile { .. } | On::Model { .. } => None,
@@ -1681,12 +2014,12 @@ impl SketchEdit {
                 let geometry = matches!(on, On::Point { .. } | On::Curve { .. });
                 let next = match (ball, value) {
                     // On a value: it follows the hand from where the hand is now.
-                    (Some(ball), Some(id)) if moved > solidcraft_vr::tune!(SCRUB_START) => {
+                    (Some(ball), Some(id)) if !still && moved > solidcraft_vr::tune!(SCRUB_START) => {
                         self.start_scrub(app, &on, &id, [ball, from.unwrap_or(ball)], transform, s.now)
                     }
                     // On a dimension's lines: it moves where it is drawn with the hand from where
                     // the hand is now (a dimension standing is kept as it stands first).
-                    (Some(ball), None) if lines.is_some() && moved > solidcraft_vr::tune!(DRAG_START) && !self.picking() => {
+                    (Some(ball), None) if !still && lines.is_some() && moved > solidcraft_vr::tune!(DRAG_START) && !self.picking() => {
                         let id = lines.unwrap_or_default();
                         let text = self.dims.iter().find(|d| d.id == id).map(|d| d.at);
                         if self.draft.as_ref().is_some_and(|d| d.constraint != id) {
@@ -1703,7 +2036,7 @@ impl SketchEdit {
                     }
                     // On a point or a curve: taken hold of where the hand is now, so nothing jumps;
                     // a dimension standing is kept as it stands first.
-                    (Some(ball), None) if geometry && moved > solidcraft_vr::tune!(DRAG_START) && !self.picking() => {
+                    (Some(ball), None) if !still && geometry && moved > solidcraft_vr::tune!(DRAG_START) && !self.picking() => {
                         self.keep(app);
                         // What the press takes joins the selection, and all of it moves together
                         // (as a drag in the window that starts on a selected entity): with the
@@ -1757,7 +2090,7 @@ impl SketchEdit {
                     self.pulse = Some(LEVEL);
                 }
                 if geometry_on {
-                    self.model_snaps.refresh(app);
+                    self.model_snaps.refresh(app, keep_model_snaps());
                     self.model_snaps.measure_edges(snap_model_edges());
                 }
                 let at = ball.map(|b| transform.to_model(b)).unwrap_or(hand);
@@ -1813,7 +2146,7 @@ impl SketchEdit {
                     turn: now_turn,
                 });
             }
-            Some(Press::Placing { on, placing, level, hand }) => {
+            Some(Press::Placing { on, mut placing, level, hand }) => {
                 // Moved where it is drawn by the hand's way on the plane, in whole steps of the
                 // grid while the left trigger is held.
                 let now_level = Level::of_stick(level, stick);
@@ -1825,7 +2158,7 @@ impl SketchEdit {
                 if moved || self.snap.pressed || self.snap.released {
                     let unit = edit::unit_mm(app);
                     let step = Quantity::Length { mm: unit }.grid(now_level, s.centre) * unit;
-                    edit::place_to(app, &placing, at, self.snapping().then_some(step));
+                    edit::place_to(app, &mut placing, at, self.snapping().then_some(step));
                 }
                 self.press = Some(Press::Placing { on, placing, level: now_level, hand: at });
             }
@@ -1932,7 +2265,7 @@ impl SketchEdit {
     fn write(&mut self, app: &mut SolveApp, scrub: &mut Scrub, value: f64, now: f64) {
         let took = std::time::Instant::now();
         let precision = scrub.drag.precision();
-        match &scrub.target {
+        match &mut scrub.target {
             Target::Draft => {
                 let text = scrub_text(value, precision, &scrub.literal);
                 if let Some(draft) = self.draft.as_mut()
@@ -1951,7 +2284,7 @@ impl SketchEdit {
                 } else {
                     value.abs()
                 };
-                if edit::write(app, param, written, precision, &scrub.literal, *depth) && over {
+                if edit::write(app, param, written, precision, &scrub.literal, depth) && over {
                     scrub.flipped = !scrub.flipped;
                 }
             }
@@ -2070,7 +2403,8 @@ impl SketchEdit {
             // Of several things taken together, the closed shape is the one lit in the design (the
             // points and the curves are drawn lit in the room).
             let shape = self.all.iter().filter(|_| self.all.len() > 1).find(|o| matches!(o, On::Profile { .. }));
-            edit::light(app, shape.or(self.on.as_ref()));
+            // Just selected: it shows as selected, not lit, until the sphere leaves it.
+            edit::light(app, shape.or(self.on.as_ref()).filter(|_| !self.hushed));
         }
     }
 
@@ -2149,9 +2483,12 @@ impl SketchEdit {
         for g in self.near_glyphs.iter().filter_map(|k| self.glyphs.get(*k)).filter(|g| g.leader) {
             segment(&mut out, t.apply(g.base), t.apply(g.at), head, solidcraft_vr::tune!(LINE_HALF_WIDTH), leader);
         }
-        path(&mut out, &self.lit, t, head, red);
+        // (Not what was just selected, until the pointer or the sphere has left it: `hushed`.)
+        if !self.hushed {
+            path(&mut out, &self.lit, t, head, red);
+        }
         // Everything a press at the largest size takes together, in the sphere's red.
-        for lit in &self.together {
+        for lit in self.together.iter().filter(|_| !self.hushed) {
             match lit.as_slice() {
                 [at] => dot(&mut out, t.apply(*at), head, red),
                 points => path(&mut out, points, t, head, red),
@@ -2170,7 +2507,7 @@ impl SketchEdit {
                 points => path(&mut out, points, t, head, accent),
             }
         }
-        if let Some(On::Point { at, .. } | On::Model { corner: true, at, .. }) = &self.on {
+        if let Some(On::Point { at, .. } | On::Model { corner: true, at, .. }) = self.on.as_ref().filter(|_| !self.hushed) {
             dot(&mut out, t.apply(*at), head, red);
         }
         // Where the selected body edges and corners land on the sketch's plane, for a relation:
@@ -2199,9 +2536,14 @@ impl SketchEdit {
             Some(On::Dimension { id, .. }) => Some(id.as_str()),
             _ => None,
         };
+        // The one whose size is being said (the trigger held on it): in the accent.
+        let said = self.speaks().and_then(|(dimension, _)| dimension);
+        let tall = if self.text_tall > 0.0 { self.text_tall } else { solidcraft_vr::tune!(TEXT_HEIGHT) };
         for (slot, &k) in self.near.iter().enumerate().take(MAX_DIMS) {
             let (Some(d), Some(place)) = (self.dims.get(k), out.get_mut(first + slot)) else { continue };
-            let (fill, ink) = if touched == Some(d.id.as_str()) {
+            let (fill, ink) = if said == Some(d.id.as_str()) {
+                (tokens.accent, tokens.on_accent)
+            } else if touched == Some(d.id.as_str()) {
                 (tokens.error, tokens.on_accent)
             } else if draft == Some(d.id.as_str()) {
                 (tokens.accent, tokens.on_accent)
@@ -2215,7 +2557,7 @@ impl SketchEdit {
             *place = Some(crate::Board {
                 text: d.text.clone(),
                 at: t.apply(d.at),
-                height: Some(solidcraft_vr::tune!(TEXT_HEIGHT)),
+                height: Some(tall),
                 factor: 1.0,
                 look: crate::sign::Look::Sign,
                 fill,
@@ -2712,6 +3054,9 @@ mod tests {
             model,
             aim: None,
             pointer: None,
+            dimension_key: None,
+            speech: false,
+            voiced: false,
         };
         edit.step(&mut h.app, step);
     }
@@ -3637,6 +3982,9 @@ mod tests {
                 model,
                 aim: Some((from, way)),
                 pointer: None,
+                dimension_key: None,
+                speech: false,
+                voiced: false,
             };
             edit.step(&mut h.app, s);
         };
@@ -3674,6 +4022,9 @@ mod tests {
             model,
             aim: None,
             pointer: None,
+            dimension_key: None,
+            speech: false,
+            voiced: false,
         };
         edit.step(&mut h.app, off);
         assert_eq!(edit.back(&mut h.app), None, "B clears as ever");
@@ -3727,6 +4078,9 @@ mod tests {
                 model,
                 aim: None,
                 pointer: None,
+                dimension_key: None,
+                speech: false,
+                voiced: false,
             };
             edit.step(&mut h.app, s);
         };

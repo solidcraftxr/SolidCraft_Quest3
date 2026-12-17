@@ -373,7 +373,7 @@ impl QuickTools {
         let at = list.iter().position(|cmd| *cmd == shown)?;
         let items = list.iter().enumerate().map(|(k, &cmd)| CarouselItem { cmd, across: k as f64 - at as f64, down: 0.0, middle: k == at }).collect();
         let spread = (age / solidcraft_vr::tune!(QUICK_POP_SECONDS).max(1e-3)).clamp(0.0, 1.0);
-        Some(Carousel { items, awake: true, relating: false, appear: 1.0, picked: true, ways: 0, focus: 1.0, spread })
+        Some(Carousel { items, awake: true, appear: 1.0, picked: true, ways: 0, focus: 1.0, spread })
     }
 }
 

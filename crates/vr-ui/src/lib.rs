@@ -69,6 +69,7 @@ mod pictures;
 mod pull_off;
 mod quick_tools;
 mod relation_popup;
+mod relation_row;
 mod remote;
 mod round;
 mod select;
@@ -300,6 +301,20 @@ pub struct Vr {
     /// it holds it open now.
     mic_hold: control_mode::MicHold,
     mic_open: bool,
+    /// The hold has the microphone listen now: all through it, or with the microphone among
+    /// the relations on the sketch only while that is the one lit (`relation_row`).
+    mic_listens: bool,
+    /// The left Y as it was last frame, and whether its press holds the Dimension tool (an open
+    /// sketch in control mode A, `sketch_edit`): it is then no Accept.
+    y_was: bool,
+    y_dimension: bool,
+    /// The right trigger held still on a curve or a dimension of the open sketch has the
+    /// microphone open for its size (`sketch_edit::QUICK_SPEAK`).
+    size_hold: bool,
+    /// The pointer resting on a dimension's value has the microphone open
+    /// (`sketch_edit::SPEAK_POINTED_AFTER`), and when a voice was last heard there (or it opened).
+    pointed_speak: bool,
+    pointed_heard: f64,
     /// The left trigger as the controller gives it (0 to 1), and whether it is pulled far enough
     /// for the grid ([`SNAP_GRID_PULL`]): in an open sketch in mode A, held short of that it
     /// frees what is drawn or dragged of every snap, and past it the grid's steps snap it.
@@ -337,6 +352,11 @@ pub struct Vr {
     sketch_pick_holds: bool,
     /// The relation list at the right laser, while it shows (`relation_popup`).
     relation_popup: Option<relation_popup::Popup>,
+    /// The relations lying on the sketch while the right A is held (`relation_row`).
+    relation_row: Option<relation_row::Row>,
+    /// Until when (the frame's time) a relation named in the words is still applied once the
+    /// right A is let go: what was said last is read after the microphone has closed.
+    said_until: f64,
     /// A number changed by moving the hand (`number_scrub`).
     scrub: number_scrub::NumberScrub,
     /// The running tool's handles on the model: its values pulled by hand (`handles`).
@@ -426,7 +446,8 @@ pub struct Vr {
     /// a shape is drawn (`laser_tip::fade`).
     tip_shows: f64,
     /// The tool the right stick or a slide to a favourite just put in hand: its name, and when
-    /// (the frame's time). It lies on the right laser for a moment (`laser_tip::name_place`).
+    /// (the frame's time). It lies on the sketch at the right laser's point for a moment
+    /// ([`SURFACE_NAME`]).
     tool_named: Option<(String, f64)>,
     /// The right trigger as the controller gives it (0 to 1), before the control mode reads it
     /// as pressed or not: a full pull of it opens the microphone (`spoken_sizes`).
@@ -1606,6 +1627,12 @@ impl Vr {
             sketch_keys: Default::default(),
             mic_hold: Default::default(),
             mic_open: false,
+            mic_listens: false,
+            y_was: false,
+            y_dimension: false,
+            size_hold: false,
+            pointed_speak: false,
+            pointed_heard: 0.0,
             left_pull: 0.0,
             grid_pull: false,
             spoken: Default::default(),
@@ -1620,6 +1647,8 @@ impl Vr {
             sketch_press_moved: false,
             sketch_pick: None,
             relation_popup: None,
+            relation_row: None,
+            said_until: 0.0,
             sketch_pick_holds: false,
             scrub: Default::default(),
             handles: Default::default(),
@@ -1864,13 +1893,14 @@ impl Vr {
     /// The words a speech recogniser hears come through `words` from now on, each message what
     /// was said in one go: in a sketch the sizes in them go into the shape being drawn
     /// (`spoken_sizes`); a message's flag says its words are settled (read at a pause or at the
-    /// end), and until then they are only shown as they are said. The recogniser runs on its own
+    /// end), and until then they are only shown as they are said; its number is which opening of
+    /// the microphone they were said in (the first is 1). The recogniser runs on its own
     /// thread; the frame only reads what is
     /// there, and tells that thread through `listen` when to open the microphone (true: a press
     /// draws, or the right thumb is on its rest) and when to close it and read what was said
     /// (false). `level` is the microphone's level as that thread hears it (the bits of an `f32`,
     /// the root mean square of its sound), shown on the right controller while it is open.
-    pub fn hear(&mut self, words: std::sync::mpsc::Receiver<(String, bool)>, listen: std::sync::mpsc::Sender<bool>, level: std::sync::Arc<std::sync::atomic::AtomicU32>) {
+    pub fn hear(&mut self, words: std::sync::mpsc::Receiver<(String, bool, u32)>, listen: std::sync::mpsc::Sender<bool>, level: std::sync::Arc<std::sync::atomic::AtomicU32>) {
         self.spoken.listen(words, listen, level);
     }
 
@@ -1916,6 +1946,10 @@ impl Vr {
     }
 
     /// One frame of the session, or why it cannot go on.
+    ///
+    /// Its order is who gets a button first. Each stage starts at a `// STAGE: <name>` line:
+    /// `grep -n "STAGE:" crates/vr-ui/src/lib.rs` lists them with their lines. A new stage
+    /// gets such a line; a new behaviour goes into the stage that owns its input.
     fn step(&mut self, app: &mut SolveApp, ctx: &egui::Context, rs: &egui_wgpu::RenderState, ui_ran: bool) -> Result<(), solidcraft_xr::Error> {
         let Some(session) = self.session.as_mut() else { return Ok(()) };
         // The viewport's pipelines could not be built: there is nothing to show the model with.
@@ -1959,6 +1993,7 @@ impl Vr {
         let source = self.source.as_ref();
         // Waits for the headset's next frame: this is what paces the window while VR runs.
         let waiting = std::time::Instant::now();
+        // STAGE: session poll, wait for the frame
         let Some(frame) = session.begin_frame()? else { return Ok(()) };
         self.times.waited = waiting.elapsed();
         // The controllers' rays where the settings move and turn them (once, before anything
@@ -1971,6 +2006,7 @@ impl Vr {
         self.trigger_pull = raw[Hand::Right.index()].trigger;
         self.left_pull = raw[Hand::Left.index()].trigger;
         let control = app.preferences.vr.control_mode;
+        // STAGE: raw hands; control mode A/B swap
         let (swapped, mode_changed) = self.control_mode.apply(raw, control);
         // The right B held in a sketch is the left Y (`control_mode::BackHold`).
         let in_sketch = solidcraft_ui_egui::vr_sketch_edit::in_sketch(app);
@@ -1978,9 +2014,32 @@ impl Vr {
         // Trim for as long as it is held (`SketchDraw::hold_trim`): no B to anything else, so
         // neither Back nor the hold that finishes the sketch. Without the grip it is B as ever.
         let mut swapped = swapped;
+        // STAGE: left Y holds the Dimension tool (mode A, in a sketch)
+        // In an open sketch in control mode A the left Y holds the Dimension tool (`sketch_edit`;
+        // the left trigger did, which adds to the selection now): its press is then no Accept,
+        // which the right B held still is. Decided as Y goes down, and so until it is let go;
+        // not while the right trigger holds a drawing (X and Y step through the tools there),
+        // nor with a dialog or a question open (Y is their OK).
+        {
+            let l = Hand::Left.index();
+            let y = swapped[l].secondary;
+            let was = std::mem::replace(&mut self.y_was, y);
+            if y && !was {
+                self.y_dimension = in_sketch
+                    && control == settings::ControlMode::A
+                    && !self.sketch_draw.holding()
+                    && !solidcraft_ui_egui::vr_tools::dialog_open(app)
+                    && self.save_question.is_none();
+            }
+            self.y_dimension &= y;
+            if self.y_dimension {
+                swapped[l].secondary = false;
+            }
+        }
         {
             let (l, r) = (Hand::Left.index(), Hand::Right.index());
             let b = swapped[r].secondary;
+            // STAGE: right B + left grip: Trim hold
             // Read every frame, B up as well: a `b && !replace(..)` would skip the `replace`
             // while B is up, and so see no press after the first.
             let was = std::mem::replace(&mut self.trim_b_was, b);
@@ -2016,6 +2075,7 @@ impl Vr {
                 self.sketch_draw.hold_trim(app, false);
             }
         }
+        // STAGE: right B tap / hold: delete, Accept
         // With something selected, B held deletes it and B let go at once clears the selection
         // (Back's); in a sketch with nothing selected, B held is the left Y. Elsewhere B is B as
         // it goes down.
@@ -2038,7 +2098,16 @@ impl Vr {
             } else {
                 !solidcraft_ui_egui::vr_tools::tool_running(app)
             };
-        let held = if b_deletes { Some(control_mode::Held::Delete) } else { in_sketch.then_some(control_mode::Held::Accept) };
+        // With the pointer resting on a dimension's value B is B as it goes down: it deletes that
+        // dimension at once (`SketchEdit::back`), tapped or held, whatever is selected.
+        let on_value = in_sketch && self.sketch_edit.on_value();
+        let held = if on_value {
+            None
+        } else if b_deletes {
+            Some(control_mode::Held::Delete)
+        } else {
+            in_sketch.then_some(control_mode::Held::Accept)
+        };
         let (swapped, back_held) = self.back_hold.apply(swapped, held, self.clock.elapsed().as_secs_f64());
         match back_held {
             Some(control_mode::Held::Accept) => session.pulse(Hand::Right, Pulse::TICK),
@@ -2051,6 +2120,10 @@ impl Vr {
             }
             None => {}
         }
+        // STAGE: right A held: microphone, relation row
+        // The relations the selection fits are not found again on every frame of a drag
+        // (`SketchDraw::hold_relations`): told here, before the first to ask for them.
+        self.sketch_draw.hold_relations(self.sketch_edit.live());
         // The right A held in a sketch opens the microphone for as long (`control_mode::MicHold`,
         // mode A, where speech is on): a tap of it is A still, once it is let go.
         // (Not while Select's stroke is dragged: A turns it from the box into the line.)
@@ -2060,13 +2133,57 @@ impl Vr {
         if self.relation_popup.as_ref().is_some_and(|popup| !in_sketch || self.trim_hold || !popup.holds(app) || !self.sketch_draw.relating(app)) {
             self.relation_popup = None;
         }
+        // With a selection that fits a relation the hold lays the relations on the sketch
+        // (`relation_row`), speech on or off: asked only as A is down (it is read as A goes
+        // down).
         let mic_on = in_sketch
             && control == settings::ControlMode::A
-            && app.preferences.vr.speech
             && !self.sketch_draw.stroking()
-            && self.relation_popup.is_none();
-        let (swapped, mic_open, mic_opened) = self.mic_hold.apply(swapped, mic_on, self.clock.elapsed().as_secs_f64());
+            && self.relation_popup.is_none()
+            && (app.preferences.vr.speech || (swapped[Hand::Right.index()].primary && self.sketch_draw.relating(app)));
+        let held_at = self.clock.elapsed().as_secs_f64();
+        let (swapped, mic_open, mic_opened) = self.mic_hold.apply(swapped, mic_on, held_at);
+        let mic_closed = self.mic_open && !mic_open;
         self.mic_open = mic_open;
+        // The relations on the sketch (`relation_row`): for as long as A is held and the
+        // selection fits a relation they lie in a row through where the laser met the sketch;
+        // once one is applied (said aloud) or the selection is another, the ones that fit now.
+        // A let go applies the one lit; with none, or where something was said, a relation named
+        // in the words read last is still applied for a moment ([`RELATION_SAID_SECONDS`]).
+        // With the microphone in the row's middle the microphone listens only while that is
+        // the one lit: the laser moved off it closes it, and what was being said is nothing
+        // said (`SpokenSizes::cancel`).
+        if mic_open {
+            let offered = (in_sketch && !self.trim_hold && !self.sketch_edit.live()).then(|| self.sketch_draw.relations_offered(app)).flatten();
+            match (offered, self.relation_row.as_mut()) {
+                (Some((list, _)), Some(row)) => {
+                    if !row.holds(app) {
+                        row.refresh(app, list);
+                    }
+                }
+                (Some((list, _)), None) => self.relation_row = Some(relation_row::Row::open(app, list, app.preferences.vr.speech && self.spoken.ready())),
+                (None, _) => self.relation_row = None,
+            }
+        } else {
+            // Where something was said the words decide: the relation lit is not applied too.
+            let chosen = self.relation_row.take().and_then(|row| row.choice()).filter(|_| !self.spoken.spoke());
+            let picked = chosen.and_then(|id| self.sketch_draw.apply_picked(app, id, self.sketch_edit.live()));
+            if let Some((said, applied)) = picked {
+                self.pointer.say(Hand::Right.index(), said);
+                session.pulse(Hand::Right, if applied { Pulse::TICK } else { confirm::NOTHING });
+                self.said_until = 0.0;
+            } else if mic_closed && self.mic_listens {
+                self.said_until = held_at + RELATION_SAID_SECONDS;
+            }
+        }
+        let mic_listens = mic_open && self.relation_row.as_ref().is_none_or(relation_row::Row::listens);
+        if mic_open && self.mic_listens && !mic_listens {
+            self.spoken.cancel();
+            self.said_until = 0.0;
+        }
+        self.mic_listens = mic_listens;
+        // While the row lies on the sketch, what the laser passes over under it is not lit.
+        self.sketch_edit.quiet(self.relation_row.is_some());
         if mic_opened {
             session.pulse(Hand::Right, Pulse::TICK);
             // Opened with the sphere or the laser on a dimension or a curve, or with one or two
@@ -2081,15 +2198,28 @@ impl Vr {
         // sketch's elements; pulled past [`SNAP_GRID_PULL`] the grid's steps snap it instead (and
         // only then is the left stick the grid's: below).
         let grid_at = solidcraft_vr::tune!(SNAP_GRID_PULL).clamp(0.05, 1.0);
+        let grid_was = self.grid_pull;
+        // STAGE: left trigger in a sketch: add, no snap, grid
         self.grid_pull = f64::from(self.left_pull) >= if self.grid_pull { grid_at * 0.85 } else { grid_at };
         let mode_a_sketch = in_sketch && control == settings::ControlMode::A;
+        // The pull crossing that is felt in the left hand, where it means something: a short
+        // pulse into the grid's snapping, a lighter one out of it.
+        if mode_a_sketch && self.grid_pull != grid_was {
+            session.pulse(Hand::Left, if self.grid_pull { Pulse::GRAB } else { Pulse::TICK });
+        }
         let left_free = mode_a_sketch && swapped[Hand::Left.index()].trigger >= solidcraft_xr::input::RELEASE;
+        // Held there it also adds to the selection, as the left grip does (the Shift of a
+        // click): what the right hand's press takes joins what is selected, and its click on
+        // nothing leaves that. (The Dimension tool it held is the left Y's now.)
+        let sketch_adds = left_free;
+        self.sketch_draw.adding(sketch_adds);
         let no_grid = mode_a_sketch && !self.grid_pull;
         // In an open sketch in mode B (`control_mode::SketchKeys`): the right trigger held is the
         // unit snap of what is drawn, dragged or changed (as the last frame left it), the left
         // trigger held keeps the point off the sketch's other elements, and X pressed while a
         // shape is drawn makes it construction geometry or normal again.
         let drawing_shape = self.sketch_draw.modifier().is_some();
+        // STAGE: mode B sketch keys
         let (swapped, keys) = self.sketch_keys.apply(
             swapped,
             control == settings::ControlMode::B && in_sketch,
@@ -2109,6 +2239,7 @@ impl Vr {
             selecting: self.sketch_draw.selecting(app),
             on_options: self.options.on(Hand::Left.index()) || self.options.on(Hand::Right.index()),
         };
+        // STAGE: context menu (left menu button)
         let (swapped, context_asked) = self.context_menu.read(app, swapped, around, self.clock.elapsed().as_secs_f64());
         if context_asked.tick {
             session.pulse(Hand::Left, Pulse::TICK);
@@ -2131,6 +2262,7 @@ impl Vr {
             // What a trigger held is not what holds it now: the roll-back's presses start again.
             self.rollback = Rollback::default();
         }
+        // STAGE: aim offsets; scripted hands
         let (real, adjusted) = adjust_aims(swapped, &app.preferences.vr);
         self.pointer_adjust = adjusted;
         let hands = self.virtual_hands.apply(real, frame.eyes.as_ref(), self.transform.as_ref(), std::time::Instant::now());
@@ -2205,6 +2337,7 @@ impl Vr {
             }
         }
         app.services.vr_controller_inputs.now = Some(inputs::inputs(&shown, session.interaction_profiles(), session.input_extensions()));
+        // STAGE: pull-the-headset-off gesture
         // The "pull the headset off" gesture reads the right grip before anything else does; while
         // it holds the grip, the rest of the frame reads it let go (`pull_off`). While the right
         // hand's grab sphere is on something of the design, the grip is the sphere's (`select`).
@@ -2235,11 +2368,13 @@ impl Vr {
             }
             hands
         };
+        // STAGE: haptics closure; live tuning poll
         let buzz = |session: &solidcraft_xr::Session, hand: Hand, pulse: Pulse| {
             session.pulse(hand, Pulse { amplitude: pulse.amplitude * set.haptics, ..pulse });
         };
         let now = self.clock.elapsed().as_secs_f64();
         self.tune.step(now);
+        // STAGE: Control layout state
         // What each input does in the contexts the user is in, for the Control layout view
         // (`control_layout`): worked out only while the view shows, from the frame before.
         app.services.vr_control_layout.now = self.options.layout_shown().then(|| {
@@ -2257,6 +2392,8 @@ impl Vr {
                 picks: solidcraft_ui_egui::vr_point::wanted(app),
                 sketch: solidcraft_ui_egui::vr_sketch_edit::open(app).is_some(),
                 select_tool: self.sketch_draw.selecting(app),
+                trigger_adds: control == settings::ControlMode::A,
+                quick_speak: app.preferences.vr.speech && self.spoken.ready() && sketch_edit::SketchEdit::quick_speak(),
                 select_in_hand: self.sketch_draw.select_in_hand(),
                 trim_tool: self.sketch_draw.trims(app),
                 trim_hold: self.trim_hold,
@@ -2265,11 +2402,15 @@ impl Vr {
                 stroke: self.sketch_draw.stroke_boxed(),
                 relating: self.sketch_draw.relating(app),
                 relation_popup: self.relation_popup.is_some(),
-                variants: self.sketch_draw.picks_variants(app, now),
+                relation_row: self.relation_row.is_some(),
+                variants: self.sketch_draw.picks_variants(app),
+                sides: self.sketch_draw.sides_in_hand(app) && (control == settings::ControlMode::A || !self.sketch_draw.busy()),
+                align: self.sketch_draw.angle_aligns(app) && control == settings::ControlMode::A,
                 on_item: self.sketch_edit.touching(),
+                on_value: self.sketch_edit.on_value(),
                 moving: self.sketch_edit.live(),
                 dimension_hold: self.sketch_edit.dimension_hold(),
-                mic: self.mic_open,
+                mic: self.mic_listens && app.preferences.vr.speech,
                 speech: app.preferences.vr.speech,
                 grid_pull: self.grid_pull,
                 origin_plane: self.origin_selected.is_some(),
@@ -2284,6 +2425,7 @@ impl Vr {
             })
         });
         let dt = (now - std::mem::replace(&mut self.last_frame, now)).clamp(0.0, 0.1);
+        // STAGE: Browser menu takes X and the stick click
         // The Browser menu's buttons, before anything else reads them (`browser_menu`): the left
         // X shows and hides it, and while it is open the right A (accept) and B (close) and the
         // left trigger and stick are its own, read let go by the rest of the frame. X is not its
@@ -2302,6 +2444,7 @@ impl Vr {
             .any(|binding| binding.reads(left, Input::StickClick));
         self.browser_menu.click_opens(!click_bound);
         let mut hands = self.browser_menu.take(hands, x_else);
+        // STAGE: gaze pointer; sketch hands; display
         // The simulated eye-tracking pointer (Preferences › XR › VR › Experimental): the head's ray
         // (wandering within the tracker's accuracy where its error is simulated) in place of the
         // right hand's aim, here only, so everything that points with the right hand points with
@@ -2359,6 +2502,7 @@ impl Vr {
             self.origin_selected = origin_plane;
         }
         self.sketch_draw.plane_ready(origin_plane.is_some());
+        // STAGE: origin widget press
         let origin_press = origin_plane.filter(|_| !self.origin_reopened).zip(self.transform).zip(hands[Hand::Right.index()].aim).and_then(|((k, t), aim)| {
             let (from, way) = model_ray(&t, &aim)?;
             let half = origin_widget::half(t.scale);
@@ -2382,6 +2526,7 @@ impl Vr {
         }
         self.origin_snap = snap;
         let origin_press = origin_press.map(|(plane, at, from, _)| (plane, at, from));
+        // STAGE: closing a design with changes
         // A design asked to close with unsaved changes (`docs.closing`, the desktop's question,
         // which the headset cannot show): asked here instead (`SaveQuestion`).
         if let Some(doc) = app.docs.closing
@@ -2392,6 +2537,7 @@ impl Vr {
             buzz(session, Hand::Right, Pulse::TICK);
         }
         let asking = self.save_question.is_some();
+        // STAGE: PHASE B: actions from the bindings, per hand; modules take their buttons
         let mut answers = [[false; ACTIONS]; 2];
         // The left trigger holding the Dimension tool in a sketch: the right laser's trigger picks
         // for it as the grab sphere's grip does, whatever tool is in hand (not over a shape or a
@@ -2447,7 +2593,7 @@ impl Vr {
                 if drawing || editing || pulling {
                     commit = drawing;
                     if editing {
-                        let add = self.selecting.adding(i);
+                        let add = self.selecting.adding(i) || sketch_adds;
                         self.sketch_edit.commit(app, add);
                     }
                     if pulling {
@@ -2504,7 +2650,7 @@ impl Vr {
                     && !holding_arc(self.arc.as_ref(), i)
                     && self.section != Section::Held(i);
                 let ball = self.grab_sphere.ball().map(|(centre, _)| centre);
-                let add = self.selecting.adding(i);
+                let add = self.selecting.adding(i) || sketch_adds;
                 self.sketch_edit.take_right_grip(app, &mut self.buttons[i][GRAB], ball, add, free);
                 // With the Select tool in hand the trigger does with the ray what the grip does
                 // with the sphere, on what the ray is on (`sketch_edit`); then it is no click
@@ -2547,6 +2693,7 @@ impl Vr {
                 buzz(session, hand, Pulse::GRAB);
             }
         }
+        // STAGE: unsaved-changes question
         // The question about unsaved changes (`SaveQuestion`): the right stick left and right (or
         // the left's) step through its answers; the right A, the right trigger or the left X
         // answers the one shown; the right B or the left Y cancels.
@@ -2632,6 +2779,7 @@ impl Vr {
             }
         }
         let head = frame.eyes.as_ref().map(|[l, r]| [0, 1, 2].map(|k| (l.pose.position[k] + r.pose.position[k]) * 0.5));
+        // STAGE: first placement; head jump; another design
         // The first frame with a model and a tracked head puts the model in front; so do "Put
         // back", another design opened or switched to, and the VR software recentring the room.
         // Asked for, it waits for a frame where it can be done.
@@ -2685,6 +2833,7 @@ impl Vr {
         // model; letting go leaves it there. Locked (its lock, as the settings keep it), the hand
         // holds it where it stands: it moves neither the belt nor the model (`belt`).
         self.belt.locked = set.belt_locked;
+        // STAGE: belt grab
         let hand_frame = |i: usize| hands[i].grip.or(hands[i].aim).and_then(|p| Some((p.position, p.axes()?)));
         for i in 0..2 {
             let b = self.buttons[i];
@@ -2701,6 +2850,7 @@ impl Vr {
                 self.belt.held = None;
             }
         }
+        // STAGE: window controls; world grab
         // The windows' controls (`window_frame`): their bars move them, their corners resize
         // them, their dots close them or open their More menu. Before the grab sphere and the
         // model's grab, which leave out a hand holding a window by Grab.
@@ -2735,6 +2885,7 @@ impl Vr {
             });
             self.transform = Some(self.grab.update_with(current, grips, mode));
         }
+        // STAGE: standard views (right stick)
         // The right stick's standard views (`view_snap`). Only with nothing selected and nothing
         // else using the right stick: no sketch, no tool or dialog, the right grip not held, the
         // right ray on no window, Options or the belt, nothing pulled or changed, the right hand
@@ -2869,6 +3020,7 @@ impl Vr {
             entities,
             sketch: self.sketch_edit.model_question(app),
         };
+        // STAGE: grab sphere
         self.grab_sphere.step(app, sphere);
         // In an open sketch: the left trigger held from idle is the Dimension tool, the right grip's
         // press drags, picks or changes a value, and what the sphere is on of the sketch is asked
@@ -2908,6 +3060,7 @@ impl Vr {
         // With Select in hand (never with a drawing tool), the right laser itself: the relations'
         // glyphs are picked on it first.
         let select_aim = hands[r].aim.filter(|_| selecting).and_then(|aim| aim.axes().map(|[_, _, back]| (aim.position, back.map(|v| -v))));
+        // STAGE: sketch edit: sphere, Select laser, Dimension tool
         let edit_step = sketch_edit::Step {
             ball: self.grab_sphere.ball(),
             ray: select_ray,
@@ -2927,8 +3080,41 @@ impl Vr {
                 .then(|| select_ray.or_else(|| sketch_ray_ball(app, self.transform.as_ref(), hands[r].aim.as_ref())))
                 .flatten()
                 .map(|(at, _)| at),
+            dimension_key: (app.preferences.vr.control_mode == settings::ControlMode::A).then_some(self.y_dimension),
+            speech: app.preferences.vr.speech && self.spoken.ready(),
+            voiced: self.spoken.spoke(),
         };
         self.sketch_edit.step(app, edit_step);
+        // STAGE: quick speak; microphone on a pointed value
+        // The trigger held still on a curve or a dimension: the microphone opens for its size
+        // (below, as the thumb's rest opened it), with no relations and no row; what is said
+        // is that dimension's value, or makes the curve's dimension.
+        // The same with the pointer resting on a dimension's value, nothing pressed: that
+        // microphone closes once nothing was heard for a while, or with the first size heard
+        // (below, where the words are read); the pointer gone from the value, what was not
+        // read yet is nothing said.
+        if self.sketch_edit.pointed_speak() {
+            let voice = self.mic.is_some_and(|level| level > 0.05);
+            if !self.pointed_speak || voice {
+                self.pointed_heard = now;
+            }
+            if now - self.pointed_heard >= sketch_edit::SketchEdit::speak_quiet() {
+                self.sketch_edit.pointed_done();
+            }
+        }
+        let pointed = self.sketch_edit.pointed_speak();
+        if self.pointed_speak && !pointed {
+            self.spoken.cancel();
+        }
+        self.pointed_speak = pointed;
+        let size_hold = self.sketch_edit.speaks();
+        if !self.size_hold
+            && let Some((dimension, curve)) = size_hold
+        {
+            let aim = spoken_sizes::aim_on(app, dimension, curve);
+            self.spoken.aim(aim);
+        }
+        self.size_hold = size_hold.is_some();
         // The tool ring shows the Dimension tool in hand while the left trigger holds it.
         self.sketch_draw.dimension_held(self.sketch_edit.dimension_hold(), now);
         self.grab_sphere.on_sketch(self.sketch_edit.touching());
@@ -2942,6 +3128,7 @@ impl Vr {
         // A profile or a flat face the right grip pressed on, pulled out of its plane: Extrude
         // starts on it, and the hand goes on pulling its arrow (`select`, `handles`).
         let ball = self.grab_sphere.ball().map(|(centre, _)| centre);
+        // STAGE: pull into Extrude; Fillet by grip
         // An edge or a corner pulled off starts Fillet the same way (`round`).
         if self.selecting.pull_out(app, &mut self.handles, ball, self.transform.as_ref(), set.handles) {
             buzz(session, Hand::Right, Pulse::GRAB);
@@ -2958,6 +3145,7 @@ impl Vr {
             }
         }
         self.real_size = real_size;
+        // STAGE: scale shown; window Select; number scrub
         // Both hands scaling: the scale is shown (and for a while after).
         let both = self.buttons.iter().all(|b| b[GRAB].down) && self.grab.holding();
         if both {
@@ -3026,8 +3214,6 @@ impl Vr {
             active: app.docs.active,
             passthrough: set.passthrough,
             passthrough_offered: session.passthrough() || app.services.vr_passthrough == Some(true),
-            can_undo: !app.session.undo.is_empty(),
-            can_redo: !app.session.redo.is_empty(),
             files: self.belt.files.as_ref().map(|files| files.iter().map(|f| f.name.clone()).collect()),
             pictures: self.belt.pictures,
             reference: solidcraft_ui_egui::vr_pictures::any(app),
@@ -3052,6 +3238,7 @@ impl Vr {
             self.pointer.say(i, said);
         }
         self.confirm.see(app);
+        // STAGE: belt state; file opening; Confirm answers; arc menu button
         // A menu button pressed while the tool arc is open (the left one, with the arc in the
         // right hand) pins it to be arranged, or arranged, keeps its layout and closes it: that
         // press shows no Browser menu (`arc_menu`, `browser_menu`).
@@ -3062,6 +3249,7 @@ impl Vr {
                 self.pointer.say(hand.index(), said.clone());
             }
         }
+        // STAGE: Finish Sketch result
         // A Finish Sketch that computed beside the frames: once it is done, a refusal it met (the
         // sketch still open, the status line saying why) is said at the right hand too.
         if let Some(before) = self.finish_watch.clone()
@@ -3075,6 +3263,7 @@ impl Vr {
             }
             self.finish_watch = None;
         }
+        // STAGE: finished sketch under the ray: hover, hold, full pull
         // A finished sketch under the right ray with nothing open (`vr_sketch_draw::sketch_over`):
         // on its curves or points the whole sketch is lit (as a Browser row lights it); held, the
         // right A opens it for editing (below).
@@ -3097,7 +3286,8 @@ impl Vr {
                 .zip(self.transform.as_ref())
                 .filter(|_| !self.buttons[r][GRAB].down || self.sketch_grip)
                 .and_then(|((centre, radius), t)| {
-                    solidcraft_ui_egui::vr_sketch_draw::sketch_touched(app, t.to_model(centre), radius / t.scale.max(1e-12))
+                    let kept = sketch_edit::keep_touched_sketches();
+                    solidcraft_ui_egui::vr_sketch_draw::sketch_touched(app, t.to_model(centre), radius / t.scale.max(1e-12), kept)
                 });
             // The sketch pick list, while it shows (`sketch_pick`): the hand's height, the
             // controller's tilt and the right stick move through it; the trigger let go opens the
@@ -3264,6 +3454,7 @@ impl Vr {
                 let sketches = sketches_under(&self.design_pointer.picks, self.sketch_hovered);
                 let at = hands[r].aim.or(hands[r].grip).map(|pose| pose.position);
                 let pointing = hands[r].aim.and_then(|pose| pose.axes()).map(|[_, _, back]| back.map(|v| -v));
+                // STAGE: sketch pick list opens (full trigger on a finished sketch)
                 let listed = at.zip(head).and_then(|(at, head)| sketch_pick::SketchPick::open(app, &sketches, at, pointing, head, back));
                 if !sketches.is_empty() {
                     self.sketch_hold = None;
@@ -3285,6 +3476,7 @@ impl Vr {
                 }
             }
         }
+        // STAGE: face edit (grip + trigger on a face)
         // Not in a sketch: the right grip pressed with the ray on a face of the model, then the
         // right trigger held for a moment, opens the feature that made the face for editing (its
         // dialog, as the Browser menu's Edit does). Let go earlier, nothing; a face of no such
@@ -3346,6 +3538,7 @@ impl Vr {
                 }
             }
         }
+        // STAGE: right A in a sketch; hand Delete
         // In a sketch (on a plane) the right A accepts and no tool arc opens: one open as the
         // sketch is entered closes with nothing taken.
         let sketching = solidcraft_ui_egui::vr_sketch_edit::in_sketch(app);
@@ -3404,6 +3597,7 @@ impl Vr {
             let i = hand.index();
             let b = self.buttons[i];
             let holds = b[GRAB].down;
+            // STAGE: per-hand buttons: belt lock, tool arc, right A, relation list, section
             // The belt's lock turns on a whole click on it: Select pressed and let go with the ray
             // on it (`belt`). Kept with the VR settings, and said at the hand.
             if self.belt.lock_select(i, b[SELECT].down, b[SELECT].pressed) {
@@ -3471,7 +3665,7 @@ impl Vr {
                     if let Some(popup) = self.relation_popup.take() {
                         // The relation list at the laser (`relation_popup`): the one in its
                         // frame is applied, and the list goes away.
-                        match popup.choice().and_then(|id| self.sketch_draw.apply_picked(app, id, now, dragging)) {
+                        match popup.choice().and_then(|id| self.sketch_draw.apply_picked(app, id, dragging)) {
                             Some((said, applied)) => {
                                 self.pointer.say(i, said);
                                 if applied {
@@ -3494,7 +3688,7 @@ impl Vr {
                         // laser, the one in the ring's middle in the frame.
                         self.relation_popup = Some(relation_popup::Popup::open(app, list, at));
                         buzz(session, hand, Pulse::TICK);
-                    } else if let Some((said, applied)) = self.sketch_draw.apply_relation(app, now, dragging) {
+                    } else if let Some((said, applied)) = self.sketch_draw.apply_relation(app, dragging) {
                         self.pointer.say(i, said);
                         if applied {
                             buzz(session, hand, Pulse::TICK);
@@ -3639,6 +3833,7 @@ impl Vr {
             // an open feature dialog's OK, else the dimension being placed kept (as the right A
             // keeps it), else in a sketch the sketch finished, keeping what is drawn; else nothing.
             let in_sketch = solidcraft_ui_egui::vr_sketch_edit::open(app).is_some();
+            // STAGE: put back; Section; Accept (left Y); Redo
             for (button, act) in [(PUT_BACK, Act::PutBack), (SECTION, Act::Section), (UNDO, Act::Undo), (REDO, Act::Redo)] {
                 if b[button].pressed && !holding_arc(self.arc.as_ref(), i) {
                     if act == Act::Undo {
@@ -3672,6 +3867,7 @@ impl Vr {
                     buzz(session, hand, Pulse::TICK);
                 }
             }
+            // STAGE: Back (right B) chain
             // Back, a press at a time, the first that applies: a shape under way ended (the
             // drawing took that press already, `sketch_draw`); with nothing selected what the
             // right grip holds deleted, else a dimension being placed taken back or the Dimension
@@ -3720,6 +3916,7 @@ impl Vr {
                 buzz(session, hand, confirm::DID);
             }
         }
+        // STAGE: Browser menu step
         // The Browser menu at the left hand (`browser_menu`): shown or hidden by its button (the
         // left X), it follows the hand, lights the item the hand is on, and does what the right A
         // accepts.
@@ -3782,6 +3979,7 @@ impl Vr {
                     self.pointer.say(open.hand, name);
                 }
             }
+            // STAGE: tool arc follows the hand; tool picker
             let (pulse, said) = picker_step(app, open, held, head, now, dt);
             if let Some(pulse) = pulse {
                 buzz(session, Hand::BOTH[open.hand], pulse);
@@ -3815,12 +4013,14 @@ impl Vr {
                 now,
             };
             let in_hand = self.sketch_draw.tool_shown(app);
+            // STAGE: favourite tools (hidden)
             let did = self.quick.step(app, &mut self.sketch_draw, read);
             if let Some(said) = did.said {
-                // A favourite put in hand: its name on the laser (`laser_tip`), where that is on.
+                // A favourite put in hand: its name on the sketch ([`SURFACE_NAME`]), where that
+                // is on.
                 if self.sketch_draw.tool_shown(app) != in_hand {
                     self.pointer.said[r] = None;
-                    self.tool_named = laser_tip::names().then_some((said, now));
+                    self.tool_named = (solidcraft_vr::tune!(SURFACE_NAME) > 0.5).then_some((said, now));
                 } else {
                     self.pointer.say(r, said);
                 }
@@ -3829,6 +4029,7 @@ impl Vr {
                 buzz(session, Hand::Right, pulse);
             }
         }
+        // STAGE: speech holds
         // Speech (`spoken_sizes`, where the settings turn it on): the microphone is open while
         // the right trigger holds the press that starts a shape (no other press of it), and
         // while the right thumb is on its rest, anywhere; the belt's resting circle shows it
@@ -3837,10 +4038,11 @@ impl Vr {
             use solidcraft_xr::input::Control;
             let sensors = hands[Hand::Right.index()].sensors;
             let elsewhere = [Control::PrimaryTouch, Control::SecondaryTouch, Control::StickTouch].into_iter().any(|control| sensors.is_on(control));
-            // The right A held in a sketch holds it open as the thumb's rest did (`mic_open`);
+            // The right A held in a sketch holds it open as the thumb's rest did (`mic_listens`:
+            // with the microphone among the relations on the sketch, only while that is lit);
             // the rest itself no longer does, out of the box (`SPOKEN_THUMB_REST`).
-            let rest = self.mic_open || (spoken_sizes::SpokenSizes::thumb_opens() && sensors.is_on(Control::ThumbrestTouch));
-            let elsewhere = elsewhere && !self.mic_open;
+            let rest = self.mic_listens || self.size_hold || (spoken_sizes::SpokenSizes::thumb_opens() && sensors.is_on(Control::ThumbrestTouch));
+            let elsewhere = elsewhere && !self.mic_listens && !self.size_hold;
             // In control mode A (where a touch of the trigger is its press) the microphone opens
             // once the trigger is pulled all the way while it draws, and stays open until it is
             // let go; in mode B with the press that starts a shape, as before.
@@ -3850,6 +4052,7 @@ impl Vr {
             self.mic = self.spoken.level(now);
             self.mic_turned = self.spoken.turned(now);
         }
+        // STAGE: sticks: windows, belt, snap level, tool ring, undo/redo, polygon sides, line alignment
         // The sticks. A hand holding the model leaves them as they are with nothing held: they
         // neither move nor turn it (the hands do that). Left and right undo and redo (when set).
         // Every stick is read every frame, so a push made while it did something else does not
@@ -3986,9 +4189,8 @@ impl Vr {
                 // (`sketch_draw`): left and right the kind of shape, and down and up the way of
                 // drawing it while a shape is held or under way and for a moment after the stick
                 // picked a tool (otherwise up and down size the grab sphere, below). The tool
-                // chosen is said at the hand; the tool carousel stands over the stick. While the
-                // selection fits a relation, left and right pick the relation instead (the right A
-                // applies it) and up and down size the sphere.
+                // chosen is said at the hand; the tool carousel stands over the stick, whatever
+                // is selected (relations are the right A's, `relation_row`).
                 // Up and down always pick the way of drawing now, but with the right grip held,
                 // when they size the grab sphere (below).
                 if i == grab_sphere::HAND
@@ -4010,17 +4212,13 @@ impl Vr {
                     let gripped = self.buttons[i][GRAB].down;
                     let flick = flicks[i].filter(|f| !(gripped && matches!(f, Direction::Up | Direction::Down)));
                     if let Some(cmd) = flick.and_then(|flick| self.sketch_draw.flick(app, flick, now)) {
-                        // Its name on the laser (`laser_tip`), where that is on.
+                        // Its name on the sketch ([`SURFACE_NAME`]), where that is on.
                         self.pointer.said[i] = None;
-                        self.tool_named = laser_tip::names().then(|| (solidcraft_ui_egui::vr_sketch_draw::name(app, cmd), now));
+                        self.tool_named = (solidcraft_vr::tune!(SURFACE_NAME) > 0.5).then(|| (solidcraft_ui_egui::vr_sketch_draw::name(app, cmd), now));
                         buzz(session, hand, Pulse::TICK);
                     }
-                    let ways = self.sketch_draw.picks_variants(app, now) && !gripped;
-                    let across = if self.sketch_draw.relating(app) {
-                        ["vr.stick_relation_before", "vr.stick_relation_next"]
-                    } else {
-                        ["vr.stick_tool_before", "vr.stick_tool_next"]
-                    };
+                    let ways = self.sketch_draw.picks_variants(app) && !gripped;
+                    let across = ["vr.stick_tool_before", "vr.stick_tool_next"];
                     let vertical = ways.then_some(["vr.stick_way_next", "vr.stick_way_before"]);
                     stick_words[i] = Some(StickWords { across: Some(across), vertical });
                     continue;
@@ -4036,6 +4234,33 @@ impl Vr {
                 // stick does neither.
                 if i != Hand::Left.index() {
                     continue;
+                }
+                // With a polygon tool in hand its up and down are the polygon's number of sides
+                // (`sketch_draw::sides_step`), one a push: said where the right hand's words go
+                // (on the sketch, under its pointer).
+                let sides_stick = !scrolls && self.sketch_draw.sides_in_hand(app);
+                let more = match flicks[i] {
+                    Some(Direction::Up) => Some(true),
+                    Some(Direction::Down) => Some(false),
+                    _ => None,
+                };
+                if let Some(more) = more.filter(|_| sides_stick)
+                    && let Some(sides) = self.sketch_draw.sides_step(app, more)
+                {
+                    self.pointer.say(Hand::Right.index(), solidcraft_ui_text::format("vr.draw_sides", &[("sides", &sides.to_string())]));
+                    buzz(session, hand, Pulse::TICK);
+                }
+                // With a line at a set angle under way, its up and down change how the line
+                // ends with the point the laser snaps onto: level with it or plumb with it
+                // (`sketch_draw::align_toggle`).
+                let align_stick = !scrolls && self.sketch_draw.angle_aligns(app);
+                if align_stick
+                    && matches!(flicks[i], Some(Direction::Up | Direction::Down))
+                    && let Some(level) = self.sketch_draw.align_toggle(app)
+                {
+                    let said = if level { "vr.draw_align_level" } else { "vr.draw_align_plumb" };
+                    self.pointer.say(Hand::Right.index(), solidcraft_ui_text::tr(said).to_string());
+                    buzz(session, hand, Pulse::TICK);
                 }
                 let mut act = match flicks[i] {
                     Some(Direction::Left) => Some(false),
@@ -4063,7 +4288,10 @@ impl Vr {
                     buzz(session, hand, Pulse::TICK);
                 }
                 // On a window its up and down scroll it meanwhile.
-                let vertical = scrolls.then_some(["vr.stick_scroll_up", "vr.stick_scroll_down"]);
+                let vertical = scrolls
+                    .then_some(["vr.stick_scroll_up", "vr.stick_scroll_down"])
+                    .or(sides_stick.then_some(["vr.stick_sides_fewer", "vr.stick_sides_more"]))
+                    .or(align_stick.then_some(["vr.stick_align_other", "vr.stick_align_other"]));
                 stick_words[i] = Some(StickWords { across: Some(["vr.menu_undo", "vr.menu_redo"]), vertical });
             }
         }
@@ -4082,6 +4310,7 @@ impl Vr {
             && !holding_arc(self.arc.as_ref(), r)
             && scrubbing != Some(r)
             && !pulling;
+        // STAGE: grab sphere size (stick)
         if let Some(pulse) = self.grab_sphere.stick(hands[r].stick[1], dt, sizing) {
             buzz(session, Hand::Right, pulse);
         }
@@ -4091,6 +4320,7 @@ impl Vr {
                 ..stick_words[r].unwrap_or(StickWords { across: None, vertical: None })
             });
         }
+        // STAGE: section plane
         // Section Analysis started in the headset (the tools, the tool arc, Edit on a plane of
         // the Browser menu's Analysis): its plane goes into the right hand (`vr_section`).
         if let Some(wanted) = solidcraft_ui_egui::vr_section::take(app) {
@@ -4142,6 +4372,7 @@ impl Vr {
         if sketch_open {
             self.design_pointer.hand = Hand::Right.index();
         }
+        // STAGE: rays on the belt and windows; context menu reach
         // The belt, and what each free hand's ray reaches on it: nearer than the model, the belt
         // takes the ray (and Select).
         let open_count = self.belt.open.and_then(|g| belt::GROUPS.get(g)).map_or(0, |g| belt::items(*g, &belt_state).len());
@@ -4244,6 +4475,7 @@ impl Vr {
         // The Origin's planes picked at the size they are drawn this frame: the model as the
         // hands have just moved and scaled it, so a square never lags its drawing.
         app.viewport.headset_origin_half = origin_widget::half(self.transform.map_or(0.0, |t| t.scale));
+        // STAGE: handles on the model
         // The running tool's handles on the model (`handles`): stood in the room, pulled by the
         // hand that took one, and tried with each free hand's ray (where it is not on the belt or
         // a window) and grab ball: the right hand's sphere, and its mirror image at its starting
@@ -4329,11 +4561,26 @@ impl Vr {
             centre: self.snap_centre,
             pulls: [self.left_pull, self.trigger_pull],
         };
+        // STAGE: sketch drawing step
         let drawn = self.sketch_draw.step(app, &mut self.design_pointer, &mut self.handles, draw);
+        // A relation named while the right A holds the microphone open in a sketch (and just
+        // after) is applied to the selection, where it fits it (`relation_row`).
+        let named = (self.mic_listens || now < self.said_until) && !self.sketch_edit.live();
+        let offered = named.then(|| self.sketch_draw.relations_offered(app)).flatten().map(|(list, _)| list);
+        self.spoken.offer(offered.unwrap_or_default());
+        // STAGE: spoken words applied
         // Sizes said aloud go into the shape being drawn, and are said back at the hand.
         if let Some(said) = self.spoken.step(app, now) {
             self.pointer.say(Hand::Right.index(), said);
             buzz(session, Hand::Right, Pulse::TICK);
+            // The microphone the pointer opened on a value takes the first size heard only.
+            self.sketch_edit.pointed_done();
+        }
+        for (id, mode) in self.spoken.take_related() {
+            if let Some((said, applied)) = self.sketch_draw.apply_named(app, id, mode, false) {
+                self.pointer.say(Hand::Right.index(), said);
+                buzz(session, Hand::Right, if applied { Pulse::TICK } else { confirm::NOTHING });
+            }
         }
         for (hand, (pulse, said)) in Hand::BOTH.into_iter().zip(drawn.pulses.into_iter().zip(drawn.said)) {
             if let Some(pulse) = pulse {
@@ -4346,6 +4593,7 @@ impl Vr {
         if touching.onto {
             pulses[grab_sphere::HAND] = Some(ONTO_PART);
         }
+        // STAGE: Select other ring
         // Select other (`PickRing`): the right laser resting where finished sketches lie over each
         // other or over a face shows what is there on a ring at the right controller; the right
         // stick's left and right step through it, the one stepped to lit in the model at once and
@@ -4520,6 +4768,7 @@ impl Vr {
         // A hand holding the model sees through its controller's shell, fading in and out.
         let on_belt = self.belt.held.map(|h| h.hand);
         let placed = self.transform.is_some();
+        // STAGE: shells, tints, scale readout
         for (i, (shell, [grab, _])) in self.shells.iter_mut().zip(held).enumerate() {
             // Holding the model, or the tool arc open on this hand: its buttons show through.
             let on_arc = holding_arc(self.arc.as_ref(), i);
@@ -4569,6 +4818,7 @@ impl Vr {
             }
         };
         let floor = session.floor_height(&frame);
+        // STAGE: ray stops; grip anchors; normals
         // A grip going down with its ray on the model holds the point the ray was on: the ray
         // ends there (on the model, which moves with the hand) until the grip lets go. The hand
         // holding the model is not free, so nothing else stops its ray meanwhile.
@@ -4822,6 +5072,7 @@ impl Vr {
         let words = stick_words.map(|w| w.filter(|_| set.stick_labels));
         // The scale clear of the belt: drawn over everything, it would hide its bubbles.
         let readout = readout.map(|(text, at)| (text, layout.as_ref().map_or(at, |l| l.clear_of(at, READOUT_HEIGHT))));
+        // STAGE: DRAWING: boards built
         let mut boards = boards(&self.pointer, &self.selecting.signs(), &held_hands, sticks, words, readout, &set);
         if let Some(layout) = &layout {
             // The open microphone on the belt's resting circle (`spoken_sizes`): its level, the
@@ -4871,6 +5122,7 @@ impl Vr {
         // carousel's middle; otherwise, while the relation list is awake, the mark that the right
         // A applies the relation in its middle, on that board's place.
         let r = grab_sphere::HAND;
+        // STAGE: tool ring over the stick
         let mut carousel_draws = Vec::new();
         let hand_free = !holding_arc(self.arc.as_ref(), r);
         // The ring stands round the right controller's laser pointer's centre point, lying in
@@ -4885,7 +5137,7 @@ impl Vr {
             .map(|(centre, axes)| ring_of(&set, centre, axes, false));
         // Just after a slide to a favourite tool the ring shows the favourites (`quick_tools`).
         let quick = self.quick.carousel(app, &self.sketch_draw, now);
-        let listed = self.relation_popup.is_some();
+        let listed = self.relation_popup.is_some() || self.relation_row.is_some();
         if let Some(carousel) = quick.or_else(|| self.sketch_draw.carousel(app, now)).filter(|_| hand_free && !listed)
             && let Some((ring, shape)) = ring
         {
@@ -4903,19 +5155,6 @@ impl Vr {
                     look: sign::Look::Tool { icon: solidcraft_ui_egui::vr_sketch_draw::icon(cmd) },
                     fill: t.dialog_body,
                     ink: t.form_ink,
-                    bend: None,
-                    axes: None,
-                });
-            } else if let Some((at, height)) = shown.as_ref().and_then(|s| s.hint) {
-                let t = solidcraft_theme::Tokens::get();
-                boards[STICK_SIGNS + 1] = Some(Board {
-                    text: solidcraft_ui_text::tr("vr.relation_apply_hint").to_string(),
-                    at,
-                    height: Some(height),
-                    factor: 1.0,
-                    look: sign::Look::Sign,
-                    fill: t.nav_tip,
-                    ink: t.nav_tip_ink,
                     bend: None,
                     axes: None,
                 });
@@ -4940,7 +5179,7 @@ impl Vr {
                 .filter(|item| item.across.abs() <= 3.0)
                 .collect();
             let spread = ((now - pick.since) / solidcraft_vr::tune!(PICK_POP_SECONDS).max(1e-3)).clamp(0.0, 1.0);
-            let carousel = sketch_draw::Carousel { items, awake: true, relating: false, appear: 1.0, picked: true, ways: 0, focus: 1.0, spread };
+            let carousel = sketch_draw::Carousel { items, awake: true, appear: 1.0, picked: true, ways: 0, focus: 1.0, spread };
             self.ring_focus = Some(1.0);
             let shown = sketch_draw::carousel_models(&carousel, ring, shape, icon_models);
             let chosen = pick.choice();
@@ -4977,6 +5216,7 @@ impl Vr {
             let head_up = frame.eyes.as_ref().and_then(|e| e[0].pose.axes()).map(|[_, up, _]| up);
             // The controller as it is drawn (with the user's fit), and where its aim starts.
             let held = held_hands.get(open.hand).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(open.hand)?));
+            // STAGE: tool arc boards; view name; origin plane names
             arc_boards(&mut boards, open, set.fade, held.as_ref().zip(head.zip(head_up)));
         }
         // What the controller still says while a hand changes a value or draws, where the tool
@@ -4993,9 +5233,7 @@ impl Vr {
         let drawing = match drawing {
             Some(_) if drawn.is_empty() => self.sketch_draw.readout().map(str::to_string),
             Some((cmd, hint)) => labels::joined([named.then(|| solidcraft_ui_egui::vr_sketch_draw::name(app, cmd)), hint]),
-            // While the relations are out on the ring, the name of the one in front (which the
-            // right A applies).
-            None => self.sketch_draw.relation_named(app, now).map(|cmd| solidcraft_ui_egui::vr_sketch_draw::name(app, cmd)),
+            None => None,
         };
         // The question about unsaved changes, at the right controller, the answer shown between
         // the arrows.
@@ -5365,6 +5603,7 @@ impl Vr {
                 .flatten();
             let held = held_hands.get(r).and_then(|h| Controller::at(h.grip.as_ref()?, h.aim.as_ref(), self.fits.get(r)?));
             let room = arc_icons::MAX_SHOWN.saturating_sub(icon_draws.len());
+            // STAGE: tool in hand; Browser menu cards; joints
             icon_draws.extend(self.tool_in_hand.step(active, held.as_ref(), &set, dt, &mut boards, icon_models.filter(|_| room > 0)));
         }
         let room = arc_icons::MAX_SHOWN.saturating_sub(icon_draws.len());
@@ -5412,6 +5651,7 @@ impl Vr {
         // What the signs and the window are painted in: the window's fonts and the theme.
         let fonts = ctx.fonts(|f| sign::fonts_fingerprint(f.definitions()));
         let theme = self.theme.generation(tokens);
+        // STAGE: windows repainted; dimensions; labels; marks
         // The Browser's window drawn again where it needs to be, then its board: a new picture
         // made by this drawing is bound anew (its generation is read after it is made).
         if window_open && let Some(panel) = self.panel.as_mut() {
@@ -5555,6 +5795,7 @@ impl Vr {
         if let (Some(aim), Some(head)) = (self.gaze.as_ref(), head) {
             origin_marks.extend(gaze::vertices(head, aim, reach[Hand::Right.index()], f64::from(set.gaze_accuracy)));
         }
+        // STAGE: cursor rings; blurs
         // Each cursor's ring (`cursor_ring`): at the point a grip holds on the model, solid for
         // the whole hold (the right one's collapsing as the trigger's hold on an armed face goes);
         // lying as the surface under it does.
@@ -5577,6 +5818,19 @@ impl Vr {
         // the menu's only while the `MENU_BLUR` switch is on (`switches`).
         if set.arc_blur && switches.menu_blur {
             arc_cards.extend(self.browser_menu.blur_cards());
+        }
+        // STAGE: words on the sketch
+        // The relations on the sketch in their blurred look (`relation_row`): the model blurred
+        // behind their ground, as it lay last frame.
+        let row_frame = self.transform.as_ref().zip(self.sketch_edit.plane()).and_then(|(t, (o, x, y))| {
+            let origin = t.apply(o);
+            let scale = vector::distance(t.apply(vector::add(o, x)), origin);
+            Some(relation_row::Frame { origin, x: room_direction(t, o, x)?, y: room_direction(t, o, y)?, scale })
+        });
+        if set.arc_blur
+            && let Some(row) = self.relation_row.as_ref()
+        {
+            arc_cards.extend(row.blur_cards(row_frame));
         }
         // The arranged arc's tool picker: one card as big as its window, so the model is blurred
         // behind it.
@@ -5617,32 +5871,58 @@ impl Vr {
             let count = solidcraft_ui_egui::vr_sketch_draw::FAMILIES.get(family)?.len();
             (count > 1).then_some(laser_tip::Dashes { count, active: way, favourite: false })
         });
-        // The name of the tool just picked lies on the right laser behind the dashes for a
-        // moment, the laser cut away under it (`laser_tip::name_place`).
-        let mut name_gap = None;
+        // Where the right laser meets the open sketch: the place, the right and the up of words
+        // lying there to be read from the head, and the tool figure's measure there. Not while
+        // the hand is on a window, the belt or a tool arc: its laser ends there, and the line on
+        // from it meets the sketch somewhere the eyes are not.
+        let on_sketch = row_frame.zip(head).filter(|_| sketch_free).and_then(|(frame, head)| {
+            let at = frame.hit(boxed[Hand::Right.index()].aim.as_ref()?)?;
+            let [right, up] = flat_axes(frame.toward(at, head)?, at, head)?;
+            Some((at, right, up, laser_tip::measure(head, at)))
+        });
+        // What is said to the right hand lies there, where the eyes are, and not at the
+        // controller: over the laser's point, clear of the tool's name and of the relations.
+        if solidcraft_vr::tune!(SURFACE_SAID) > 0.5
+            && let Some((at, right, up, measure)) = on_sketch
+            && let Some(said) = boards[2 + Hand::Right.index()].take()
+        {
+            let row = if self.relation_row.is_some() { SURFACE_SAID_OVER_ROW } else { 0.0 };
+            let lift = (solidcraft_vr::tune!(SURFACE_SAID_LIFT).clamp(0.0, 80.0) + row) * measure;
+            boards[SKETCH_WORDS + 1] = Some(Board {
+                at: [0, 1, 2].map(|k| at[k] + up[k] * lift),
+                height: Some(solidcraft_vr::tune!(SURFACE_SAID_SIZE).clamp(1.0, 40.0) * measure),
+                axes: Some([right, up]),
+                ..said
+            });
+        }
         if let Some((text, since)) = self.tool_named.clone() {
-            let tip_hand = Hand::Right.index();
-            if !laser_tip::named(now - since) {
-                self.tool_named = None;
-            } else if let (Some(tool), Some(head), Some(aim)) = (self.sketch_draw.tool_shown(app), head, boxed[tip_hand].aim.as_ref())
-                && let Some(end) = marks::ray_end(aim, reach[tip_hand], ray_length)
-                && let Some(place) = laser_tip::name_place(aim, head, end, laser_tip::name_from(tool, head, end, aim.position, self.tip_shows))
+            let fade = laser_tip::name_fade(now - since);
+            // The name of the tool just picked, on the sketch in the middle over the tool's
+            // figure for a moment, fading out.
+            if fade > 0
+                && solidcraft_vr::tune!(SURFACE_NAME) > 0.5
+                && let Some((at, right, up, measure)) = on_sketch
             {
                 let t = solidcraft_theme::Tokens::get();
-                boards[TOOL_NAME] = Some(Board {
+                let lift = solidcraft_vr::tune!(SURFACE_NAME_LIFT).clamp(0.0, 80.0) * measure;
+                let letters = solidcraft_vr::tune!(SURFACE_NAME_SIZE).clamp(0.5, 40.0) * measure;
+                boards[SKETCH_WORDS] = Some(Board {
                     text,
-                    at: place.at,
-                    height: Some(place.letters * f64::from(sign::LABEL_PX[1]) / f64::from(sign::LABEL_FONT)),
+                    at: [0, 1, 2].map(|k| at[k] + up[k] * lift),
+                    height: Some(letters * f64::from(sign::LABEL_PX[1]) / f64::from(sign::LABEL_FONT)),
                     factor: 1.0,
-                    look: sign::Look::Name,
+                    look: sign::Look::FadedName { fade },
                     fill: t.nav_tip,
                     ink: t.nav_tip_ink,
                     bend: None,
-                    axes: Some([place.right, place.up]),
+                    axes: Some([right, up]),
                 });
-                name_gap = Some((place.near, place.cut));
+            }
+            if fade == 0 {
+                self.tool_named = None;
             }
         }
+        // STAGE: relation list and row boards
         // The relation list at the right laser (`relation_popup`): it stands where the laser
         // ended as it opened, and the hand's way sideways goes through it.
         if let Some(popup) = self.relation_popup.as_mut() {
@@ -5654,6 +5934,18 @@ impl Vr {
             }
             popup.boards(&mut boards, RELATION_POPUP);
         }
+        // The relations on the sketch (`relation_row`): they lie in a row on the open
+        // sketch's plane through where the right laser met it, and pass under the laser as it
+        // moves along the row.
+        if let Some(row) = self.relation_row.as_mut() {
+            let frame = row_frame;
+            if row.step(frame, boxed[Hand::Right.index()].aim.as_ref(), head, dt) {
+                buzz(session, Hand::Right, Pulse::TICK);
+            }
+            row.hear(self.mic, self.spoken.live(now));
+            row.boards(frame, &mut boards, RELATION_ROW);
+        }
+        // STAGE: scene; GPU draw; end of the frame
         let scene = Scene {
             picture,
             options: self.options.picture(),
@@ -5715,7 +6007,13 @@ impl Vr {
             tool_tip: self.sketch_draw.tool_shown(app),
             tip_shows: self.tip_shows,
             tool_dashes,
-            name_gap,
+            // The Select tool's reach on the sketch (`laser_tip::reach_ring`): round where its
+            // laser meets the sketch's plane, while the hand is free and holds nothing of it.
+            select_ring: select_ray
+                .filter(|_| sketch_free && !self.sketch_edit.live())
+                .zip(row_frame)
+                .zip(head)
+                .and_then(|(((at, radius), frame), head)| Some((at, frame.toward(at, head)?, radius))),
             snap_mark: self.transform.as_ref().and_then(|t| {
                 let drawn = self.sketch_draw.snap_at().map(|(at, point)| (t.apply(at), point, true));
                 drawn.or_else(|| self.sketch_edit.snap_at().map(|(at, point)| (t.apply(at), point, false)))
@@ -5854,7 +6152,7 @@ fn sketch_on_plane(app: &mut SolveApp, name: &str) -> (String, Pulse) {
 }
 
 /// The Select tool's pick round where the right ray meets the sketch's plane (room metres).
-const SELECT_REACH_METRES: f64 = 0.01;
+const SELECT_REACH_METRES: f64 = 0.0056;
 
 /// The Select tool's pointer in a sketch: where the right ray (`aim`) meets the open sketch's
 /// plane (the room, the design placed by `transform`), and how far round it it picks (metres).
@@ -6676,15 +6974,41 @@ const JOINT_MAX: f64 = 0.08;
 /// tool arc's cards, the belt and its window, the joints, the frame rate,
 /// the tool arc's workings, an open sketch's dimensions' values, the measurements standing at
 /// what they measure, the two signs over the sticks and the Browser menu's cards.
-const BOARDS: usize = RELATION_POPUP + relation_popup::SLOTS;
+const BOARDS: usize = SKETCH_WORDS + 2;
+
+/// Where the words lying on the open sketch at the right laser's point are among the boards:
+/// the name of the tool just picked ([`SURFACE_NAME`]), then what is said to the right hand
+/// ([`SURFACE_SAID`]). Last, over everything.
+const SKETCH_WORDS: usize = RELATION_ROW + relation_row::SLOTS;
+
+/// Whether the name of the tool just picked lies on the sketch over the tool's figure at the
+/// right laser's end (over 0.5), the eyes being there and not on the controller; how tall its
+/// letters are and how far over the laser's point its middle is (the figure's measures,
+/// `laser_tip::measure`). It shows for a moment and fades out (`laser_tip::name_fade`).
+const SURFACE_NAME: f64 = 1.0;
+const SURFACE_NAME_SIZE: f64 = 5.0;
+const SURFACE_NAME_LIFT: f64 = 11.0;
+
+/// Whether what is said to the right hand in an open sketch (a refusal, a conflict, what was
+/// done) lies on the sketch over the right laser's point and not at the controller (over 0.5);
+/// how tall its line is and how far over the laser's point it lies (the figure's measures);
+/// and how much further up while the relations lie there (`relation_row`).
+const SURFACE_SAID: f64 = 1.0;
+const SURFACE_SAID_SIZE: f64 = 8.0;
+const SURFACE_SAID_LIFT: f64 = 26.0;
+const SURFACE_SAID_OVER_ROW: f64 = 20.0;
+
+/// Where the relations lying on the sketch are among the boards (`relation_row`): the ground,
+/// the icons and the name. After the relation list, over everything.
+const RELATION_ROW: usize = RELATION_POPUP + relation_popup::SLOTS;
+
+/// How long after the right A is let go a relation named in the words is still applied
+/// (seconds): the words said last are read once the microphone has closed.
+const RELATION_SAID_SECONDS: f64 = 1.5;
 
 /// Where the relation list at the right laser is among the boards (`relation_popup`): its
 /// ground, its icons, its frame and its name. Last, over everything.
-const RELATION_POPUP: usize = TOOL_NAME + 1;
-
-/// Where the name of the tool just picked, lying on the right laser, is among the boards
-/// (`laser_tip::name_place`).
-const TOOL_NAME: usize = VIEW_DEBUG + 3;
+const RELATION_POPUP: usize = VIEW_DEBUG + 3;
 
 /// Where the standard views' centre, its threshold's circle and where a view would put it are
 /// among the boards (`VrSettings::view_snap_debug`), over everything; and the dots' size (metres).
@@ -6743,14 +7067,8 @@ const SNAP_SIGN_STAYS: f64 = 1.2;
 const SNAP_SIGN_STICK: f32 = 0.2;
 
 /// The drawing tool's (or relation's) flat icon over the right stick, where the carousel has no 3D
-/// icon for it (`sketch_draw::carousel_models`): how tall its board is, and how far over the stick
-/// it stands where the carousel has no place (metres; as low as the carousel, just over the
-/// stick's top).
+/// icon for it (`sketch_draw::carousel_models`): how tall its board is (metres).
 const TOOL_SIGN_HEIGHT: f64 = 0.018;
-// No longer used for the tool ring (it stands round the laser pointer's centre point); kept for
-// the stick signs' tests.
-#[cfg_attr(not(test), allow(dead_code))]
-const TOOL_SIGN_LIFT: f64 = 0.015;
 
 /// Where a sign stands `lift` over `stick`, along the controller's up.
 fn over_stick(stick: &Stick, lift: f64) -> [f64; 3] {
@@ -6987,7 +7305,7 @@ fn arc_label(open: &ArcOpen) -> Option<String> {
     let name = match entry {
         Entry::Add { .. } | Entry::ColumnAdd { .. } => Some("+".to_string()),
         Entry::Reset => Some(solidcraft_ui_text::tr("vr.arc_reset").to_string()),
-        Entry::Item(_) | Entry::Column { .. } | Entry::Offer { .. } => {
+        Entry::Item(_) | Entry::Column { .. } => {
             let e = open.arc.tool_of(entry).and_then(|id| open.entries.get(id))?;
             // A preset's entry (not the presets' item itself) says that it is one.
             let preset = solidcraft_ui_egui::vr_tools::is_preset(e.id) && e.id != solidcraft_ui_egui::vr_tools::PRESETS;
@@ -7609,12 +7927,10 @@ fn belt_open_file(app: &mut SolveApp, belt: &mut belt::Belt, hand: usize, file: 
 }
 
 /// Why the belt's `act` is refused in the headset, where it would only ask something on the
-/// desktop's screen and nothing would seem to happen: Save on a design that has no file yet
-/// (`has_file`: it would open Save As), Close on one with unsaved changes (`dirty`: it would ask
-/// whether to save them), Save while parts are moved and not captured (`moved`: it would ask
-/// whether to capture their positions). The catalogue entry the sign at the controller says;
-/// `None` where it can be done.
-fn belt_refusal(act: belt::Act, _has_file: bool, _dirty: bool, moved: bool) -> Option<&'static str> {
+/// desktop's screen and nothing would seem to happen: Save while parts are moved and not captured
+/// (`moved`: it would ask whether to capture their positions). The catalogue entry the sign at the
+/// controller says; `None` where it can be done.
+fn belt_refusal(act: belt::Act, moved: bool) -> Option<&'static str> {
     match act {
         // Save with no file yet saves under an automatic name (`belt_do`).
         belt::Act::Save if moved => Some("vr.belt_save_moved"),
@@ -7628,7 +7944,7 @@ fn belt_refusal(act: belt::Act, _has_file: bool, _dirty: bool, moved: bool) -> O
 fn belt_do(app: &mut SolveApp, act: belt::Act, state: &belt::State, put_back: &mut bool) -> String {
     use solidcraft_ui_text::tr;
     let moved = solidcraft_ui_egui::browser::needs_capture(app, solidcraft_ui_egui::browser::SAVE);
-    if let Some(why) = belt_refusal(act, app.session.path.is_some(), app.session.is_dirty(), moved) {
+    if let Some(why) = belt_refusal(act, moved) {
         return tr(why).to_string();
     }
     match act {
@@ -7664,18 +7980,6 @@ fn belt_do(app: &mut SolveApp, act: belt::Act, state: &belt::State, put_back: &m
         belt::Act::PutBack => {
             *put_back = true;
             tr("vr.did_put_back").to_string()
-        }
-        belt::Act::Undo | belt::Act::Redo => {
-            let undo = act == belt::Act::Undo;
-            if app.applying.is_some() {
-                return tr("vr.wait_computing").to_string();
-            }
-            let none_left = if undo { app.session.undo.is_empty() } else { app.session.redo.is_empty() };
-            if none_left {
-                return tr(if undo { "vr.nothing_to_undo" } else { "vr.nothing_to_redo" }).to_string();
-            }
-            app.start(if undo { "edit.undo" } else { "edit.redo" });
-            tr(if undo { "vr.did_undo" } else { "vr.did_redo" }).to_string()
         }
         // Done by `belt_act`, which has the belt.
         belt::Act::Group(_) | belt::Act::Open | belt::Act::OpenFile(_) | belt::Act::Picture | belt::Act::PictureFile(_) | belt::Act::Reference => String::new(),
@@ -7848,13 +8152,13 @@ struct Scene<'a> {
     /// laser's end: the tools of the kind in hand, or the favourites (`laser_tip::dash_plan`).
     tip_shows: f64,
     tool_dashes: Option<laser_tip::Dashes>,
-    /// With the tool's name lying on the right laser: the part of the laser not drawn under it,
-    /// as distances back from the laser's end (`laser_tip::NamePlace`'s `near` and `cut`).
-    name_gap: Option<(f64, f64)>,
     /// Where the point being drawn or dragged is snapped (the room), whether onto a point (a
     /// small white square) or a place on a line (a small white dot), and whether it is the
     /// drawing's: the tool's figure then stands there too, the mark in its middle
     /// (`laser_tip::snap`).
+    /// The Select tool's reach on the open sketch: where its laser meets the sketch's plane, the
+    /// plane's normal toward the head, and how far round it it picks (the room, metres).
+    select_ring: Option<([f64; 3], [f64; 3], f64)>,
     snap_mark: Option<([f64; 3], bool, bool)>,
     /// How opaque each hand's controller shell is (`Vr::shells`).
     shells: [f32; 2],
@@ -8327,6 +8631,7 @@ const MARK_VERTICES: usize = marks::MAX_VERTICES
     + laser_tip::MAX_VERTICES
     + laser_tip::DASH_VERTICES
     + laser_tip::SNAP_VERTICES
+    + laser_tip::REACH_VERTICES
     + laser_tip::GUIDE_VERTICES;
 
 /// The Origin widget's selected plane stops the right laser where it is this much nearer
@@ -8941,15 +9246,6 @@ impl Gpu {
                 dashes = laser_tip::dash_vertices(&plan, tools, aim, length, marks::ray_colour(scene.held[tip_hand][1], &style));
                 cut = plan.cut;
             }
-            // ...and cut away under the tool's name (`laser_tip::name_place`), whole between the
-            // dashes and the name.
-            if let Some((near, far)) = scene.name_gap {
-                if near > cut && length > cut {
-                    let colour = marks::ray_colour(scene.held[tip_hand][1], &style);
-                    marks::ray_piece(&mut dashes, aim, (length - near).max(0.0), length - cut, marks::RAY_HALF_WIDTH, colour);
-                }
-                cut = cut.max(far);
-            }
             if cut > 0.0 && length > cut {
                 drawn[tip_hand] = Some(length - cut);
             }
@@ -9031,6 +9327,12 @@ impl Gpu {
         vertices.extend(scene.origin.iter().take(origin_widget::MAX_LINES + gaze::MAX_VERTICES));
         // What is at the straight lasers' ends, by itself as the lasers are (`over_to`).
         let tips_from = vertices.len().min(MARK_VERTICES);
+        // How far round its laser's point the Select tool picks: a faint white circle on the
+        // sketch (`laser_tip::reach_ring`), first of these, so the tool's arrow head and the
+        // snap's mark are drawn over it.
+        if let (Some((at, normal, radius)), Some(head)) = (scene.select_ring, scene.head) {
+            vertices.extend(laser_tip::reach_ring(head, at, normal, radius));
+        }
         if let Some(head) = scene.head {
             for (i, end) in ends.iter_mut().enumerate() {
                 let bent = scene.arc_pointer.is_some_and(|(hand, _)| hand == i) || (menu_ray.is_some() && i == browser_menu::HAND);
@@ -10133,20 +10435,19 @@ mod tests {
     #[test]
     fn belt_save_without_a_file_and_close_with_changes_are_refused() {
         // Save with no file saves under an automatic name in the headset, no longer refused.
-        assert_eq!(belt_refusal(belt::Act::Save, false, false, false), None);
-        assert_eq!(belt_refusal(belt::Act::Save, true, true, false), None);
-        assert_eq!(belt_refusal(belt::Act::Save, true, true, true), Some("vr.belt_save_moved"));
+        assert_eq!(belt_refusal(belt::Act::Save, false), None);
+        assert_eq!(belt_refusal(belt::Act::Save, true), Some("vr.belt_save_moved"));
         // Close with changes is asked in the headset (`SaveQuestion`), no longer refused.
-        assert_eq!(belt_refusal(belt::Act::Close, true, true, false), None);
-        assert_eq!(belt_refusal(belt::Act::Close, false, false, true), None);
-        for act in [belt::Act::Undo, belt::Act::Redo, belt::Act::PutBack, belt::Act::NewDesign, belt::Act::Passthrough] {
-            assert_eq!(belt_refusal(act, false, true, true), None, "{act:?}");
+        assert_eq!(belt_refusal(belt::Act::Close, false), None);
+        assert_eq!(belt_refusal(belt::Act::Close, true), None);
+        for act in [belt::Act::PutBack, belt::Act::NewDesign, belt::Act::Passthrough] {
+            assert_eq!(belt_refusal(act, true), None, "{act:?}");
         }
         // Every refusal has its words in the catalogue, in every language there.
         let catalogue: serde_json::Value =
             serde_json::from_str(include_str!("../../../assets/locales/pending/vr-pick.json")).expect("the VR texts parse");
         let languages = catalogue.as_object().expect("languages");
-        for key in ["vr.belt_save_first", "vr.belt_close_unsaved", "vr.belt_save_moved", "vr.explode_moved"] {
+        for key in ["vr.belt_save_moved", "vr.explode_moved"] {
             for (language, words) in languages {
                 assert!(words[key].as_str().is_some_and(|w| !w.is_empty()), "{language}: {key}");
             }
@@ -10165,8 +10466,6 @@ mod tests {
             active: 0,
             passthrough: false,
             passthrough_offered: false,
-            can_undo: true,
-            can_redo: false,
             files: None,
             pictures: false,
             reference: false,
@@ -10175,8 +10474,7 @@ mod tests {
         let mut put_back = false;
         // Save with no file: saved under its own name (the designs folder's host picker decides
         // where; this harness has none, so nothing is written).
-        let said = belt_do(&mut h.app, belt::Act::Save, &state, &mut put_back);
-        assert_ne!(said, solidcraft_ui_text::tr("vr.belt_save_first"));
+        belt_do(&mut h.app, belt::Act::Save, &state, &mut put_back);
         // Close asks (the headset's own question answers it, `SaveQuestion`): nothing closed yet.
         let said = belt_do(&mut h.app, belt::Act::Close, &state, &mut put_back);
         assert_eq!(said, "");
@@ -10711,15 +11009,13 @@ mod tests {
     }
 
     /// The snapping's step stands over its stick and ahead of it, near the controller's top end,
-    /// so the thumb resting on the stick does not hide it; the drawing tool's flat sign stands
-    /// straight over its stick.
+    /// so the thumb resting on the stick does not hide it.
     #[test]
     fn the_snapping_step_stands_over_and_ahead_of_its_stick() {
         let stick = Stick { at: [0.1, 1.0, -0.3], right: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], forward: [0.0, 0.0, -1.0] };
         let at = behind_stick(&stick, SNAP_SIGN_LIFT, -SNAP_SIGN_AHEAD);
         let want = [0.1, 1.0 + SNAP_SIGN_LIFT, -0.3 - SNAP_SIGN_AHEAD];
         assert!((0..3).all(|k| (at[k] - want[k]).abs() < 1e-12), "{at:?}");
-        assert_eq!(behind_stick(&stick, TOOL_SIGN_LIFT, 0.0), over_stick(&stick, TOOL_SIGN_LIFT));
         const { assert!(SNAP_SIGN_AHEAD > 0.0 && SNAP_SIGN_LIFT > 0.0) };
     }
 

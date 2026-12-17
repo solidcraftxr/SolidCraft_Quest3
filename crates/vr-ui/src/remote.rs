@@ -310,8 +310,7 @@ fn hand_name(i: usize) -> &'static str {
 }
 
 /// The tool arc as `vr.state` gives it: the hand holding it, whether it is open, what the hand is
-/// on (a command's id; while arranged also `+left`, `+right`, `+column`, `reset`, or `+` and the id
-/// of a tool a "+" offers), its tab, whether its row is one arranged in the headset, the tool it
+/// on (a command's id; while arranged also `+left`, `+right`, `+column` or `reset`), its tab, whether its row is one arranged in the headset, the tool it
 /// opens on, and its row (each tool with its columns). While it is arranged (`arranging`): the tool
 /// carried, whether anything was changed, and how many tools the palette has. Whether the 3D icons
 /// are on the GPU (`icons_3d`), and for each tool of its cards (row, columns, palette) whether its
@@ -325,7 +324,6 @@ fn arc_json(open: &ArcOpen, icons: Option<&crate::arc_icons::Loaded>) -> Value {
         Entry::Add { right } => Some(if right { "+right" } else { "+left" }.to_string()),
         Entry::ColumnAdd { .. } => Some("+column".to_string()),
         Entry::Reset => Some("reset".to_string()),
-        Entry::Offer { .. } => arc.tool_of(entry).map(|id| format!("+{id}")),
         Entry::Item(_) | Entry::Column { .. } => arc.tool_of(entry).map(str::to_string),
     };
     let row: Vec<Value> = arc.items().iter().map(|item| json!({"id": item.id, "up": item.up, "down": item.down})).collect();
@@ -639,6 +637,12 @@ impl Vr {
             // The relation list at the right laser, while it shows (`relation_popup`): its
             // relations, the one in its frame, how far its row is slid.
             "relation_popup": self.relation_popup.as_ref().map(crate::relation_popup::Popup::json),
+            // The relations lying on the sketch while the right A is held (`relation_row`):
+            // its relations, the one the laser is on.
+            "relation_row": self.relation_row.as_ref().map(crate::relation_row::Row::json),
+            // The list of the finished sketches under the right laser, while it shows
+            // (`sketch_pick`): their names, the top one first, and the row the hand is on.
+            "sketch_pick": self.sketch_pick.as_ref().map(crate::sketch_pick::SketchPick::json),
             // Editing and dimensioning a sketch with the grab sphere and the right grip
             // (`sketch_edit`): the Dimension tool armed, what the sphere is on, the press (a drag,
             // a value's change), the picks, the dimension being placed, the dimensions standing in

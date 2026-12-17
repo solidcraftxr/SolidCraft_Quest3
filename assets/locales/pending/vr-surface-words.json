@@ -1,0 +1,10 @@
+{
+  "en": {
+    "vr.context_surface_name": "Tool's name on the sketch, over the tool",
+    "vr.context_surface_name_lift": "Tool's name on the sketch: height over the pointer",
+    "vr.context_surface_name_size": "Tool's name on the sketch: size",
+    "vr.context_surface_said": "Messages on the sketch, not at the controller",
+    "vr.context_surface_said_lift": "Messages on the sketch: height over the pointer",
+    "vr.context_surface_said_size": "Messages on the sketch: size"
+  }
+}

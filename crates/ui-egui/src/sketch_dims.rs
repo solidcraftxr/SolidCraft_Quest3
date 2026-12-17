@@ -158,7 +158,7 @@ pub fn effective(app: &SolveApp, t: &Tool, h: Vec2) -> Vec2 {
     let lk = |l: &str| locked(app, t, l);
     match (t.cmd, t.pts.len()) {
         ("sketch.construction_line.angle", 1) => a + Vec2::from_angle(lk("Angle").unwrap_or_else(|| (h - a).angle())) * (h - a).len().max(1.0),
-        ("sketch.line", _) | ("sketch.slot.center_to_center" | "sketch.slot.overall", 1) => line_end(app, a, h, lk("Length"), lk("Angle")),
+        ("sketch.line", _) | ("sketch.slot.center_to_center" | "sketch.slot.overall", 1) => line_end(app, a, h, lk("Length"), lk("Angle"), both_ways(t)),
         // A midpoint line runs from the end's mirror image through the midpoint to the end, so
         // the midpoint is the middle of the line: a typed length is half of it on each side.
         ("sketch.line.midpoint", 1) => {
@@ -250,9 +250,16 @@ pub fn effective(app: &SolveApp, t: &Tool, h: Vec2) -> Vec2 {
 /// sketch geometry stays there, and one on a curve slides along it to where the axis crosses.
 pub fn placed(app: &SolveApp, t: &Tool, p: &(Vec2, Option<String>)) -> (Vec2, Option<String>) {
     let line = t.cmd == "sketch.line";
+    // At a typed angle, its end level or plumb with the point a headset's pointer is snapped
+    // onto ([`set_angle_align`]).
+    if let Some((end, _)) = angle_aligned(app, t) {
+        return (end, None);
+    }
     // A typed length or angle wins over every snap. A construction line's length leaves its
-    // start where it snapped: the length runs from there.
-    if t.dims.iter().any(|b| b.locked && !construction_length(t, b)) {
+    // start where it snapped: the length runs from there. A polygon's number of sides says
+    // nothing of where a point goes, so it leaves the snap too (the headset sets that number
+    // for every polygon it draws).
+    if t.dims.iter().any(|b| b.locked && b.label != "Sides" && !construction_length(t, b)) {
         return (effective(app, t, p.0), None);
     }
     if square_rectangle(t) {
@@ -324,6 +331,91 @@ fn on_curve_axis(app: &SolveApp, t: &Tool, p: &(Vec2, Option<String>)) -> Option
 thread_local! {
     /// The axis snap is off ([`set_axis_free`]).
     static AXIS_FREE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The point a line at a typed angle ends level or plumb with, and which of the two it is to
+    /// be where it can be either ([`set_angle_align`]).
+    static ANGLE_ALIGN: std::cell::Cell<Option<(Vec2, Option<bool>)>> = const { std::cell::Cell::new(None) };
+    /// A line at a typed angle runs either way along it ([`set_angle_both_ways`]).
+    static ANGLE_BOTH_WAYS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While `on`, the Line tool's line at a typed angle runs either way along that angle, to the
+/// side of its start the cursor is on, and with no typed length it ends where the cursor is
+/// along it (the cursor's foot on the line) and not as far from the start as the cursor is. A
+/// line placed against its angle is dimensioned by the angle of the way it runs
+/// ([`against_angle`]). The headset sets it each frame (`vr_sketch_draw::angle_both_ways`);
+/// nothing else does, so it is off wherever no headset runs.
+pub fn set_angle_both_ways(on: bool) {
+    ANGLE_BOTH_WAYS.with(|both| both.set(on));
+}
+
+/// Whether the line under way may run against its typed angle ([`set_angle_both_ways`]). An
+/// angle typed as `name = expression` defines that parameter, whose value is the one typed, so
+/// such a line keeps to the angle's own way.
+fn both_ways(t: &Tool) -> bool {
+    t.cmd == "sketch.line" && ANGLE_BOTH_WAYS.with(std::cell::Cell::get) && locked_expression(t, "Angle").is_some_and(|text| definition(text).is_none())
+}
+
+/// The typed sizes of a shape about to be placed (`dimensions`), for the line the tool's last
+/// two points draw: a line that runs against its typed angle ([`set_angle_both_ways`]) gets the
+/// angle of the way it runs, the typed one less or more a half turn. A line's angle dimension is
+/// that of its start to end direction, so the typed angle itself would turn the line round once
+/// placed. The way is read from where the two clicks were placed: the command's own points name
+/// what a click snapped onto (a point's id), not its place.
+pub(crate) fn against_angle(app: &SolveApp, t: &Tool, mut dimensions: Value) -> Value {
+    if !both_ways(t) {
+        return dimensions;
+    }
+    let Some(angle) = locked(app, t, "Angle") else { return dimensions };
+    let [.., a, b] = t.pts.as_slice() else { return dimensions };
+    if (b.0 - a.0).dot(Vec2::from_angle(angle)) >= 0.0 {
+        return dimensions;
+    }
+    if let Some(Value::String(text)) = dimensions.get_mut("angle") {
+        *text = format!("{text} {} 180 deg", if angle > 0.0 { '-' } else { '+' });
+    }
+    dimensions
+}
+
+/// While a point is given (sketch coordinates), the Line tool's line at a typed angle, its length
+/// not typed, ends level or plumb with that point ([`angle_aligned`]) and not as far from its
+/// start as the pointer is. `level`: where a slanted line can end either way, level with the
+/// point (`true`) or plumb with it; `None`, whichever end is nearer the point. The headset sets
+/// it each frame to the point its pointer is snapped onto (`vr_sketch_draw::align_angle`);
+/// nothing else does, so it is none wherever no headset runs.
+pub fn set_angle_align(point: Option<Vec2>, level: Option<bool>) {
+    ANGLE_ALIGN.with(|at| at.set(point.filter(|p| p.is_finite()).map(|p| (p, level))));
+}
+
+/// Where the Line tool's line under way ends for [`set_angle_align`]'s point: at its typed angle,
+/// where it crosses the horizontal or the vertical through that point, ahead of its start
+/// (behind it too where the line runs either way, [`set_angle_both_ways`]); of the two, the one
+/// asked for, else the crossing nearer the point (a line straight up or down has only the
+/// horizontal's, a level one only the vertical's). With it, whether the end is level with the
+/// point (`true`) or plumb with it. None with no such point, no typed angle, a typed length
+/// (which says where the line ends), or the point behind the start of a line that runs one way.
+pub(crate) fn angle_aligned(app: &SolveApp, t: &Tool) -> Option<(Vec2, bool)> {
+    if t.cmd != "sketch.line" {
+        return None;
+    }
+    let (target, asked) = ANGLE_ALIGN.with(std::cell::Cell::get)?;
+    if locked(app, t, "Length").is_some() {
+        return None;
+    }
+    let (a, angle) = (t.pts.last()?.0, locked(app, t, "Angle")?);
+    let way = Vec2::from_angle(angle);
+    let ahead = 1e-9 * (1.0 + (target - a).len());
+    let both = both_ways(t);
+    let level = (way.y.abs() > 1e-9).then(|| (target.y - a.y) / way.y);
+    let plumb = (way.x.abs() > 1e-9).then(|| (target.x - a.x) / way.x);
+    let ends: Vec<(Vec2, bool)> = [(level, true), (plumb, false)]
+        .into_iter()
+        .filter_map(|(along, level)| {
+            along.filter(|along| along.is_finite() && (*along > ahead || (both && *along < -ahead))).map(|along| (a + way * along, level))
+        })
+        .filter(|(end, _)| end.is_finite())
+        .collect();
+    let nearest = ends.iter().copied().min_by(|x, y| x.0.dist(target).total_cmp(&y.0.dist(target)));
+    asked.and_then(|asked| ends.iter().copied().find(|(_, level)| *level == asked)).or(nearest)
 }
 
 /// The axis snap ([`snap_axis`]) off while `on`: a line is drawn where its end is, never pulled
@@ -346,12 +438,19 @@ pub fn snap_axis(ang: f64) -> f64 {
 
 /// Where the end of a line from `a` goes for the cursor at `h`: on the horizontal or the vertical
 /// when the line is near it, but only while the end stays within the pointer's reach, the reach
-/// every other snap uses (#16994). A typed length or a typed angle wins over the cursor.
-fn line_end(app: &SolveApp, a: Vec2, h: Vec2, length: Option<f64>, angle: Option<f64>) -> Vec2 {
+/// every other snap uses (#16994). A typed length or a typed angle wins over the cursor. `both`:
+/// a line at a typed angle runs either way along it ([`set_angle_both_ways`]).
+fn line_end(app: &SolveApp, a: Vec2, h: Vec2, length: Option<f64>, angle: Option<f64>, both: bool) -> Vec2 {
     let v = h - a;
     let len = length.unwrap_or(v.len());
     if let Some(ang) = angle {
-        return a + Vec2::from_angle(ang) * len;
+        let way = Vec2::from_angle(ang);
+        if both {
+            // The side of the start the cursor is on; with no typed length, the cursor's foot.
+            let along = v.dot(way);
+            return a + way * length.map_or(along, |length| if along < 0.0 { -length } else { length });
+        }
+        return a + way * len;
     }
     let at = a + Vec2::from_angle(snap_axis(v.angle())) * len;
     // A typed length says how long the line is: the end goes there, on the axis or not.

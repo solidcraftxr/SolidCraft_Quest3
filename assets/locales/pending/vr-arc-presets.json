@@ -8,7 +8,6 @@
     "vr.arc_preset_saved": "Saved as {name}",
     "vr.arc_preset_full": "Every preset is taken: arrange the tool arc and take one out with B",
     "vr.arc_preset_chosen": "Tool arc: {name}",
-    "vr.arc_preset_caption": "Preset · {name}",
-    "vr.arc_preset_removed": "{name} removed"
+    "vr.arc_preset_caption": "Preset · {name}"
   }
 }

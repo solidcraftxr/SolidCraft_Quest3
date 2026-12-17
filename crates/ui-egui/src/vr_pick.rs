@@ -10,18 +10,6 @@ use solidcraft_engine::geom::prelude::*;
 
 use crate::SolveApp;
 
-/// What a part action (hide, isolate, show) acts on ([`acted_on`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ActsOn {
-    /// The selection while there is one, whatever the ray points at; the part pointed at when
-    /// nothing is selected.
-    #[default]
-    Selection,
-    /// The part pointed at (with the whole selection when it is in it); the selection when the
-    /// ray points at no part.
-    Pointed,
-}
-
 /// What a ray stops at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RayHit {
@@ -161,15 +149,6 @@ pub fn select(app: &mut SolveApp, part: Option<&Part>, add: bool) {
     }
 }
 
-/// What an action on `pointed` acts on: the whole selection's parts ([`selected_parts`]) when
-/// `pointed` is among them, selected itself or through one of its faces, edges or corners (as the
-/// desktop's menu on a selected item acts on the selection), else `pointed` alone.
-pub fn targets(app: &SolveApp, pointed: &Part) -> Vec<Part> {
-    let selected = selected_parts(app);
-    let among = is_selected(app, pointed) || selected.iter().any(|p| crate::selection::same_item(&p.sel, &pointed.sel));
-    if among && !selected.is_empty() { selected } else { vec![pointed.clone()] }
-}
-
 /// The parts selected now, each once, in the selection's order: the placements and bodies
 /// selected, and the parts the selected faces, edges and corners belong to (the part their body
 /// is picked as, [`part_of`]), so the part actions act on what holds the selection. Features,
@@ -195,20 +174,6 @@ pub fn selected_parts(app: &SolveApp) -> Vec<Part> {
         }
     }
     parts
-}
-
-/// What an action on the parts acts on, as `acts` says: with [`ActsOn::Selection`] the parts
-/// selected while there are any ([`selected_parts`]: also those a selected face, edge or corner
-/// belongs to), else the part `pointed` at; with [`ActsOn::Pointed`] the part pointed at (with the
-/// selection, when it is in it), else the selection. Empty: nothing to act on.
-pub fn acted_on(app: &SolveApp, pointed: Option<&Part>, acts: ActsOn) -> Vec<Part> {
-    let selected = selected_parts(app);
-    match (pointed, acts) {
-        (Some(part), ActsOn::Selection) if selected.is_empty() => vec![part.clone()],
-        (_, ActsOn::Selection) => selected,
-        (Some(part), ActsOn::Pointed) => targets(app, part),
-        (None, ActsOn::Pointed) => selected,
-    }
 }
 
 /// Whether every one of `parts` is hidden now (a placement as a placement, or all its bodies).

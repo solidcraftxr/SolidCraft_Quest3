@@ -118,11 +118,6 @@ impl Pages {
         self.inputs = false;
     }
 
-    /// Whether the Controller inputs view shows.
-    pub fn inputs_shown(&self) -> bool {
-        self.inputs
-    }
-
     /// Show the reference view in place of the pages.
     pub fn show_reference(&mut self) {
         (self.reference, self.inputs, self.layout) = (true, false, false);

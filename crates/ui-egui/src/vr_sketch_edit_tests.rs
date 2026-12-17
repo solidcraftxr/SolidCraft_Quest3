@@ -148,6 +148,34 @@ fn a_dimensions_value_is_touched_after_the_geometry() {
     assert_eq!(edit::dimensions(&h.app, 0.1, Some(&d.id)).len(), 1);
 }
 
+/// With the undo history full (it keeps `MAX_UNDO` steps and drops the oldest for each one
+/// more), a drag is still one undo step: one undo takes the whole of it back. It left a step for
+/// every frame, and pushed a real step out for each (`undo_room`).
+#[test]
+fn a_drag_is_one_undo_step_with_the_undo_history_full() {
+    let mut h = sketched();
+    let end = point_at(&h, [20.0, 0.0]);
+    let mut k = 0.0;
+    while h.app.session.undo.len() < solidcraft_engine::MAX_UNDO {
+        k += 1.0;
+        h.app.run("sketch.point", json!({"point": [100.0 + k, 80.0]})).unwrap();
+    }
+    let last = h.app.session.undo.last().map(|step| step.label.clone());
+    let on = On::Point { id: end.clone(), at: [20.0, 0.0, 0.0] };
+    let mut drag = edit::drag_start(&h.app, &on, [20.0, 0.0, 0.0]).expect("a point is dragged");
+    for frame in 1..=6 {
+        edit::drag_to(&mut h.app, &mut drag, [20.0 + f64::from(frame), 2.0, 0.0], None, None, None);
+    }
+    edit::drag_end(&mut h.app, drag);
+    let steps = &h.app.session.undo;
+    assert_eq!(steps.len(), solidcraft_engine::MAX_UNDO, "still full");
+    assert_eq!(steps.iter().rev().nth(1).map(|step| step.label.clone()), last, "under the drag's step, the step before it");
+    h.app.run("edit.undo", json!({})).unwrap();
+    let sk = sketch(&h);
+    let at = sk.resolve_point(&end).and_then(|i| sk.point(i)).unwrap();
+    assert!(at.dist(Vec2::new(20.0, 0.0)) < 1e-6, "one undo takes the whole drag back: {at:?}");
+}
+
 /// A point dragged follows the hand's foot on the plane from where it was taken, the solver
 /// keeping the rest; the whole drag is one undo step, and its end lets the model follow.
 #[test]
@@ -274,9 +302,9 @@ fn an_existing_dimensions_value_changes_in_one_undo_step() {
     let id = sketch(&h).constraints.iter().find(|c| c.param.is_some()).unwrap().id.clone();
     let number = edit::number(&h.app, &id).unwrap();
     assert_eq!((number.literal.number, number.literal.unit.trim()), (20.0, "mm"));
-    let depth = h.app.session.undo.len();
-    assert!(edit::write(&mut h.app, &number.param, 22.5, 0.1, &number.literal, depth));
-    assert!(edit::write(&mut h.app, &number.param, 26.0, 0.1, &number.literal, depth));
+    let mut depth = h.app.session.undo.len();
+    assert!(edit::write(&mut h.app, &number.param, 22.5, 0.1, &number.literal, &mut depth));
+    assert!(edit::write(&mut h.app, &number.param, 26.0, 0.1, &number.literal, &mut depth));
     assert!((length(&h, &line) - 26.0).abs() < 1e-6);
     assert_eq!(h.app.session.undo.len(), depth + 1);
     assert_eq!(h.app.session.doc.param(&number.param).unwrap().expr, "26.0 mm");

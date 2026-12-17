@@ -1,0 +1,2 @@
+# Bash stops at a carriage return: these stay LF in every checkout.
+*.sh text eol=lf

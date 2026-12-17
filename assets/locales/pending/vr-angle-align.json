@@ -1,0 +1,10 @@
+{
+  "en": {
+    "vr.context_angle_align": "Line at a set angle ends lined up with the point snapped onto",
+    "vr.context_angle_both_ways": "Line at a set angle runs either way",
+    "vr.does_align_toggle": "Line up horizontally or vertically",
+    "vr.draw_align_level": "Lined up horizontally",
+    "vr.draw_align_plumb": "Lined up vertically",
+    "vr.stick_align_other": "Other alignment"
+  }
+}

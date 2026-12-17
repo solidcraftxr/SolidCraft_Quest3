@@ -16,7 +16,7 @@
 //! The picks and clicks are the window's own (`viewport::pick`, `viewport::candidate`,
 //! `viewport::select`, `tools::on_click`, `viewport::dialog_pick`), made through a camera at the
 //! controller looking down the ray: its picture is a small square with the ray through its
-//! middle, so the window's reach in points is a reach in angle here ([`DEGREES_PER_POINT`]).
+//! middle, so the window's reach in points is a reach in angle here (0.15° a point).
 
 use egui::{Pos2, Rect, vec2};
 use solidcore_record::Vec3;
@@ -29,14 +29,11 @@ use crate::viewport::{Hit, Proj};
 pub use crate::vr_settings::SelectFilter;
 
 /// The ray's camera: its field of view (degrees) and its picture's side (points). A point of
-/// the window's reach is [`DEGREES_PER_POINT`] of the ray's.
-const FOV_DEGREES: f64 = 30.0;
-const SIDE: f32 = 200.0;
-
-/// How far off the ray a point of the window's reach goes (degrees), at a reach of 1
+/// the window's reach is 0.15° of the ray's (30° over 200 points), at a reach of 1
 /// ([`RayPicker::reach`]). The window takes an edge within 6 points and a corner within 7: 0.92°
 /// and 1.07° of the ray.
-pub const DEGREES_PER_POINT: f64 = FOV_DEGREES / SIDE as f64;
+const FOV_DEGREES: f64 = 30.0;
+const SIDE: f32 = 200.0;
 
 /// How much further off the ray than its reach a corner or an edge the ray is on is still held,
 /// with nothing open: a hand at rest shakes, and pulling the trigger turns the controller a
@@ -60,7 +57,7 @@ pub struct RayPicker {
     /// What the ray lights and Select takes with nothing open (the headset's setting).
     pub filter: SelectFilter,
     /// A factor on how far off the ray it reaches (the headset's setting): 1 is the window's
-    /// reach in points at [`DEGREES_PER_POINT`].
+    /// reach in points at 0.15° a point.
     pub reach: f64,
     /// The headset's own section, in place of the design view's, while this ray picks
     /// ([`RayPicker::cut`]).
@@ -297,9 +294,9 @@ pub fn wanted(app: &SolveApp) -> bool {
 
 /// The camera at `origin` looking along `direction` (the design's units; any length but zero),
 /// and the middle of its picture, where the ray is. `None` for a ray that is not one. The ray
-/// reaches `reach` times as far off itself as [`DEGREES_PER_POINT`] says: the picture's field of
-/// view is as much wider (by its tangent), so a point of the window's reach is as much more of
-/// the ray's. A reach that is no number is 1.
+/// reaches `reach` times as far off itself as the window's reach at 0.15° a point: the picture's
+/// field of view is as much wider (by its tangent), so a point of the window's reach is as much
+/// more of the ray's. A reach that is no number is 1.
 pub(crate) fn view(app: &SolveApp, origin: [f64; 3], direction: [f64; 3], reach: f64) -> Option<(Proj, Pos2)> {
     let o = Vec3::new(origin[0], origin[1], origin[2]);
     let d = Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
@@ -726,20 +723,25 @@ pub fn face_under(app: &SolveApp) -> Option<&Hit> {
 /// The running tool's preview, the shape its next click makes, as paths in the design (its
 /// units), drawn by the headset where the window paints it (`tools::preview`). Whole at any size
 /// (`tools::preview_paths_whole`): the ray's camera sees only a cone along the ray, and a curve
-/// sampled for it would be cut to that. None without a tool, a sketch, a ray, or for a tool that
-/// draws its own preview or off the sketch's plane.
+/// sampled for it would be cut to that. The extra sketch tools, which paint their own in the
+/// window (a spline, an ellipse, a conic, the slots by three points), give theirs the same way
+/// (`sketch_tools::preview_paths_whole`). None without a tool, a sketch, a ray, or for a tool
+/// that draws off the sketch's plane.
 pub fn preview(app: &SolveApp, picker: &RayPicker) -> Vec<Vec<[f64; 3]>> {
     let mut out = Vec::new();
     let (Some(tool), Some(_)) = (app.tool.as_ref(), picker.last.as_ref()) else { return out };
-    if tool.kind == crate::tools::Kind::Ext || crate::sketch3d::drawing(app) {
+    if crate::sketch3d::drawing(app) {
         return out;
     }
     let (Some(hover), Some(sketch)) = (tool.hover.as_ref(), crate::sketch_view::active_sketch(app)) else { return out };
     let state = crate::open_meshing::session_world(&app.session);
     let Some(ss) = state.sketch(sketch) else { return out };
-    crate::tools::preview_paths_whole(app, tool, &ss.plane, hover, &mut |points, _, _| {
-        out.push(points.iter().map(|p| [p.x, p.y, p.z]).collect());
-    });
+    let mut path = |points: &[Vec3], _: u8, _: f64| out.push(points.iter().map(|p| [p.x, p.y, p.z]).collect());
+    if tool.kind == crate::tools::Kind::Ext {
+        crate::sketch_tools::preview_paths_whole(app, tool, &ss.sketch, &ss.plane, hover, &mut path);
+    } else {
+        crate::tools::preview_paths_whole(app, tool, &ss.plane, hover, &mut path);
+    }
     out
 }
 

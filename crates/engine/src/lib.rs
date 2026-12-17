@@ -1532,7 +1532,10 @@ impl SurfaceAnalysis {
 /// Why a [`Session::provisional`] design refuses a command that would change, save or export it.
 pub const PROVISIONAL_REFUSAL: &str = "this design is still being rebuilt by this version of SolidCraft: it shows the model saved in its file, view only (no edits, picks, measurements or exports), until the rebuild is done";
 
-const MAX_UNDO: usize = 200;
+/// The most undo steps kept: one more pushes the oldest out. Public for the headset's moves
+/// that fold many frames into one step (`solidcraft_ui_egui::vr_sketch_edit`), which must make
+/// room first where the history is full.
+pub const MAX_UNDO: usize = 200;
 /// Checkpoints kept (the oldest go first).
 const MAX_CHECKPOINTS: usize = 16;
 const MAX_LOG: usize = 2000;

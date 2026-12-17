@@ -36,8 +36,6 @@ pub enum Act {
     Reference,
     Passthrough,
     PutBack,
-    Undo,
-    Redo,
     /// Opens this group's items above it.
     Group(Group),
 }
@@ -70,7 +68,6 @@ pub enum Group {
     Designs,
     File,
     Room,
-    Edit,
     /// The design's tree, in a window of its own beside the belt.
     Browser,
     /// The workspace's tools and the open tool's dialog, in the same window.
@@ -80,8 +77,8 @@ pub enum Group {
     Options,
 }
 
-/// The groups, left to right. Edit (Undo and Redo) is not among them: the left stick undoes and
-/// redoes (the user's decision, 2026-12-09).
+/// The groups, left to right. Undo and Redo are not among them: the left stick undoes and redoes
+/// (the user's decision, 2026-12-09).
 pub const GROUPS: [Group; 6] = [Group::Browser, Group::Designs, Group::File, Group::Room, Group::Tools, Group::Options];
 
 /// The most items a group opens (the open designs past it are left out).
@@ -108,8 +105,6 @@ pub struct State {
     pub passthrough: bool,
     /// The VR software can show the real room.
     pub passthrough_offered: bool,
-    pub can_undo: bool,
-    pub can_redo: bool,
     /// The design files File › Open lists ([`Belt::files`]), by name, while it lists them.
     pub files: Option<Vec<String>>,
     /// That list is File › Picture's: picture files to place ([`Belt::pictures`]).
@@ -125,7 +120,6 @@ pub fn group_item(group: Group) -> Item {
         Group::Designs => ("vr.belt_designs", "folder"),
         Group::File => ("vr.belt_file", "save"),
         Group::Room => ("vr.belt_room", "eye"),
-        Group::Edit => ("vr.group_edit", "edit"),
         Group::Browser => ("vr.belt_browser", "document_browser"),
         Group::Tools => ("vr.belt_tools", "prefs_tools"),
         Group::Options => ("vr.belt_options", "settings"),
@@ -179,9 +173,6 @@ pub fn items(group: Group, state: &State) -> Vec<Item> {
             // The house alone: no words beneath it.
             Item { words: String::new(), ..item(Act::PutBack, "vr.menu_put_back", Some("home"), true) },
         ],
-        Group::Edit => {
-            vec![item(Act::Undo, "vr.menu_undo", Some("undo"), state.can_undo), item(Act::Redo, "vr.menu_redo", Some("redo"), state.can_redo)]
-        }
         Group::Browser | Group::Tools | Group::Options => Vec::new(),
     }
 }

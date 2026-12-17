@@ -1,0 +1,15 @@
+{
+  "en": {
+    "vr.context_quick_speak": "Quick speak: say a size on a line or a dimension",
+    "vr.context_speak_after": "Quick speak: seconds the trigger is held first",
+    "vr.context_speak_pointed_after": "Quick speak: seconds pointing at a dimension's number first",
+    "vr.context_speak_quiet": "Quick speak: seconds of silence until it stops listening",
+    "vr.context_text_follow": "Dimensions: how much they grow with the model",
+    "vr.context_text_height": "Dimensions: height of the numbers up close (metres)",
+    "vr.context_text_near": "Dimensions: they grow with distance beyond (metres)",
+    "vr.context_text_step": "Dimensions: size changes in steps of (share; 0 = every frame)",
+    "vr.does_add_key": "Add to the selection",
+    "vr.does_say_size_on": "On a line or a dimension: say its size",
+    "vr.layout_left_trigger": "Left trigger"
+  }
+}

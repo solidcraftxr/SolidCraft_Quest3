@@ -1359,10 +1359,6 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         let s = &mut app.preferences.vr;
         segments(ui, &tr("prefs.vr.control_mode"), &[tr("prefs.vr.control_mode_a"), tr("prefs.vr.control_mode_b")], &mut s.control_mode, &[ControlMode::A, ControlMode::B]);
         ui_kit::text(ui, &tr("prefs.vr.control_mode_hint"), ui_kit::Text::Hint("vr_control_mode"));
-        // The favourite tools by a slide of the right thumb (`vr-ui`'s `quick_tools`): off out of
-        // the box.
-        ui_kit::checkbox(ui, &tr("prefs.vr.quick_tools"), &mut s.quick_tools);
-        ui_kit::text(ui, &tr("prefs.vr.quick_tools_hint"), ui_kit::Text::Hint("vr_quick_tools"));
         // Sizes said aloud (`vr-ui`'s `spoken_sizes`): on out of the box; it does something only
         // where the headset has a speech recogniser.
         ui_kit::checkbox(ui, &tr("prefs.vr.speech"), &mut s.speech);

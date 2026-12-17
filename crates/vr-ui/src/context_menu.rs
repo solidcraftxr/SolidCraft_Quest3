@@ -18,7 +18,7 @@ use solidcraft_ui_egui::vr_context_menu::{Kind, Row};
 use solidcraft_vr::{tool_picker, tune};
 use solidcraft_xr::input::{Hand, HandInput};
 
-use super::{control_mode, controllers, laser_tip, quick_tools, sketch_draw, sketch_edit, switches, window_frame};
+use super::{control_mode, controllers, laser_tip, panel, quick_tools, sketch_draw, sketch_edit, switches, window_frame};
 
 /// How long after the last change the tuning file is written (seconds).
 const WRITE_AFTER: f64 = 1.0;
@@ -133,6 +133,7 @@ fn entries(context: Context) -> Vec<Entry> {
                 default: window_frame::DOT_GROW,
                 kind: number(0.02, 0.4, 0.01),
             },
+            Entry { name: "solidcraft_vr_ui::panel::HOVER_HZ", label: "vr.context_hover_hz", default: panel::HOVER_HZ, kind: number(0.0, 120.0, 5.0) },
         ],
         Context::Laser => vec![
             Entry {
@@ -162,15 +163,27 @@ fn entries(context: Context) -> Vec<Entry> {
             },
             Entry { name: "solidcraft_vr_ui::laser_tip::LASER_TIP_SCALE", label: "vr.context_tip_scale", default: laser_tip::LASER_TIP_SCALE, kind: number(0.5, 6.0, 0.05) },
             Entry { name: "solidcraft_vr_ui::laser_tip::LASER_TIP_ROLL", label: "vr.context_tip_roll", default: laser_tip::LASER_TIP_ROLL, kind: number(0.0, 2.0, 0.05) },
-            Entry { name: "solidcraft_vr_ui::laser_tip::LASER_NAME", label: "vr.context_name", default: laser_tip::LASER_NAME, kind: Kind::Toggle },
-            Entry { name: "solidcraft_vr_ui::laser_tip::LASER_NAME_SIZE", label: "vr.context_name_size", default: laser_tip::LASER_NAME_SIZE, kind: number(1.0, 20.0, 0.25) },
+            Entry { name: "solidcraft_vr_ui::laser_tip::SELECT_RING", label: "vr.context_select_ring", default: laser_tip::SELECT_RING, kind: Kind::Toggle },
             Entry {
-                name: "solidcraft_vr_ui::laser_tip::LASER_NAME_TILT_DEGREES",
-                label: "vr.context_name_tilt",
-                default: laser_tip::LASER_NAME_TILT_DEGREES,
-                kind: number(0.0, 90.0, 1.0),
+                name: "solidcraft_vr_ui::laser_tip::SELECT_RING_OPACITY",
+                label: "vr.context_select_ring_opacity",
+                default: laser_tip::SELECT_RING_OPACITY,
+                kind: number(0.01, 1.0, 0.01),
             },
-            Entry { name: "solidcraft_vr_ui::laser_tip::LASER_NAME_GAP", label: "vr.context_name_gap", default: laser_tip::LASER_NAME_GAP, kind: number(0.0, 20.0, 0.25) },
+            Entry {
+                name: "solidcraft_vr_ui::laser_tip::SELECT_RING_WIDTH",
+                label: "vr.context_select_ring_width",
+                default: laser_tip::SELECT_RING_WIDTH,
+                kind: number(0.05, 3.0, 0.05),
+            },
+            Entry { name: "solidcraft_vr_ui::SELECT_REACH_METRES", label: "vr.context_select_reach", default: super::SELECT_REACH_METRES, kind: number(0.002, 0.05, 0.0002) },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::SELECT_HOLD", label: "vr.context_select_hold", default: sketch_edit::SELECT_HOLD, kind: number(1.0, 2.0, 0.05) },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::DOUBLE_TAP_SECONDS",
+                label: "vr.context_double_tap",
+                default: sketch_edit::DOUBLE_TAP_SECONDS,
+                kind: number(0.0, 1.5, 0.05),
+            },
             Entry {
                 name: "solidcraft_vr_ui::laser_tip::LASER_TIP_CONE_SCALE",
                 label: "vr.context_cone_scale",
@@ -260,6 +273,12 @@ fn entries(context: Context) -> Vec<Entry> {
             Entry { name: "solidcraft_vr_ui::sketch_edit::GLYPH_SIZE", label: "vr.context_glyph_size", default: sketch_edit::GLYPH_SIZE, kind: number(0.004, 0.03, 0.001) },
             Entry { name: "solidcraft_vr_ui::laser_tip::SNAP_GUIDES", label: "vr.context_snap_guides", default: laser_tip::SNAP_GUIDES, kind: Kind::Toggle },
             Entry { name: "solidcraft_vr_ui::laser_tip::SNAP_GUIDE_WIDTH", label: "vr.context_snap_guide_width", default: laser_tip::SNAP_GUIDE_WIDTH, kind: number(0.1, 3.0, 0.05) },
+            Entry { name: "solidcraft_vr_ui::SURFACE_NAME", label: "vr.context_surface_name", default: super::SURFACE_NAME, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::SURFACE_NAME_SIZE", label: "vr.context_surface_name_size", default: super::SURFACE_NAME_SIZE, kind: number(2.0, 15.0, 0.5) },
+            Entry { name: "solidcraft_vr_ui::SURFACE_NAME_LIFT", label: "vr.context_surface_name_lift", default: super::SURFACE_NAME_LIFT, kind: number(0.0, 40.0, 1.0) },
+            Entry { name: "solidcraft_vr_ui::SURFACE_SAID", label: "vr.context_surface_said", default: super::SURFACE_SAID, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::SURFACE_SAID_SIZE", label: "vr.context_surface_said_size", default: super::SURFACE_SAID_SIZE, kind: number(3.0, 20.0, 0.5) },
+            Entry { name: "solidcraft_vr_ui::SURFACE_SAID_LIFT", label: "vr.context_surface_said_lift", default: super::SURFACE_SAID_LIFT, kind: number(0.0, 60.0, 1.0) },
             Entry { name: "solidcraft_vr_ui::SNAP_GRID_PULL", label: "vr.context_snap_grid_pull", default: super::SNAP_GRID_PULL, kind: number(0.1, 1.0, 0.02) },
             Entry {
                 name: "solidcraft_vr_ui::sketch_draw::SNAP_ANGLE_DEGREES",
@@ -318,10 +337,117 @@ fn entries(context: Context) -> Vec<Entry> {
                 kind: Kind::Number { min: 0.0, max: 1.0, step: 0.05 },
             },
             Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_LOOK",
+                label: "vr.context_row_look",
+                default: crate::relation_row::ROW_LOOK,
+                kind: Kind::Choice { labels: crate::relation_row::ROW_LOOKS },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_TINT",
+                label: "vr.context_row_tint",
+                default: crate::relation_row::ROW_TINT,
+                kind: Kind::Number { min: 0.0, max: 1.0, step: 0.05 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_ENDS",
+                label: "vr.context_row_ends",
+                default: crate::relation_row::ROW_ENDS,
+                kind: Kind::Number { min: 0.0, max: 1.0, step: 0.05 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_ICON_TINT",
+                label: "vr.context_row_icon_tint",
+                default: crate::relation_row::ROW_ICON_TINT,
+                kind: Kind::Number { min: 0.0, max: 100.0, step: 5.0 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_NAME",
+                label: "vr.context_row_name",
+                default: crate::relation_row::ROW_NAME,
+                kind: Kind::Number { min: -2.0, max: 2.5, step: 0.05 },
+            },
+            Entry { name: "solidcraft_vr_ui::relation_row::ROW_MIC", label: "vr.context_row_mic", default: crate::relation_row::ROW_MIC, kind: Kind::Toggle },
+            Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_LIFT",
+                label: "vr.context_row_lift",
+                default: crate::relation_row::ROW_LIFT,
+                kind: Kind::Number { min: 0.0, max: 2.5, step: 0.1 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_ICON",
+                label: "vr.context_row_icon",
+                default: crate::relation_row::ROW_ICON,
+                kind: Kind::Number { min: 0.02, max: 0.12, step: 0.005 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_GAIN",
+                label: "vr.context_row_gain",
+                default: crate::relation_row::ROW_GAIN,
+                kind: Kind::Number { min: 0.5, max: 6.0, step: 0.25 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_GROUND",
+                label: "vr.context_row_ground",
+                default: crate::relation_row::ROW_GROUND,
+                kind: Kind::Number { min: 1.5, max: 12.0, step: 0.5 },
+            },
+            Entry {
+                name: "solidcraft_vr_ui::relation_row::ROW_GROUND_ALPHA",
+                label: "vr.context_row_alpha",
+                default: crate::relation_row::ROW_GROUND_ALPHA,
+                kind: Kind::Number { min: 0.0, max: 1.0, step: 0.05 },
+            },
+            Entry {
                 name: "solidcraft_vr_ui::sketch_edit::POINT_DOT_SCALE",
                 label: "vr.context_point_dot",
                 default: sketch_edit::POINT_DOT_SCALE,
                 kind: number(0.1, 2.0, 0.05),
+            },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::QUICK_SPEAK", label: "vr.context_quick_speak", default: sketch_edit::QUICK_SPEAK, kind: Kind::Toggle },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::SPEAK_AFTER",
+                label: "vr.context_speak_after",
+                default: sketch_edit::SPEAK_AFTER,
+                kind: number(0.0, 1.0, 0.005),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::SPEAK_POINTED_AFTER",
+                label: "vr.context_speak_pointed_after",
+                default: sketch_edit::SPEAK_POINTED_AFTER,
+                kind: number(0.0, 1.0, 0.01),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::SPEAK_QUIET",
+                label: "vr.context_speak_quiet",
+                default: sketch_edit::SPEAK_QUIET,
+                kind: number(0.5, 10.0, 0.25),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::TEXT_HEIGHT",
+                label: "vr.context_text_height",
+                default: sketch_edit::TEXT_HEIGHT,
+                kind: number(0.008, 0.04, 0.001),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::TEXT_NEAR",
+                label: "vr.context_text_near",
+                default: sketch_edit::TEXT_NEAR,
+                kind: number(0.2, 3.0, 0.1),
+            },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::TEXT_STEP", label: "vr.context_text_step", default: sketch_edit::TEXT_STEP, kind: number(0.0, 0.1, 0.005) },
+            Entry { name: "solidcraft_vr_ui::sketch_edit::LAYOUT_STEP", label: "vr.context_layout_step", default: sketch_edit::LAYOUT_STEP, kind: number(0.0, 0.3, 0.02) },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_edit::TEXT_FOLLOW",
+                label: "vr.context_text_follow",
+                default: sketch_edit::TEXT_FOLLOW,
+                kind: number(0.0, 1.0, 0.05),
+            },
+            Entry { name: "solidcraft_vr_ui::sketch_draw::ANGLE_ALIGN", label: "vr.context_angle_align", default: sketch_draw::ANGLE_ALIGN, kind: Kind::Toggle },
+            Entry {
+                name: "solidcraft_vr_ui::sketch_draw::ANGLE_BOTH_WAYS",
+                label: "vr.context_angle_both_ways",
+                default: sketch_draw::ANGLE_BOTH_WAYS,
+                kind: Kind::Toggle,
             },
             Entry { name: "solidcraft_vr_ui::sketch_draw::TRIM_HOLD", label: "vr.context_trim_hold", default: sketch_draw::TRIM_HOLD, kind: Kind::Toggle },
             Entry { name: "solidcraft_vr_ui::sketch_draw::TRIM_HOLD_DRAWS", label: "vr.context_trim_hold_draws", default: sketch_draw::TRIM_HOLD_DRAWS, kind: Kind::Toggle },

@@ -926,7 +926,7 @@ pub(crate) fn draw(app: &mut SolveApp, t: &Tool, mut params: Value) -> Result<Va
     if matches!(t.cmd, "sketch.spline.control_point" | "sketch.spline.control_point_5") {
         params["control_polygon"] = json!(true);
     }
-    let dimensions = crate::sketch_dims::dimensions(t);
+    let dimensions = crate::sketch_dims::against_angle(app, t, crate::sketch_dims::dimensions(t));
     let as_drawn = app.preferences.sketch_auto_dimensions && solidcraft_engine::dimension_roles(t.cmd).is_some();
     let locate = as_drawn && app.preferences.sketch_auto_locate;
     if !as_drawn && dimensions.as_object().is_none_or(|values| values.is_empty()) {
@@ -1456,7 +1456,7 @@ pub(crate) fn paint_preview_curve(
 /// with no view (`None`) whole, each piece at a fixed share of its own size
 /// (`sketch_display::curve_whole`). A path comes with its line mode and where a dashed pattern
 /// stands at its first point (`sketch_display::dash_phase`).
-fn preview_curve_paths(
+pub(crate) fn preview_curve_paths(
     mut sketch: solidcraft_engine::sketch::Sketch,
     plane: &solidcore_record::Plane,
     view: Option<(&Proj, f32)>,

@@ -57,16 +57,30 @@ pub(crate) struct State {
     /// A relation is offered; the tool has ways of drawing to choose from.
     pub relating: bool,
     pub variants: bool,
+    /// A polygon tool is in hand, and the left stick is free for its number of sides.
+    pub sides: bool,
+    /// A line at a set angle is under way, and the left stick is free to choose how it lines up
+    /// with the point snapped onto.
+    pub align: bool,
     /// The relation list stands at the right laser.
     pub relation_popup: bool,
+    /// The relations lie on the sketch (the right A is held).
+    pub relation_row: bool,
     /// The sphere or the ray is on a sketch element; one is being moved or its value changed.
     pub on_item: bool,
+    /// The pointer rests on a dimension's value, nothing pressed: the right B deletes it.
+    pub on_value: bool,
     pub moving: bool,
     /// The Dimension tool is held by the left trigger.
     pub dimension_hold: bool,
     /// The microphone is open; speech is on.
     pub mic: bool,
     pub speech: bool,
+    /// The right trigger held on a curve or a dimension opens the microphone for its size.
+    pub quick_speak: bool,
+    /// In a sketch the left trigger adds to the selection and the left Y holds the Dimension
+    /// tool (control mode A); else the left trigger holds the tool and the left Y accepts.
+    pub trigger_adds: bool,
     /// The left trigger is pulled to the grid snap.
     pub grid_pull: bool,
     /// Outside a sketch: an origin plane is selected; the ray is on a finished sketch; the
@@ -244,14 +258,20 @@ fn sketch(b: &mut Build, s: &State) {
     use How::{Drag, Hold, Press, With};
     use Input::{Grip, Lower, StickDown, StickLeft, StickRight, StickUp, Trigger, Upper};
     b.within("vr.ctx_sketch");
-    // The left hand: accept, and the trigger that holds the Dimension tool or frees the snaps.
-    b.set(L, Upper, Press, "vr.does_finish_sketch");
+    // The left hand. In mode A: Y holds the Dimension tool, and the trigger adds to the
+    // selection or frees the snaps. In mode B: Y accepts, and the trigger holds the Dimension
+    // tool or frees the snaps.
+    if s.trigger_adds {
+        b.set(L, Upper, Hold, "vr.does_dimension_hold");
+    } else {
+        b.set(L, Upper, Press, "vr.does_finish_sketch");
+    }
     let snaps = |b: &mut Build| {
         b.free(L, &[Trigger]);
         b.add(L, Trigger, Hold, "vr.does_snap_free");
         b.add(L, Trigger, Hold, "vr.does_snap_grid");
     };
-    b.set(L, Trigger, Hold, "vr.does_dimension_hold");
+    b.set(L, Trigger, Hold, if s.trigger_adds { "vr.does_add_key" } else { "vr.does_dimension_hold" });
     // The right hand: B held deletes what is selected, else it finishes; A held is the
     // microphone, the stick the tool's kind.
     b.set(R, Upper, Hold, if s.selection && !s.busy { "vr.does_delete_selection" } else { "vr.does_finish_sketch" });
@@ -284,7 +304,10 @@ fn sketch(b: &mut Build, s: &State) {
         b.within("vr.ctx_select_tool");
         b.set(R, Trigger, Press, "vr.does_select_item");
         b.set(R, Trigger, Drag, "vr.does_box_or_move");
-        b.set(R, Trigger, With("vr.layout_left_grip"), "vr.does_select_add");
+        if s.quick_speak {
+            b.set(R, Trigger, Hold, "vr.does_say_size_on");
+        }
+        b.set(R, Trigger, With(if s.trigger_adds { "vr.layout_left_trigger" } else { "vr.layout_left_grip" }), "vr.does_select_add");
         if s.selection {
             b.set(R, Upper, Press, "vr.does_clear_selection");
         }
@@ -293,6 +316,14 @@ fn sketch(b: &mut Build, s: &State) {
         }
     } else {
         b.within("vr.ctx_draw_tool");
+        if s.sides {
+            b.set(L, StickUp, Press, "vr.does_sides_more");
+            b.set(L, StickDown, Press, "vr.does_sides_fewer");
+        }
+        if s.align {
+            b.set(L, StickUp, Press, "vr.does_align_toggle");
+            b.set(L, StickDown, Press, "vr.does_align_toggle");
+        }
         if s.holding {
             b.within("vr.ctx_shape");
             b.set(R, Trigger, Drag, "vr.does_release_point");
@@ -315,9 +346,8 @@ fn sketch(b: &mut Build, s: &State) {
     }
     if s.relating {
         b.within("vr.ctx_relations");
-        b.set(R, StickLeft, Press, "vr.does_relation");
-        b.set(R, StickRight, Press, "vr.does_relation");
         b.set(R, Lower, Press, "vr.does_relation_list");
+        b.set(R, Lower, Hold, "vr.does_relation_row");
     }
     if s.moving {
         b.at(R, "vr.ctx_moving");
@@ -334,6 +364,10 @@ fn sketch(b: &mut Build, s: &State) {
             b.set(R, Upper, Press, "vr.does_item_delete");
         }
     }
+    if s.on_value && !s.moving {
+        b.set(R, Upper, Press, "vr.does_item_delete");
+        b.set(R, Upper, Hold, "vr.does_item_delete");
+    }
     if s.dimension_hold {
         b.within("vr.ctx_dimension");
         b.only(R, Trigger, Press, "vr.does_pick_dimension");
@@ -347,6 +381,10 @@ fn sketch(b: &mut Build, s: &State) {
     }
     if s.mic {
         b.within("vr.ctx_mic");
+    }
+    if s.relation_row {
+        b.within("vr.ctx_relation_row");
+        b.set(R, Lower, Hold, "vr.does_row_release");
     }
     if s.relation_popup {
         b.within("vr.ctx_relation_popup");

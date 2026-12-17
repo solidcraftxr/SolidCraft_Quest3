@@ -63,6 +63,26 @@ const STEADY: f32 = 18.0;
 /// instead of scrolling.
 const HOLD: f64 = 0.35;
 
+/// How often (a second) egui is told of a pointer that only hovers on the window (Select not
+/// held on it). Each telling is two whole passes of the window (egui asks for a second one
+/// straight after a pointer move, for what the pointer lights), and a hand never holds a ray
+/// quite still, so told every frame the window would be drawn anew every frame for as long as a
+/// ray rests on it. Held (a press, a drag, a scroll) the pointer is told every frame, and a press
+/// goes down where the ray is, not where the pointer was last told. At 0 a hovering pointer is
+/// told every frame.
+///
+/// This alone saves little (measured on the headset, 2026-12-17: at 30 a second on a display at
+/// 90, two frames in three still draw the window); what keeps a resting ray from drawing it is
+/// [`HOVER_STILL`].
+pub(crate) const HOVER_HZ: f64 = 30.0;
+
+/// A hovering pointer within this far (the window's points) of where egui was last told it is,
+/// is not told again: a hand at rest sways a point or two, and each telling draws the window
+/// twice ([`HOVER_HZ`]). The laser's end is drawn where the ray is on every frame all the same,
+/// and a press is told where the ray is first; only what the pointer lights is up to this far
+/// behind. At 0 every move is told.
+pub(crate) const HOVER_STILL: f64 = 3.0;
+
 /// The window between frames.
 pub struct Panel {
     ctx: egui::Context,
@@ -79,6 +99,11 @@ pub struct Panel {
     events: Vec<egui::Event>,
     /// Where the pointer is, and where Select went down.
     pointer: Pointer,
+    /// When (the frame's clock) the pointer was last given to egui, and where a hovering ray has
+    /// been since without egui being told ([`HOVER_HZ`]): across and down the window, and the
+    /// window's size then.
+    hover_told: f64,
+    hover_late: Option<([f64; 2], egui::Vec2)>,
     /// When it was drawn last (the frame's clock), and how soon egui asked to be drawn again.
     drawn_at: Option<f64>,
     again_after: f64,
@@ -114,6 +139,8 @@ impl Panel {
             theme_for: None,
             events: Vec::new(),
             pointer: Pointer::default(),
+            hover_told: f64::NEG_INFINITY,
+            hover_late: None,
             drawn_at: None,
             again_after: 0.0,
             lit: Vec::new(),
@@ -203,6 +230,24 @@ impl Panel {
     /// The ray is at `at` (across and down the window, 0 to 1) of a window `size` points big, or
     /// off it (`None`), at `now` (seconds, the frame's clock).
     pub fn point(&mut self, at: Option<[f64; 2]>, size: egui::Vec2, now: f64) {
+        // A ray that only hovers on the window: egui hears of it [`HOVER_HZ`] times a second at
+        // most, and not while it stays within [`HOVER_STILL`] of where it was last told.
+        if self.pointer.hovers()
+            && let Some([u, v]) = at
+        {
+            let hz = solidcraft_vr::tune!(HOVER_HZ);
+            let since = now - self.hover_told;
+            let soon = hz > 0.0 && since >= 0.0 && since < 1.0 / hz;
+            let still = solidcraft_vr::tune!(HOVER_STILL);
+            let ray = egui::pos2(u as f32 * size.x, v as f32 * size.y);
+            let rests = still > 0.0 && self.pointer.at.is_some_and(|told| f64::from(told.distance(ray)) < still);
+            if soon || rests {
+                self.hover_late = Some(([u, v], size));
+                return;
+            }
+        }
+        self.hover_late = None;
+        self.hover_told = now;
         self.events.extend(self.pointer.point(at, size, now));
     }
 
@@ -210,6 +255,10 @@ impl Panel {
     /// Pressed on a number field the window offers (`number_scrub`), it waits there: let go
     /// before it is a change ([`Panel::begin_scrub`]), it is a click on the field.
     pub fn press(&mut self, pressed: bool, now: f64) {
+        // Down where the ray is now: a hover egui was not told of yet is told first.
+        if pressed && let Some((at, size)) = self.hover_late.take() {
+            self.events.extend(self.pointer.point(Some(at), size, now));
+        }
         if pressed && let Some(field) = field_at(self.fields().0, self.pointer.at).cloned() {
             self.field = Some(field);
             self.events.extend(self.pointer.press_field());
@@ -520,6 +569,11 @@ fn steered(at: egui::Pos2, ray: egui::Pos2) -> Option<bool> {
 }
 
 impl Pointer {
+    /// Whether the pointer only hovers on the window: on it, Select not held there.
+    fn hovers(&self) -> bool {
+        self.held == Held::Up && self.at.is_some()
+    }
+
     /// The pointer told to be at `pos` (`None`: gone), when it is not there already.
     fn say(&mut self, pos: Option<egui::Pos2>) -> Option<egui::Event> {
         if pos == self.at {

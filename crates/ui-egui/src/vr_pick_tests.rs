@@ -2,7 +2,7 @@
 //! belongs to, what an action acts on, hiding and showing, lighting, and the joints' marks.
 
 use crate::scenario::Harness;
-use crate::vr_pick::{self, ActsOn, Part};
+use crate::vr_pick::{self, Part};
 use serde_json::json;
 use solidcraft_engine::Sel;
 
@@ -59,24 +59,17 @@ fn a_body_that_is_not_there_is_no_placement() {
     assert_eq!(gone.bodies, vec!["Gone".to_string()]);
 }
 
-/// Pointing at nothing, an action acts on the selection, and on nothing when nothing is
-/// selected; the trigger on a part selects it, again takes it out, and on nothing clears the
-/// selection.
+/// The trigger on a part selects it, again takes it out, and on nothing clears the selection.
 #[test]
-fn without_a_pointed_part_an_action_acts_on_the_selection() {
-    let (mut h, part, inner) = body_and_placement();
-    assert!(vr_pick::acted_on(&h.app, None, ActsOn::Pointed).is_empty(), "nothing selected, nothing pointed at");
+fn the_trigger_on_a_part_selects_it_and_again_takes_it_out() {
+    let (mut h, _, inner) = body_and_placement();
     let top = vr_pick::part_of(&h.app, "Top");
     let placed = vr_pick::part_of(&h.app, &inner);
     vr_pick::toggle(&mut h.app, Some(&top));
     vr_pick::toggle(&mut h.app, Some(&placed));
     assert!(vr_pick::is_selected(&h.app, &top) && vr_pick::is_selected(&h.app, &placed));
-    let on = vr_pick::acted_on(&h.app, None, ActsOn::Pointed);
-    assert_eq!(on.iter().map(|p| p.sel.clone()).collect::<Vec<_>>(), vec![top.sel.clone(), Sel::Occurrence { path: vec![part] }]);
-    assert_eq!(on[1].bodies, vec![inner.clone()]);
     vr_pick::toggle(&mut h.app, Some(&top));
     assert!(!vr_pick::is_selected(&h.app, &top), "the trigger again takes it out");
-    assert_eq!(names(&vr_pick::acted_on(&h.app, None, ActsOn::Pointed)), names(std::slice::from_ref(&placed)));
     vr_pick::toggle(&mut h.app, None);
     assert!(h.app.session.selection.is_empty(), "the trigger on nothing clears the selection");
 }
@@ -104,39 +97,15 @@ fn the_trigger_selects_a_part_alone_or_adds_it_with_the_other_grip() {
     assert!(h.app.session.selection.is_empty(), "a plain press on nothing clears");
 }
 
-/// A part pointed at outside the selection is acted on alone; one in the selection takes the
-/// whole selection with it.
-#[test]
-fn a_pointed_part_is_acted_on_alone_or_with_the_selection_it_is_in() {
-    let (mut h, _, inner) = body_and_placement();
-    let top = vr_pick::part_of(&h.app, "Top");
-    let placed = vr_pick::part_of(&h.app, &inner);
-    vr_pick::toggle(&mut h.app, Some(&top));
-    assert_eq!(vr_pick::acted_on(&h.app, Some(&placed), ActsOn::Pointed), vec![placed.clone()], "not selected: alone");
-    vr_pick::toggle(&mut h.app, Some(&placed));
-    assert_eq!(
-        names(&vr_pick::acted_on(&h.app, Some(&placed), ActsOn::Pointed)),
-        names(&[top.clone(), placed.clone()]),
-        "selected: the whole selection"
-    );
-    assert_eq!(names(&vr_pick::acted_on(&h.app, Some(&top), ActsOn::Pointed)), names(&[top, placed]));
-}
-
 /// Selected items that are no part and belong to none (a sketch's profile, a feature, a plane,
-/// a placement that no longer exists) are left out of what an action acts on; with only those
-/// selected, a pointed part is acted on alone and pointing at nothing acts on nothing. (A face,
-/// an edge or a corner stands for the part it belongs to: the test after this one.)
+/// a placement that no longer exists) are left out of the selected parts. (A face, an edge or a
+/// corner stands for the part it belongs to: the test after this one.)
 #[test]
 fn selected_items_that_are_not_parts_are_left_out() {
     let (mut h, _, _) = body_and_placement();
-    let top = vr_pick::part_of(&h.app, "Top");
     let profile = Sel::Profile { sketch: 1, index: 0 };
     h.app.session.selection = vec![profile, Sel::Feature { id: 1 }, Sel::Plane { name: "XY".into() }, Sel::Occurrence { path: vec![9999] }];
-    assert!(vr_pick::acted_on(&h.app, None, ActsOn::Pointed).is_empty());
     assert!(vr_pick::selected_parts(&h.app).is_empty());
-    assert_eq!(vr_pick::acted_on(&h.app, Some(&top), ActsOn::Pointed), vec![top.clone()]);
-    h.app.session.selection.push(top.sel.clone());
-    assert_eq!(vr_pick::acted_on(&h.app, Some(&top), ActsOn::Pointed), vec![top], "only the part of the selection");
 }
 
 /// The part actions act on the parts the selected faces, edges and corners belong to: a face of
@@ -154,23 +123,13 @@ fn part_actions_act_on_the_parts_of_selected_faces_edges_and_corners() {
     h.app.session.selection =
         vec![face("Top", 0), face("Top", 1), edge.clone(), Sel::Vertex { body: inner.clone(), point: at }, Sel::Profile { sketch: 1, index: 0 }];
     assert_eq!(vr_pick::selected_parts(&h.app), vec![top.clone(), placed.clone()]);
-    for acts in [ActsOn::Selection, ActsOn::Pointed] {
-        assert_eq!(vr_pick::acted_on(&h.app, None, acts), vec![top.clone(), placed.clone()], "{acts:?}");
-    }
-    // Pointing at a part a piece of which is selected takes the whole selection's parts with it.
-    assert_eq!(vr_pick::acted_on(&h.app, Some(&top), ActsOn::Pointed), vec![top.clone(), placed.clone()]);
-    assert_eq!(vr_pick::acted_on(&h.app, Some(&placed), ActsOn::Pointed), vec![top.clone(), placed.clone()]);
     // A part selected whole and through its pieces is still one part.
     h.app.session.selection.insert(0, placed.sel.clone());
     h.app.session.selection.push(top.sel.clone());
     assert_eq!(vr_pick::selected_parts(&h.app), vec![placed.clone(), top.clone()]);
-    // Only a face of the body selected, the placement pointed at: the placement alone.
-    h.app.session.selection = vec![face("Top", 0)];
-    assert_eq!(vr_pick::acted_on(&h.app, Some(&placed), ActsOn::Pointed), vec![placed.clone()]);
-    assert_eq!(vr_pick::acted_on(&h.app, Some(&placed), ActsOn::Selection), vec![top.clone()], "selection first: the face's body");
     // Hide acts on the parts of what is selected.
     h.app.session.selection = vec![face("Top", 0), edge];
-    let parts = vr_pick::acted_on(&h.app, None, ActsOn::Selection);
+    let parts = vr_pick::selected_parts(&h.app);
     assert!(!vr_pick::all_hidden(&h.app, &parts));
     vr_pick::hide(&mut h.app, &parts).unwrap();
     assert!(!h.app.session.body_visible("Top") && !h.app.session.body_visible(&inner), "both parts are hidden");
@@ -603,23 +562,4 @@ fn show_all_shows_the_parts_and_leaves_sketches_and_joints_alone() {
     assert_eq!(h.app.session.undo.len(), undo + 1, "one undo step");
     assert!(h.app.session.visibility.hidden_sketches.contains(&sketch), "the sketch stays hidden");
     assert!(h.app.session.visibility.hidden_joints.contains(&joint), "the joint stays hidden");
-}
-
-/// Acting on the selection first: with parts selected, an action acts on them whatever the ray
-/// points at, a part in the selection or out of it; with none selected (or only features and
-/// sketches), on the part pointed at, and on nothing when nothing is pointed at either.
-#[test]
-fn acting_on_the_selection_first_ignores_what_is_pointed_at() {
-    let (mut h, _, inner) = body_and_placement();
-    let top = vr_pick::part_of(&h.app, "Top");
-    let placed = vr_pick::part_of(&h.app, &inner);
-    let on = |h: &Harness, pointed: Option<&Part>| names(&vr_pick::acted_on(&h.app, pointed, ActsOn::Selection));
-    assert!(on(&h, None).is_empty(), "nothing selected, nothing pointed at");
-    assert_eq!(on(&h, Some(&placed)), names(std::slice::from_ref(&placed)), "nothing selected: the part pointed at");
-    vr_pick::toggle(&mut h.app, Some(&top));
-    assert_eq!(on(&h, Some(&placed)), names(std::slice::from_ref(&top)), "the selection, not the part pointed at");
-    assert_eq!(on(&h, Some(&top)), names(std::slice::from_ref(&top)));
-    assert_eq!(on(&h, None), names(std::slice::from_ref(&top)));
-    h.app.session.selection = vec![Sel::Feature { id: 1 }];
-    assert_eq!(on(&h, Some(&placed)), names(&[placed]), "a selection of no parts: the part pointed at");
 }

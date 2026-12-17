@@ -331,11 +331,9 @@ mod tests {
     #[test]
     fn the_view_is_shown_and_left() {
         let mut pages = Pages::default();
-        assert!(!pages.inputs_shown());
         pages.show_inputs();
-        assert!(pages.inputs_shown());
         let shown = pages.shown();
         pages.close_inputs();
-        assert!(!pages.inputs_shown() && pages.shown() == shown);
+        assert!(pages.shown() == shown);
     }
 }

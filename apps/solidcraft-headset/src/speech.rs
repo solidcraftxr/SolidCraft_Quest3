@@ -24,8 +24,8 @@ use std::sync::mpsc::{Receiver, Sender};
 pub struct Speech {
     /// What was said: all of it since the microphone opened, each time more of it was read, and
     /// whether that is settled (read at a pause or when the microphone closed) or the speech
-    /// still goes on.
-    pub words: Receiver<(String, bool)>,
+    /// still goes on, and which opening of the microphone it was said in (the first is 1).
+    pub words: Receiver<(String, bool, u32)>,
     /// True opens the microphone; false closes it and has what was said read.
     pub listen: Sender<bool>,
     /// The open microphone's level: the root mean square of its latest sound, as an `f32`'s bits.
@@ -101,7 +101,7 @@ mod ears {
     /// The thread: the recogniser is loaded once, then the microphone is opened and closed as
     /// the frames ask, and what is said meanwhile is read as it goes, at its pauses and at the
     /// end, and sent to them.
-    fn run(model: &Path, asked: &Receiver<bool>, heard: &Sender<(String, bool)>, level: &Arc<AtomicU32>) {
+    fn run(model: &Path, asked: &Receiver<bool>, heard: &Sender<(String, bool, u32)>, level: &Arc<AtomicU32>) {
         let began = Instant::now();
         let recogniser = match Recogniser::load(model) {
             Ok(recogniser) => recogniser,
@@ -118,12 +118,16 @@ mod ears {
         let (mut read, mut settled_at) = (0, 0);
         let (mut sent, mut settled): (Option<String>, Option<String>) = (None, None);
         let mut next = Instant::now();
+        // How often it was asked to open the microphone: what is heard is sent with it, so the
+        // frames can tell the words of an opening they gave up from the next one's.
+        let mut opening = 0u32;
         loop {
             // With the microphone open its sound is looked at every little while; closed, the
             // thread only waits to be asked.
             let asked_for = if open.is_some() { asked.recv_timeout(LOOK_EVERY) } else { asked.recv().map_err(|_| RecvTimeoutError::Disconnected) };
             let (sound, rate, stats, when) = match asked_for {
                 Ok(true) => {
+                    opening = opening.wrapping_add(1);
                     (read, settled_at, sent, settled, next) = (0, 0, None, None, Instant::now() + LIVE_EVERY);
                     open = match Capture::open(level.clone()) {
                         Ok(capture) => Some(capture),
@@ -195,7 +199,7 @@ mod ears {
             if settles {
                 settled = Some(text.clone());
             }
-            if heard.send((text, settles)).is_err() {
+            if heard.send((text, settles, opening)).is_err() {
                 break;
             }
         }

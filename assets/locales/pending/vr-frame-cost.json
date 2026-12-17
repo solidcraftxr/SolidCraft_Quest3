@@ -1,0 +1,6 @@
+{
+  "en": {
+    "vr.context_hover_hz": "Window under a resting pointer: updates a second (0 = every frame)",
+    "vr.context_layout_step": "Dimensions: laid out again when their size is this far off (share; 0 = always)"
+  }
+}

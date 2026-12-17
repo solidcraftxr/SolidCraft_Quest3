@@ -78,6 +78,17 @@ pub enum Look {
     /// opacity (100: not faded). While the arc is arranged its `ring` in the accent around it and,
     /// where `home` (the tool the arc opens on), a dot in the accent at the ring's top left.
     ArcIcon { icon: Option<&'static str>, fade: u8, ring: Ring, home: bool },
+    /// An icon alone in one ink, no background, at `fade` percent opacity (the relations on the
+    /// sketch, `relation_row`): the board's ink, or with `lighten` the VR accent that many
+    /// percent of the way to white; nothing where it has no icon.
+    InkIcon { icon: Option<&'static str>, fade: u8, lighten: Option<u8> },
+    /// The microphone among the relations on the sketch (`relation_row`): no background, in the
+    /// VR accent `lighten` percent of the way to white, at `fade` percent opacity; its head's
+    /// four bars lit from the bottom as far as its `level` goes (of [`ROW_MIC_LEVELS`]).
+    RowMic { level: u8, fade: u8, lighten: u8 },
+    /// A name in the middle of its picture, white words outlined dark, no background, at `fade`
+    /// percent opacity (the name of the tool just picked, on the surface it draws on).
+    FadedName { fade: u8 },
     /// The name of what the hand is on, at the controller: white words outlined dark, no
     /// background, on one line ending at the picture's right edge (`right`) or starting at its left.
     Label { right: bool },
@@ -85,21 +96,9 @@ pub enum Look {
     /// fading in as the planes open and out when too small to read; its letters in `ink` (sRGB;
     /// white for the names, the axis's colour for the widget's X, Y and Z).
     FadedLabel { right: bool, fade: u8, ink: [u8; 3] },
-    /// The name of the tool just picked, lying on the laser (`laser_tip`): as [`Look::Label`],
-    /// its words in the picture's middle.
+    /// A name with no box behind it (the relation row's): as [`Look::Label`], its words in the
+    /// picture's middle.
     Name,
-    /// The box around a group of slots (the belt): the dialog's body and border, `ratio` times as
-    /// wide as tall (in tenths, so it can be compared and kept). The belt's box, handle and lock
-    /// are its shape now ([`Look::BeltShape`]); these stay for what else may show them.
-    #[allow(dead_code)]
-    Panel { ratio_tenths: u32 },
-    /// The bar under the belt that says where to take hold of it; `lit` while a hand is on it.
-    #[allow(dead_code)]
-    Handle { lit: bool },
-    /// The belt's lock beside its handle: a padlock, closed while the belt is `locked`, its
-    /// shackle up and open otherwise; `lit` while a ray is on it.
-    #[allow(dead_code)]
-    Lock { locked: bool, lit: bool },
     /// A picture drawn elsewhere (the Browser's window), `size` pixels.
     Picture { size: [u32; 2] },
     /// A joint's glyph, as the window draws it.
@@ -153,8 +152,11 @@ pub enum Look {
     /// at any shape.
     Popup { ratio_tenths: u32, alpha: u8 },
     /// A light popup's background (the relation list at the laser, `relation_popup`): a rounded
-    /// rectangle in the board's fill, `alpha` of 255 opaque, shaped as [`Look::Popup`].
-    Ground { ratio_tenths: u32, alpha: u8 },
+    /// rectangle in the board's fill, `alpha` of 255 opaque, shaped as [`Look::Popup`]. With a
+    /// `feather` (percent of its shorter side, to 45) that much of it fades out at every edge,
+    /// and along its length it grows fainter from its middle to `ends` percent of that near its
+    /// two ends (100: the same all along) (the relations on the sketch, `relation_row`).
+    Ground { ratio_tenths: u32, alpha: u8, feather: u8, ends: u8 },
     /// A tab of the tool picker: its name on one line, its letters `text_share` percent of the
     /// picture's height; the shown one (`lit`) on a pill of the accent's tint, the others plain
     /// white words (brighter where the ray is, `hovered`). `ratio_tenths` as for [`Look::Popup`].
@@ -207,11 +209,8 @@ impl Look {
         match self {
             Look::Sign => SIGN_PX,
             Look::Bubble { .. } => BUBBLE_PX,
-            Look::ArcIcon { .. } => ARC_ICON_PX,
-            Look::Label { .. } | Look::FadedLabel { .. } | Look::Name => LABEL_PX,
-            Look::Panel { ratio_tenths } => [(ratio_tenths.clamp(10, 200) * 128 / 10).min(2048), 128],
-            Look::Handle { .. } => [256, 48],
-            Look::Lock { .. } => [128, 128],
+            Look::ArcIcon { .. } | Look::InkIcon { .. } | Look::RowMic { .. } => ARC_ICON_PX,
+            Look::Label { .. } | Look::FadedLabel { .. } | Look::FadedName { .. } | Look::Name => LABEL_PX,
             Look::Picture { size } => size,
             Look::Joint { .. } | Look::Glyph { .. } | Look::Tool { .. } => [128, 128],
             Look::WindowBar { .. } => WINDOW_BAR_PX,
@@ -384,12 +383,6 @@ impl Painter {
                     painter.rect_filled(board, (FONT_SIZE + pad.y * 2.0) * 0.3, fill);
                     painter.galley(board.min + pad, galley, ink);
                 }
-                Look::Panel { .. } => {
-                    let t = solidcraft_theme::Tokens::get();
-                    let scale = h as f32 / (t.space_24 * 2.0);
-                    let stroke = egui::Stroke::new(scale, t.dialog_border);
-                    painter.rect(screen.shrink(stroke.width), f32::from(t.radius_xl) * scale, t.dialog_body, stroke, egui::StrokeKind::Inside);
-                }
                 Look::Picture { .. } => {}
                 Look::Joint { badge } => solidcraft_ui_egui::vr_pick::paint_joint(painter, screen, badge),
                 Look::Glyph { glyph } => solidcraft_ui_egui::vr_sketch_edit::paint_glyph(painter, screen, &glyph),
@@ -427,15 +420,6 @@ impl Painter {
                     let pad = h as f32 * 0.3;
                     let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), h as f32 * 0.42, ink, w as f32 - pad * 2.0, 1));
                     painter.galley(egui::pos2(pad, (h as f32 - galley.size().y) * 0.5), galley, ink);
-                }
-                Look::Handle { lit } => {
-                    let t = solidcraft_theme::Tokens::get();
-                    let bar = screen.shrink2(egui::vec2(h as f32 * 0.3, h as f32 * 0.25));
-                    painter.rect_filled(bar, bar.height() * 0.5, if lit { accent.color } else { t.form_dim });
-                }
-                Look::Lock { locked, lit } => {
-                    let t = solidcraft_theme::Tokens::get();
-                    paint_lock(painter, screen, locked, if lit { accent.color } else { t.form_dim });
                 }
                 Look::BrowserRow { icon, eye, lit, picked, fade } => {
                     paint_browser_row(painter, app, screen, text, icon, eye, lit, picked, fade, accent)
@@ -616,10 +600,14 @@ impl Painter {
                     let edge = egui::Color32::from_rgba_premultiplied(40, 40, 44, 40);
                     painter.rect(screen.shrink(short * 0.004), short * 0.09, fill, egui::Stroke::new(short * 0.004, edge), egui::StrokeKind::Inside);
                 }
-                Look::Ground { alpha, .. } => {
+                Look::Ground { alpha, feather, ends, .. } => {
                     let short = (w as f32).min(h as f32);
                     let ground = fill.gamma_multiply(f32::from(alpha) / 255.0);
-                    painter.rect_filled(screen.shrink(short * 0.004), short * 0.16, ground);
+                    if feather == 0 {
+                        painter.rect_filled(screen.shrink(short * 0.004), short * 0.16, ground);
+                    } else {
+                        paint_feathered(painter, screen, short * f32::from(feather.min(45)) / 100.0, ground, f32::from(ends.min(100)) / 100.0);
+                    }
                 }
                 Look::PickerTab { lit, hovered, text_share, fade, .. } => {
                     let mut painter = painter.clone();
@@ -714,6 +702,23 @@ impl Painter {
                 }
                 Look::Bubble { icon, lit, fade } => paint_bubble(painter, app, screen, text, icon, lit, fade, accent),
                 Look::ArcIcon { icon, fade, ring, home } => paint_arc_icon(painter, app, screen, text, icon, fade, ring, home, accent),
+                Look::InkIcon { icon, fade, lighten } => {
+                    if let Some(name) = icon {
+                        let side = (w as f32).min(h as f32) * ARC_ICON_SHARE as f32;
+                        let at = egui::Rect::from_center_size(screen.center(), egui::Vec2::splat(side));
+                        let ink = lighten.map_or(ink, |percent| lightened(accent.color, percent));
+                        solidcraft_ui_egui::ui_kit::icons::paint_ink(painter, at, name, ink.gamma_multiply(f32::from(fade.min(100)) / 100.0));
+                    }
+                }
+                Look::RowMic { level, fade, lighten } => {
+                    // The microphone as tall as an icon: from its head's top to its foot it is
+                    // half of `d`, its middle a little under that of `d`.
+                    let side = (w as f32).min(h as f32) * ARC_ICON_SHARE as f32;
+                    let d = side * 1.8;
+                    let ink = lightened(accent.color, lighten).gamma_multiply(f32::from(fade.min(100)) / 100.0);
+                    let level = f32::from(level.min(ROW_MIC_LEVELS)) / f32::from(ROW_MIC_LEVELS);
+                    paint_mic(painter, screen.center() + egui::vec2(0.0, d * 0.08), d, level, 1.0, ink, ink);
+                }
                 Look::Label { right } => {
                     let pad = LABEL_FONT * 0.3;
                     let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), LABEL_FONT, egui::Color32::WHITE, w as f32 - pad * 2.0, 1));
@@ -726,19 +731,9 @@ impl Painter {
                     outlined(painter, egui::pos2((w as f32 - galley.size().x) * 0.5, (h as f32 - galley.size().y) * 0.5), &galley, LABEL_FONT);
                 }
                 Look::FadedLabel { right, fade, ink } => {
-                    let a = f32::from(fade.min(100)) / 100.0;
-                    let pad = LABEL_FONT * 0.3;
-                    let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), LABEL_FONT, egui::Color32::WHITE, w as f32 - pad * 2.0, 1));
-                    let x = if right { w as f32 - pad - galley.size().x } else { pad };
-                    let at = egui::pos2(x, (h as f32 - galley.size().y) * 0.5);
-                    let r = LABEL_FONT * OUTLINE_SHARE;
-                    for k in 0..12 {
-                        let (s, c) = (k as f32 * std::f32::consts::TAU / 12.0).sin_cos();
-                        let reach = if k % 2 == 0 { r } else { r * 0.6 };
-                        painter.galley_with_override_text_color(at + egui::vec2(c, s) * reach, galley.clone(), OUTLINE_INK.gamma_multiply(a));
-                    }
-                    painter.galley_with_override_text_color(at, galley, egui::Color32::from_rgb(ink[0], ink[1], ink[2]).gamma_multiply(a));
+                    paint_faded(painter, text, [w as f32, h as f32], if right { 1.0 } else { 0.0 }, fade, egui::Color32::from_rgb(ink[0], ink[1], ink[2]));
                 }
+                Look::FadedName { fade } => paint_faded(painter, text, [w as f32, h as f32], 0.5, fade, egui::Color32::WHITE),
             }
         });
         let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
@@ -896,6 +891,34 @@ fn paint_arc_icon(
 pub(crate) const MIC_LEVELS: u8 = 16;
 pub(crate) const MIC_STEPS: u8 = 20;
 
+/// How many steps the level of the microphone among the relations on the sketch is shown in
+/// ([`Look::RowMic`]).
+pub(crate) const ROW_MIC_LEVELS: u8 = 8;
+
+/// `text` on one line in a label's picture `size` big with `painter`: outlined dark, in `ink`, at
+/// `fade` percent opacity; `across` of the way from its left edge to its right (0, starting at
+/// the left; 0.5, in the middle; 1, ending at the right).
+fn paint_faded(painter: &egui::Painter, text: &str, [w, h]: [f32; 2], across: f32, fade: u8, ink: egui::Color32) {
+    let a = f32::from(fade.min(100)) / 100.0;
+    let pad = LABEL_FONT * 0.3;
+    let galley = painter.layout_job(wrapped(&short(text, LABEL_CHARS), LABEL_FONT, egui::Color32::WHITE, w - pad * 2.0, 1));
+    let at = egui::pos2(pad + (w - pad * 2.0 - galley.size().x) * across.clamp(0.0, 1.0), (h - galley.size().y) * 0.5);
+    let r = LABEL_FONT * OUTLINE_SHARE;
+    for k in 0..12 {
+        let (s, c) = (k as f32 * std::f32::consts::TAU / 12.0).sin_cos();
+        let reach = if k % 2 == 0 { r } else { r * 0.6 };
+        painter.galley_with_override_text_color(at + egui::vec2(c, s) * reach, galley.clone(), OUTLINE_INK.gamma_multiply(a));
+    }
+    painter.galley_with_override_text_color(at, galley, ink.gamma_multiply(a));
+}
+
+/// `colour` `percent` of the way to white.
+fn lightened(colour: egui::Color32, percent: u8) -> egui::Color32 {
+    let by = f32::from(percent.min(100)) / 100.0;
+    let toward = |v: u8| (f32::from(v) + (255.0 - f32::from(v)) * by).round() as u8;
+    egui::Color32::from_rgb(toward(colour.r()), toward(colour.g()), toward(colour.b()))
+}
+
 /// The box of the words being said on the belt's resting circle, in the circle's width: how tall
 /// it is, how far up the circle its top lies from the circle's bottom, its words' size, and the
 /// narrowest it is (with the three dots in it); and the share of its coming in it spends growing
@@ -984,7 +1007,7 @@ fn paint_mic(painter: &egui::Painter, c: egui::Pos2, d: f32, level: f32, coming:
     }
 }
 
-/// The belt's lock ([`Look::Lock`]) into `screen` in `ink`: a padlock, its body a rounded block
+/// The belt's lock ([`Look::BeltShape`]) into `screen` in `ink`: a padlock, its body a rounded block
 /// with a keyhole, its shackle a round arch on two legs; `locked`, both legs go into the body,
 /// else the shackle is lifted and its right leg stands free of it.
 fn paint_lock(painter: &egui::Painter, screen: egui::Rect, locked: bool, ink: egui::Color32) {
@@ -1079,6 +1102,50 @@ fn paint_window_corner(painter: &egui::Painter, screen: egui::Rect, corner: u8) 
         painter.circle_filled(last, width * 0.5, egui::Color32::WHITE);
     }
     painter.add(egui::Shape::line(points, egui::Stroke::new(width, egui::Color32::WHITE)));
+}
+
+/// A patch of `colour` filling `screen` with `painter`, its outer `feather` (pixels) fading out
+/// to nothing all round (smoothly, its corners with it), and along its length growing fainter
+/// from its middle to `ends` (0 to 1) of the colour near its two ends: a ground with soft edges,
+/// darkest in its middle (a mesh, the colour given at its points).
+fn paint_feathered(painter: &egui::Painter, screen: egui::Rect, feather: f32, colour: egui::Color32, ends: f32) {
+    /// The points along its length, and the ones through each edge's fade across it.
+    const COLUMNS: usize = 48;
+    const STEPS: usize = 6;
+    let (wide, tall) = (screen.width(), screen.height());
+    if !(feather.is_finite() && feather > 0.5 && wide > 2.0 * feather + 1.0 && tall > 2.0 * feather + 1.0) {
+        return;
+    }
+    let smooth = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let ends = if ends.is_finite() { ends.clamp(0.0, 1.0) } else { 1.0 };
+    let half = wide * 0.5;
+    // Across it: through the fade at the top, then through the one at the bottom.
+    let rows: Vec<f32> = (0..=STEPS)
+        .map(|k| feather * k as f32 / STEPS as f32)
+        .chain((0..=STEPS).map(|k| tall - feather + feather * k as f32 / STEPS as f32))
+        .collect();
+    let mut mesh = egui::Mesh::default();
+    for column in 0..=COLUMNS {
+        let x = wide * column as f32 / COLUMNS as f32;
+        // Fainter from the middle to where the end's fade starts, then out to nothing.
+        let out = smooth((x - half).abs() / (half - feather));
+        let along = (ends + (1.0 - ends) * (1.0 - out)) * smooth(x.min(wide - x) / feather);
+        for y in &rows {
+            let across = smooth(y.min(tall - y) / feather);
+            mesh.colored_vertex(screen.min + egui::vec2(x, *y), colour.gamma_multiply(along * across));
+        }
+    }
+    let at = |column: usize, row: usize| (column * rows.len() + row) as u32;
+    for column in 0..COLUMNS {
+        for row in 0..rows.len() - 1 {
+            mesh.add_triangle(at(column, row), at(column + 1, row), at(column + 1, row + 1));
+            mesh.add_triangle(at(column, row), at(column + 1, row + 1), at(column, row + 1));
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// `text` as a bubble into `screen` (the whole picture) with `painter`: the desktop radial menu's
@@ -1337,17 +1404,13 @@ mod tests {
         assert!(third != second && third != first, "back again is another painting");
     }
 
-    /// Each picture is a size the GPU can make: a box's width follows its ratio but stays within
-    /// the most a picture may be, for a ratio of nothing or a huge one too.
+    /// Each picture is a size the GPU can make.
     #[test]
     fn every_look_has_a_picture_size_the_gpu_can_make() {
         assert_eq!(Look::Sign.size(), SIGN_PX);
         assert_eq!(Look::Bubble { icon: None, lit: false, fade: 100 }.size(), BUBBLE_PX);
         assert_eq!(Look::ArcIcon { icon: None, fade: 100, ring: Ring::Wide, home: true }.size(), ARC_ICON_PX, "square");
         assert_eq!(Look::Label { right: true }.size(), LABEL_PX);
-        assert_eq!(Look::Panel { ratio_tenths: 25 }.size(), [320, 128]);
-        assert_eq!(Look::Panel { ratio_tenths: 0 }.size(), [128, 128], "never narrower than tall");
-        assert_eq!(Look::Panel { ratio_tenths: u32::MAX }.size(), [2048, 128], "never wider than a picture may be");
         assert_eq!(Look::Picture { size: [600, 900] }.size(), [600, 900]);
         assert_eq!(Look::WindowBar { lit: true }.size(), WINDOW_BAR_PX);
         assert_eq!(Look::WindowDot { more: true, grown: 0 }.size(), [128, 128], "round");
@@ -1362,12 +1425,8 @@ mod tests {
         assert!((shape - solidcraft_vr::browser_menu::ROW_ASPECT).abs() < 1e-9, "the row's picture has the shape the menu stands it in");
         let label = f64::from(LABEL_PX[0]) / f64::from(LABEL_PX[1]);
         assert!((label - solidcraft_vr::browser_menu::NAME_ASPECT).abs() < 1e-9, "and a group's name the hovered name's");
-        assert_eq!(Look::Lock { locked: true, lit: false }.size(), [128, 128], "square, open or closed");
         let looks = [
             Look::Sign,
-            Look::Handle { lit: true },
-            Look::Lock { locked: false, lit: true },
-            Look::Panel { ratio_tenths: 99 },
             Look::Bubble { icon: Some("eye"), lit: true, fade: 0 },
             Look::WindowBar { lit: false },
             Look::MenuRow,

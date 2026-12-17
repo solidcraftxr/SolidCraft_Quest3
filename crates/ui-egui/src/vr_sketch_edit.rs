@@ -331,8 +331,8 @@ pub fn dimensions(app: &SolveApp, px: f64, keep: Option<&str>) -> Vec<Shown> {
 /// The same at every size of the sphere: what a press takes with it, at the larger sizes, is
 /// [`within`]'s (a body's edge or corner is taken alone).
 ///
-/// What it was on (`held`) is kept a little longer, to `vr_point::HOLD` times the reach, unless
-/// something comes within plain reach first. `None` without an open sketch, or for a ball that is
+/// What it was on (`held`) is kept a little longer, to `vr_point::HOLD` times the reach (or to
+/// the pointer's own, `Signs::hold`), unless something comes within plain reach first. `None` without an open sketch, or for a ball that is
 /// not one.
 pub fn touched(app: &SolveApp, centre: [f64; 3], radius: f64, signs: &Signs<'_>, held: Option<&On>) -> Option<On> {
     let sketch = open(app)?;
@@ -345,7 +345,7 @@ pub fn touched(app: &SolveApp, centre: [f64; 3], radius: f64, signs: &Signs<'_>,
     let ss = state.sketch(sketch)?;
     let (sk, plane) = (&ss.sketch, ss.plane);
     let c = vec3(centre);
-    let hold = crate::vr_point::HOLD;
+    let hold = signs.hold.filter(|h| h.is_finite()).map_or(crate::vr_point::HOLD, |h| h.max(1.0));
     let (held_point, held_id, held_dim, held_glyph) = match held {
         Some(On::Point { id, .. }) => (Some(id.as_str()), None, None, None),
         Some(On::Curve { id, .. }) => (None, Some(id.as_str()), None, None),
@@ -704,6 +704,42 @@ pub fn shape(app: &SolveApp, on: &On) -> Vec<On> {
     out
 }
 
+/// What a double press on the curve `id` of the open sketch takes, that curve first: the closed
+/// shape it bounds (its outer loop's curves: a square's four sides, another square joined to it
+/// left out; of two shapes it lies between, the one `near`, the design's units, is in, else the
+/// one of fewer curves); bounding none, every curve joined to it end to end, as a double-click
+/// in the window selects it (`Sketch::chain`). Curves only. Empty without the sketch or the
+/// curve.
+pub fn chain(app: &SolveApp, id: &str, near: Option<[f64; 3]>) -> Vec<On> {
+    let Some(sketch) = open(app) else { return Vec::new() };
+    let state = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = state.sketch(sketch) else { return Vec::new() };
+    let (sk, plane) = (&ss.sketch, ss.plane);
+    let Some(ci) = sk.curve_index(id) else { return Vec::new() };
+    let foot = near.filter(|p| p.iter().all(|v| v.is_finite())).map(|p| plane.to_local(vec3(p))).filter(|p| p.is_finite());
+    let around = || ss.profiles.iter().filter(|profile| profile.outer_curves.iter().any(|c| c == id));
+    let shape = around().find(|profile| foot.is_some_and(|foot| profile.contains(foot))).or_else(|| around().min_by_key(|profile| profile.outer_curves.len()));
+    let curves: Vec<usize> = match shape {
+        Some(profile) => std::iter::once(ci).chain(profile.outer_curves.iter().filter_map(|c| sk.curve_index(c))).collect(),
+        None => sk.chain(ci),
+    };
+    let mut out: Vec<On> = Vec::new();
+    for i in curves {
+        let Some(cu) = sk.curves.get(i) else { continue };
+        if !solidcraft_engine::view::sketch_curve_visible(sk, i) || out.iter().any(|o| matches!(o, On::Curve { id, .. } if *id == cu.id)) {
+            continue;
+        }
+        // Where it stands: the middle of its drawn path.
+        let path = sk.polyline(i);
+        let Some(q) = path.get(path.len() / 2).copied() else { continue };
+        out.push(On::Curve { id: cu.id.clone(), straight: matches!(cu.kind, CurveKind::Line { .. }), at: point(plane.to_world(q)) });
+        if out.len() >= MAX_TOGETHER {
+            break;
+        }
+    }
+    out
+}
+
 /// `ons` are the selection together: in place of what was selected, or with `add` added to it
 /// (none taken out, those already in it kept where they are). What a press of the sphere takes at
 /// its larger sizes ([`within`]).
@@ -760,8 +796,11 @@ pub fn select_curves(app: &mut SolveApp, ids: &[String]) {
 /// `skip_model`: the bodies' corners and edges are not looked for ([`model_under`], which walks
 /// the bodies' exact edges): the headset asks that beside its frames ([`model_under_in`]) and puts
 /// its answer in where this gives nothing, or only a closed shape.
+/// `hold`: how many times its reach what the pointer was on is kept to (at least 1: let go at the
+/// reach itself); `None` is the grab sphere's, `vr_point::HOLD`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Signs<'a> {
+    pub hold: Option<f64>,
     pub dims: &'a [Shown],
     pub text_reach: f64,
     pub line_reach: f64,
@@ -1069,46 +1108,6 @@ pub fn delete_selection(app: &mut SolveApp) -> Result<usize, String> {
     app.run("sketch.delete", json!({ "entities": entities }))?;
     crate::viewport::select(app, None, false, false);
     Ok(entities.len())
-}
-
-/// Right B with nothing but relations' glyphs selected in the open sketch: those relations deleted
-/// as the window's Delete on a glyph deletes them (`sketch_tools::active_glyph_deletion`, all in
-/// one `sketch.delete`, one undo step), the selection cleared. `None` where nothing is selected or
-/// anything else is (a dimension's value too): B keeps its own meaning there. How many things
-/// went, or why nothing did (the sketch's refusal, to say at the hand).
-pub fn delete_selected_relations(app: &mut SolveApp) -> Option<Result<usize, String>> {
-    let sketch = open(app)?;
-    if app.session.selection.is_empty() {
-        return None;
-    }
-    let ids: Vec<String> = {
-        let sk = app.session.doc.sketch(sketch).ok()?;
-        let relation = |id: &str| sk.constraints.iter().any(|c| c.id == id && c.kind.value().is_none());
-        app.session
-            .selection
-            .iter()
-            .map(|s| match s {
-                Sel::SketchConstraint { id } if relation(id) => Some(id.clone()),
-                _ => None,
-            })
-            .collect::<Option<Vec<_>>>()?
-    };
-    let mut entities: Vec<String> = Vec::new();
-    for id in &ids {
-        for e in deletion_ids(crate::sketch_tools::active_glyph_deletion(app, id)) {
-            if !entities.contains(&e) {
-                entities.push(e);
-            }
-        }
-    }
-    if entities.is_empty() {
-        return Some(Err(solidcraft_ui_text::tr("vr.sketch_nothing_deleted").to_string()));
-    }
-    if let Err(why) = app.run("sketch.delete", json!({ "entities": entities })) {
-        return Some(Err(why.to_string()));
-    }
-    crate::viewport::select(app, None, false, false);
-    Some(Ok(entities.len()))
 }
 
 /// The point of curve `i` of `sk` nearest `p` (sketch coordinates), on the curve as it is: a line,
@@ -1625,6 +1624,7 @@ pub fn drag_to(
         p.insert("turn".into(), json!(left));
     }
     drag.to = Some(q);
+    undo_room(app, &mut drag.depth);
     let (at, retry) = match app.session.execute("sketch.drag", &params) {
         Ok(r) => {
             app.session.undo.truncate(drag.depth + 1);
@@ -1640,6 +1640,24 @@ pub fn drag_to(
         drag.grab = Some(if mirrored { offset - at } else { at - offset });
     }
     retry
+}
+
+/// Room in the undo history for the next command of a move that folds its frames into one undo
+/// step; called before each such command. `depth` is where the move's own step stands (the
+/// history's length when the move began), and the fold is `undo.truncate(depth + 1)` after the
+/// command.
+///
+/// A full history (`MAX_UNDO` steps) drops its oldest step for each one added. Then the fold
+/// takes nothing off (the length is what it was), every frame's step stays, and a real older
+/// step is lost for each: a drag in a long session left a step a frame (found on the headset,
+/// 2026-12-17). So where it is full the oldest step goes here, before the command, and `depth`
+/// goes down with it: the command's step is then added without pushing anything out, and the
+/// fold takes it off as ever. A move costs the history at most its two oldest steps.
+fn undo_room(app: &mut SolveApp, depth: &mut usize) {
+    if app.session.undo.len() >= solidcraft_engine::MAX_UNDO {
+        app.session.undo.remove(0);
+        *depth = depth.saturating_sub(1);
+    }
 }
 
 /// A turn this small (degrees) still to make is not asked for.
@@ -1782,15 +1800,18 @@ pub fn drag_end(app: &mut SolveApp, drag: Drag) -> Option<String> {
         return None;
     }
     let constraint = drag.snap_point.as_deref().zip(drag.snapped.as_ref()).and_then(|(point, snap)| tie(point, snap));
+    let mut depth = drag.depth;
+    undo_room(app, &mut depth);
     let ended = app.session.execute("sketch.drag_end", &json!({ "constraint": constraint }));
     // Let go on a crossing: on its second curve too, in the same step (one that over-constrains
     // the sketch is not kept).
     if let Some((point, (_, second))) =
         drag.snap_point.as_deref().zip(drag.snapped.as_ref().and_then(|s| s.id.as_deref()).and_then(crossing_curves)).filter(|_| ended.is_ok())
     {
+        undo_room(app, &mut depth);
         let _ = app.session.execute("sketch.constraint.coincident", &json!({"a": point, "b": second, "if_redundant": "refuse"}));
     }
-    app.session.undo.truncate(drag.depth + 1);
+    app.session.undo.truncate(depth + 1);
     match ended {
         Ok(r) => r.get("constraint").and_then(|c| c.get("error")).and_then(serde_json::Value::as_str).map(str::to_owned),
         Err(e) => Some(e.to_string()),
@@ -1829,7 +1850,7 @@ pub fn place_dimension(app: &SolveApp, id: &str, text: [f64; 3], hand: [f64; 3])
 /// One frame of moving a dimension: its text (and so its lines) by the hand's way on the plane
 /// since it took hold, in whole steps of `snap` where one is given, as the window's drag does it
 /// (`sketch.dimension_text`, folded into the move's undo step). Whether it moved.
-pub fn place_to(app: &mut SolveApp, placing: &Placing, hand: [f64; 3], snap: Option<f64>) -> bool {
+pub fn place_to(app: &mut SolveApp, placing: &mut Placing, hand: [f64; 3], snap: Option<f64>) -> bool {
     if open(app) != Some(placing.sketch) {
         return false;
     }
@@ -1843,6 +1864,7 @@ pub fn place_to(app: &mut SolveApp, placing: &Placing, hand: [f64; 3], snap: Opt
         by = Vec2::new((by.x / step).round() * step, (by.y / step).round() * step);
     }
     let at = placing.from + by;
+    undo_room(app, &mut placing.depth);
     let moved = app.session.execute("sketch.dimension_text", &json!({"dimension": placing.id, "at": [at.x, at.y]})).is_ok();
     app.session.undo.truncate(placing.depth + 1);
     moved
@@ -2172,15 +2194,17 @@ pub fn unit_mm(app: &SolveApp) -> f64 {
 /// A hand changed dimension parameter `param` to `value` (its own unit), kept to `precision`: it
 /// takes the value as text, as typing it would (`literal`'s unit and decimal mark kept), through
 /// `parameters.change`, and the sketch solves at it. Every write since the change began (the undo
-/// history `depth` long then) is one undo step. Whether the design took it.
-pub fn write(app: &mut SolveApp, param: &str, value: f64, precision: f64, literal: &Literal, depth: usize) -> bool {
+/// history `depth` long then, which follows the history where it is full: [`undo_room`]) is one
+/// undo step. Whether the design took it.
+pub fn write(app: &mut SolveApp, param: &str, value: f64, precision: f64, literal: &Literal, depth: &mut usize) -> bool {
     if !value.is_finite() || open(app).is_none() {
         return false;
     }
     let text = crate::ui_kit::scrub_text(value, precision, literal);
+    undo_room(app, depth);
     let done = app.session.execute("parameters.change", &json!({"name": param, "expression": text})).is_ok();
     if done {
-        app.session.undo.truncate(depth + 1);
+        app.session.undo.truncate(*depth + 1);
     }
     done
 }
@@ -2423,7 +2447,8 @@ fn put_text(app: &mut SolveApp, draft: &Draft, picked: Vec2, least: f64) -> bool
     if !at.is_finite() {
         return false;
     }
-    let depth = app.session.undo.len();
+    let mut depth = app.session.undo.len();
+    undo_room(app, &mut depth);
     let moved = app.session.execute("sketch.dimension_text", &json!({"dimension": draft.constraint, "at": [at.x, at.y]})).is_ok();
     app.session.undo.truncate(depth);
     moved
@@ -2585,24 +2610,48 @@ pub fn points_shown(app: &SolveApp) -> Vec<Centre> {
     let locked = sk.locked_points();
     let conflict = crate::viewport::Conflict::of(app, sk, &ss.report);
     let visible = solidcraft_engine::view::SketchPointVisibility::new(sk);
-    // The points of the selected curves: in the selection's colour with them.
-    let of_selected: Vec<usize> = app
-        .highlighted()
-        .iter()
-        .filter_map(|item| match item {
-            Sel::SketchCurve { id, sketch: owner } if owner.is_none_or(|owner| owner == sketch) => sk.curves.get(sk.curve_index(id)?),
-            _ => None,
-        })
-        .flat_map(|curve| curve.kind.point_ids())
-        .collect();
-    let index_of = |id: &str| sk.points.iter().position(|p| p.id == id);
+    // Asked of every point below, so each is a list by the point's place in the sketch (one
+    // pass to make, then no search): the points of the selected curves (in the selection's
+    // colour with them), the open ends, and the points already drawn as centres.
+    let flags = |ks: &mut dyn Iterator<Item = usize>| {
+        let mut flags = vec![false; sk.points.len()];
+        for k in ks {
+            if let Some(flag) = flags.get_mut(k) {
+                *flag = true;
+            }
+        }
+        flags
+    };
+    let of_selected = flags(
+        &mut app
+            .highlighted()
+            .iter()
+            .filter_map(|item| match item {
+                Sel::SketchCurve { id, sketch: owner } if owner.is_none_or(|owner| owner == sketch) => sk.curves.get(sk.curve_index(id)?),
+                _ => None,
+            })
+            .flat_map(|curve| curve.kind.point_ids()),
+    );
+    let open_end = flags(&mut ss.ends.open.iter().copied());
+    let is = |flags: &[bool], k: usize| flags.get(k).copied().unwrap_or(false);
+    // A point's place by its id: the first of that id, as a search from the front finds it.
+    let mut place_of = std::collections::HashMap::with_capacity(sk.points.len());
+    for (k, p) in sk.points.iter().enumerate() {
+        place_of.entry(p.id.as_str()).or_insert(k);
+    }
+    let mut drawn = vec![false; sk.points.len()];
     for centre in &mut out {
-        let k = index_of(&centre.id);
-        centre.tinted = centre.selected || k.is_some_and(|k| of_selected.contains(&k));
-        centre.open = k.is_some_and(|k| ss.ends.open.contains(&k));
+        let k = place_of.get(centre.id.as_str()).copied();
+        centre.tinted = centre.selected || k.is_some_and(|k| is(&of_selected, k));
+        centre.open = k.is_some_and(|k| is(&open_end, k));
+        if let Some(flag) = k.and_then(|k| drawn.get_mut(k)) {
+            *flag = true;
+        }
     }
     for (k, p) in sk.points.iter().enumerate() {
-        if p.id == "origin" || out.iter().any(|c| c.id == p.id) || !visible.takes(p) || (sk.view.hide_projected && p.link.is_some()) {
+        // Drawn already (as a centre, or by an earlier point of the same id): once only.
+        let first = place_of.get(p.id.as_str()).copied().unwrap_or(k);
+        if p.id == "origin" || is(&drawn, first) || !visible.takes(p) || (sk.view.hide_projected && p.link.is_some()) {
             continue;
         }
         let colour = if conflict.point(k) {
@@ -2616,7 +2665,10 @@ pub fn points_shown(app: &SolveApp) -> Vec<Centre> {
         };
         let at = point(ss.plane.to_world(p.pos));
         if at.iter().all(|v| v.is_finite()) {
-            out.push(Centre { id: p.id.clone(), at, colour, selected: false, tinted: of_selected.contains(&k), open: ss.ends.open.contains(&k) });
+            out.push(Centre { id: p.id.clone(), at, colour, selected: false, tinted: is(&of_selected, k), open: is(&open_end, k) });
+            if let Some(flag) = drawn.get_mut(first) {
+                *flag = true;
+            }
         }
     }
     out

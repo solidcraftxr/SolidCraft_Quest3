@@ -2531,6 +2531,42 @@ fn extend_preview_uncached(sk: &solidcraft_engine::sketch::Sketch, ci: usize, ho
     Some(vec![end, hit])
 }
 
+/// [`preview`]'s shape as paths in the design, whole (as `tools::preview_paths_whole` is for the
+/// other tools): for a headset, which draws them itself. The curve the next point makes (an
+/// ellipse, a conic, a spline, a slot, a tangent arc of the Line tool's chain), else the straight
+/// run through the points placed and on to the pointer. Nothing for a tool that places no
+/// points (one that picks entities, a construction line).
+pub(crate) fn preview_paths_whole(
+    app: &SolveApp,
+    t: &Tool,
+    sketch: &solidcraft_engine::sketch::Sketch,
+    plane: &solidcore_record::Plane,
+    hover: &(Vec2, Option<String>),
+    path: &mut dyn FnMut(&[solidcore_record::Vec3], u8, f64),
+) {
+    if !matches!(mode(t.cmd), Some(Mode::Points(_))) || solidcraft_engine::cmd::construction_line_mode(t.cmd).is_some() {
+        return;
+    }
+    let line_mode = crate::sketch_palette::mode(app);
+    let h = crate::sketch_dims::shown(app, t, hover);
+    if !h.is_finite() || t.pts.iter().any(|p| !p.0.is_finite()) {
+        return;
+    }
+    let curve = if crate::sketch_line_arc::in_arc_mode(t) {
+        crate::sketch_line_arc::preview_arc(sketch, t, h)
+    } else {
+        crate::tools::preview_curve(t, h, None, crate::sketch_dims::locked_value(app, t, "Rho"), crate::sketch_dims::locked_value(app, t, "Width"))
+    };
+    if let Some(curve) = curve {
+        crate::tools::preview_curve_paths(curve, plane, None, line_mode, path);
+        return;
+    }
+    let run: Vec<solidcore_record::Vec3> = t.pts.iter().map(|p| p.0).chain([h]).map(|p| plane.to_world(p)).collect();
+    if run.len() >= 2 {
+        path(&run, line_mode, 0.0);
+    }
+}
+
 /// Rubber band for point tools and pick markers.
 pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
     if solidcraft_engine::cmd::construction_line_mode(t.cmd).is_some() {

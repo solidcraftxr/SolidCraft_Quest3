@@ -34,7 +34,7 @@
 //!   and holes fade into what is behind them instead of ending at the sharp silhouette.
 
 use egui_wgpu::wgpu;
-use solidcraft_vr::tool_arc::{AddTo, CARD_SIZE, Card, Entry, Place};
+use solidcraft_vr::tool_arc::{CARD_SIZE, Card, Entry, Place};
 use solidcraft_xr::view::{self, Mat4};
 
 /// The blurred pictures are this many times smaller than the model's, each way.
@@ -345,12 +345,10 @@ fn segment(a: &Stop, b: &Stop) -> Segment {
     }
 }
 
-/// Whose column a card is in, to tell the columns apart: a row item's, or a row "+"'s while the arc
-/// is arranged.
+/// Whose column a card is in, to tell the columns apart: a row item's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Owner {
     Item(usize),
-    End(bool),
     Other,
 }
 
@@ -359,8 +357,7 @@ enum Owner {
 fn column_of(card: &Card) -> Option<((Owner, bool), usize)> {
     let Place::Column { up, index } = card.place else { return None };
     let owner = match card.entry {
-        Entry::Column { item, .. } | Entry::ColumnAdd { item, .. } | Entry::Offer { to: AddTo::Column { item, .. }, .. } => Owner::Item(item),
-        Entry::Offer { to: AddTo::End { right }, .. } => Owner::End(right),
+        Entry::Column { item, .. } | Entry::ColumnAdd { item, .. } => Owner::Item(item),
         _ => Owner::Other,
     };
     Some(((owner, up), index))

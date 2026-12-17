@@ -1,0 +1,24 @@
+{
+  "en": {
+    "vr.context_row_alpha": "Relations on the sketch: ground's opacity",
+    "vr.context_row_ends": "Relations on the sketch: how dark the ground's ends are",
+    "vr.context_row_gain": "Relations on the sketch: how fast they pass",
+    "vr.context_row_ground": "Relations on the sketch: ground's width",
+    "vr.context_row_icon": "Relations on the sketch: icon size",
+    "vr.context_row_icon_tint": "Relations on the sketch: how light the icons are",
+    "vr.context_row_lift": "Relations on the sketch: height above the pointer",
+    "vr.context_row_look": "Relations on the sketch: look",
+    "vr.context_row_look_blur": "Blurred and darkened, green icons",
+    "vr.context_row_look_dark": "Dark ground, white icons",
+    "vr.context_row_look_light": "White ground, dark icons",
+    "vr.context_row_look_ribbon": "White ground, green icons",
+    "vr.context_row_mic": "Relations on the sketch: microphone in the middle",
+    "vr.context_row_name": "Relations on the sketch: name's height above the row",
+    "vr.context_row_tint": "Relations on the sketch: how dark the blur is in the middle",
+    "vr.ctx_relation_row": "Relations on the sketch",
+    "vr.does_relation_row": "Relations: move to one, or say it on the microphone",
+    "vr.does_row_release": "Let go to apply the relation lit",
+    "vr.row_listening": "Listening",
+    "vr.row_microphone": "Microphone"
+  }
+}

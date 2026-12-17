@@ -402,6 +402,136 @@ fn number(tokens: &[Token], mut i: usize) -> Option<(f64, usize)> {
     Some((if negative { -value } else { value }, i))
 }
 
+/// A sketch relation named in the words ([`relations`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Relation {
+    Horizontal,
+    Vertical,
+    Coincident,
+    Tangent,
+    Equal,
+    Parallel,
+    Perpendicular,
+    Fix,
+    Midpoint,
+    Concentric,
+    Collinear,
+    Symmetric,
+    /// No relation: the selected curves switched between normal and construction geometry.
+    Construction,
+}
+
+/// The words that name each relation, as said and as a recogniser spells them (two words where
+/// it hears two: "mid point", "co linear").
+const RELATION_WORDS: [(Relation, &[&str]); 13] = [
+    (Relation::Horizontal, &["horizontal", "horizontally"]),
+    (Relation::Vertical, &["vertical", "vertically"]),
+    (Relation::Coincident, &["coincident", "coincide", "coincidence", "coincidental", "co incident"]),
+    (Relation::Tangent, &["tangent", "tangents", "tangential", "tangency"]),
+    (Relation::Equal, &["equal", "equals", "equally", "same"]),
+    (Relation::Parallel, &["parallel", "parallels"]),
+    (Relation::Perpendicular, &["perpendicular", "perpendicularly", "right angle"]),
+    (Relation::Fix, &["fix", "fixed", "lock", "locked"]),
+    (Relation::Midpoint, &["midpoint", "mid point", "middle"]),
+    (Relation::Concentric, &["concentric", "con centric"]),
+    (Relation::Collinear, &["collinear", "colinear", "co linear", "in line", "inline"]),
+    (Relation::Symmetric, &["symmetric", "symmetrical", "symmetry", "mirror"]),
+    (Relation::Construction, &["construction", "constructions", "construct"]),
+];
+
+/// The most relations read from the words.
+const MAX_RELATIONS: usize = 6;
+
+/// How many letters two words differ by (changed, added, left out, or two neighbours swapped),
+/// counted up to `most`: more than that is `None`.
+fn letters_apart(a: &str, b: &str, most: usize) -> Option<usize> {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().abs_diff(b.len()) > most {
+        return None;
+    }
+    let mut before: Vec<usize> = Vec::new();
+    let mut last: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut row = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let change = usize::from(a[i - 1] != b[j - 1]);
+            row[j] = (last[j] + 1).min(row[j - 1] + 1).min(last[j - 1] + change);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                row[j] = row[j].min(before.get(j - 2).copied().unwrap_or(usize::MAX - 1) + 1);
+            }
+        }
+        before = std::mem::replace(&mut last, row);
+    }
+    last.last().copied().filter(|apart| *apart <= most)
+}
+
+/// The relation `said` names (one word, or two with a space between): as one of its words is
+/// written (true), or near enough to one for a recogniser's spelling of it (false: a letter off
+/// in a word of five or six letters, two in a longer one; a short word only as written).
+fn relation_named(said: &str) -> Option<(Relation, bool)> {
+    let joined: String = said.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut near: Option<(Relation, usize)> = None;
+    for (relation, words) in RELATION_WORDS {
+        for word in words {
+            if *word == said {
+                return Some((relation, true));
+            }
+            let plain: String = word.chars().filter(|c| !c.is_whitespace()).collect();
+            let most = match plain.chars().count() {
+                0..=4 => continue,
+                5..=6 => 1,
+                _ => 2,
+            };
+            if joined.chars().count() < 5 {
+                continue;
+            }
+            if let Some(apart) = letters_apart(&joined, &plain, most)
+                && near.is_none_or(|(_, least)| apart < least)
+            {
+                near = Some((relation, apart));
+            }
+        }
+    }
+    near.map(|(relation, _)| (relation, false))
+}
+
+/// The sketch relations named in the words `text`, in the order said (each once, at most
+/// [`MAX_RELATIONS`]), and whether each was heard as it is written (else only near enough: a
+/// recogniser spells by the sound, "PERPENDICULER", "CO LINEAR"). Two words together are tried
+/// before one alone ("right angle", "mid point", "PARA LELL").
+pub fn relations(text: &str) -> Vec<(Relation, bool)> {
+    let words: Vec<String> = tokens(text)
+        .into_iter()
+        .filter_map(|token| match token {
+            Token::Word(word) => Some(word),
+            Token::Digits(..) => None,
+        })
+        .collect();
+    let mut out: Vec<(Relation, bool)> = Vec::new();
+    let mut i = 0;
+    while i < words.len() && out.len() < MAX_RELATIONS {
+        let one = relation_named(&words[i]);
+        let two = words.get(i + 1).and_then(|next| relation_named(&format!("{} {next}", words[i])));
+        // As written beats near enough; of two as good, the single word (the pair's second word
+        // may be the next relation's).
+        let (found, step) = match (one, two) {
+            (Some((r, true)), _) => (Some((r, true)), 1),
+            (_, Some((r, true))) => (Some((r, true)), 2),
+            (Some((r, false)), _) => (Some((r, false)), 1),
+            (None, Some((r, false))) => (Some((r, false)), 2),
+            (None, None) => (None, 1),
+        };
+        if let Some((relation, exact)) = found {
+            match out.iter_mut().find(|(r, _)| *r == relation) {
+                Some(have) => have.1 |= exact,
+                None => out.push((relation, exact)),
+            }
+        }
+        i += step;
+    }
+    out
+}
+
 /// The sizes in the words `text`, in the order said (at most [`MAX_SIZES`]).
 pub fn sizes(text: &str) -> Vec<Spoken> {
     let tokens = tokens(text);
@@ -477,6 +607,32 @@ mod tests {
 
     fn said(text: &str) -> Vec<(f64, Option<Unit>, Option<Role>)> {
         sizes(text).into_iter().map(|s| (s.value, s.unit, s.role)).collect()
+    }
+
+    /// Relations are read from their names, as written or as a recogniser spells them, each once
+    /// in the order said; what only sounds a little like one is passed over.
+    #[test]
+    fn relations_are_read_from_their_names() {
+        use Relation::*;
+        assert_eq!(relations("PARALLEL"), [(Parallel, true)]);
+        assert_eq!(relations("make them perpendicular please"), [(Perpendicular, true)]);
+        assert_eq!(relations("EQUAL AND PARALLEL"), [(Equal, true), (Parallel, true)]);
+        assert_eq!(relations("PERPENDICULER"), [(Perpendicular, false)], "a letter off");
+        assert_eq!(relations("PARA LELL"), [(Parallel, false)], "heard as two words");
+        assert_eq!(relations("CO LINEAR"), [(Collinear, true)]);
+        assert_eq!(relations("COLINEER"), [(Collinear, false)]);
+        assert_eq!(relations("MID POINT"), [(Midpoint, true)]);
+        assert_eq!(relations("right angle"), [(Perpendicular, true)]);
+        assert_eq!(relations("horizontal vertical"), [(Horizontal, true), (Vertical, true)]);
+        assert_eq!(relations("COINCIDANT TANGENT"), [(Coincident, false), (Tangent, true)]);
+        assert_eq!(relations("parallel parallel"), [(Parallel, true)], "each once");
+        assert_eq!(relations("SYMETRIC"), [(Symmetric, false)]);
+        assert_eq!(relations("fix"), [(Fix, true)]);
+        assert_eq!(relations("six"), [], "a short word only as written");
+        assert_eq!(relations("thirty three millimetres by twenty"), []);
+        assert_eq!(relations("and"), []);
+        assert_eq!(relations(""), []);
+        assert_eq!(relations("the quality of the line"), [], "equal is not heard in quality");
     }
 
     /// Sizes said as digits or as words, with their units, in the order said.

@@ -388,9 +388,6 @@ pub enum Entry {
     /// While the arc is arranged: the small "+" at the far end of the up column (`up`) or the
     /// down column of the row's item at `item`.
     ColumnAdd { item: usize, up: bool },
-    /// While the arc is arranged: the palette's tool at `tool` ([`ToolArc::palette`]), offered by
-    /// the "+" that adds it `to` a place.
-    Offer { tool: usize, to: AddTo },
     /// While the arc is arranged: Reset, past the right end of the row, which puts the tab's own
     /// layout back.
     Reset,
@@ -660,10 +657,6 @@ enum Cell {
     Tool(usize),
     /// While arranged: the column's "+".
     Add,
-    /// While arranged: the palette's tool at this index, offered by a "+". No longer shown: the
-    /// "+"s offer their tools in the host's tool picker (`tool_picker`).
-    #[allow(dead_code)]
-    Offer(usize),
 }
 
 /// The entry a place of the row is.
@@ -681,8 +674,6 @@ fn cell_entry(slot: Slot, up: bool, cell: Cell) -> Option<Entry> {
     Some(match (slot, cell) {
         (Slot::Tool(item), Cell::Tool(index)) => Entry::Column { item, up, index },
         (Slot::Tool(item), Cell::Add) => Entry::ColumnAdd { item, up },
-        (Slot::Tool(item), Cell::Offer(tool)) => Entry::Offer { tool, to: AddTo::Column { item, up } },
-        (Slot::Add(right), Cell::Offer(tool)) => Entry::Offer { tool, to: AddTo::End { right } },
         _ => return None,
     })
 }
@@ -739,9 +730,6 @@ struct Editor {
     /// The motion of the "+" at the left end of the row, the one at its right end, and Reset's.
     extras: [Motion; 3],
     carried: Option<Carried>,
-    /// The column whose "+" the hand has reached (its item, and `true` for the up column): the
-    /// palette shows past the "+" while it is there.
-    extended: Option<(usize, bool)>,
     /// The trigger counts as held ([`TRIGGER_ON`] and [`TRIGGER_OFF`] apart).
     trigger: bool,
     /// The trigger or the arc's button was held last frame, and the button that takes out. Both
@@ -1206,15 +1194,14 @@ impl ToolArc {
         self.edit.as_ref().is_some_and(|e| e.changed)
     }
 
-    /// The command `entry` shows: a row item's, an entry's of its columns, or a tool a "+"
-    /// offers. `None` for a "+", Reset, or a place the arc does not have.
+    /// The command `entry` shows: a row item's or an entry's of its columns. `None` for a "+",
+    /// Reset, or a place the arc does not have.
     pub fn tool_of(&self, entry: Entry) -> Option<&str> {
         match entry {
             Entry::Item(i) => self.items.get(i).map(|item| item.id.as_str()),
             Entry::Column { item, up, index } => {
                 self.items.get(item).and_then(|item| if up { &item.up } else { &item.down }.get(index)).map(String::as_str)
             }
-            Entry::Offer { tool, .. } => self.palette().get(tool).map(String::as_str),
             Entry::Add { .. } | Entry::ColumnAdd { .. } | Entry::Reset => None,
         }
     }
@@ -1240,7 +1227,6 @@ impl ToolArc {
             stock_focus,
             extras: [Motion::born(0.0, born), Motion::born((n + 1) as f64, born), Motion::born((n + 2) as f64, born)],
             carried: None,
-            extended: None,
             trigger: false,
             grab_was: true,
             remove_was: true,
@@ -1287,15 +1273,6 @@ impl ToolArc {
         if let Some(edit) = self.edit.as_mut() {
             (edit.picking, edit.asked) = (None, false);
         }
-    }
-
-    /// The tool `id` chosen in the open picker added where its "+" stands (as a palette pick
-    /// adds it), and the picker closed. Whether it was added.
-    pub fn add_picked(&mut self, id: &str) -> bool {
-        let Some(to) = self.picking() else { return false };
-        self.end_picking();
-        let Some(tool) = self.palette().iter().position(|t| t == id) else { return false };
-        self.add(tool, to)
     }
 
     /// The tool `id` picked up from the picker dropped on the "+" that adds `to` a place (the one
@@ -1618,15 +1595,13 @@ impl ToolArc {
 
     /// The cards of the up column (`up`) or the down column of `slot`.
     fn cells(&self, slot: Slot, up: bool) -> Vec<Cell> {
-        let row_offers = if matches!(slot, Slot::Add(_)) { self.row_offers() } else { Vec::new() };
-        self.cells_with(slot, up, &row_offers)
+        self.cells_with(slot, up)
     }
 
-    /// [`ToolArc::cells`], with `row_offers` what the row's "+"s offer
-    /// ([`ToolArc::row_offers`]). A tool's column holds its entries and, while arranged and not
-    /// full, its "+". A "+" offers its tools in a picker window of the host's
-    /// ([`ToolArc::take_ask`]), not in columns, so the row's "+"s have none.
-    fn cells_with(&self, slot: Slot, up: bool, _row_offers: &[usize]) -> Vec<Cell> {
+    /// What [`ToolArc::cells`] gives. A tool's column holds its entries and, while arranged and not
+    /// full, its "+". A "+" offers its tools in a picker window of the host's ([`ToolArc::take_ask`]), not in
+    /// columns, so the row's "+"s have none.
+    fn cells_with(&self, slot: Slot, up: bool) -> Vec<Cell> {
         match slot {
             Slot::Tool(i) => {
                 let Some(item) = self.items.get(i) else { return Vec::new() };
@@ -1887,15 +1862,6 @@ impl ToolArc {
                 self.row.level = None;
             }
         }
-        // The palette shows past a column's "+" once the hand reaches the "+", and goes as it
-        // comes back down to the column's tools.
-        let reached = match (slot, self.row.pick) {
-            (Some(Slot::Tool(i)), Some((_, up, index))) => self.items.get(i).filter(|item| index >= shown_len(item, up)).map(|_| (i, up)),
-            _ => None,
-        };
-        if let Some(edit) = self.edit.as_mut() {
-            edit.extended = reached;
-        }
     }
 
     /// A tool carried along the row follows the hand among the tools; it would drop at the place
@@ -1978,12 +1944,11 @@ impl ToolArc {
         let hovered = (open && !matches!(carried, Some(Carried::Row { .. }))).then_some(self.row.hovered);
         let column = if open { self.row.pick } else { None };
         let (centre, open_time, column_shift) = (self.row.centre, self.row.open_time, self.row.column_shift);
-        let row_offers = self.row_offers();
         // Each place's slot, where it goes along the row, and how many cards its columns have.
         let plan: Vec<(Slot, f64, [usize; 2])> = (0..self.places())
             .filter_map(|p| {
                 let slot = self.slot(p)?;
-                let lens = [true, false].map(|up| self.cells_with(slot, up, &row_offers).len());
+                let lens = [true, false].map(|up| self.cells_with(slot, up).len());
                 Some((slot, self.target(p, slot, carried), lens))
             })
             .collect();
@@ -2114,7 +2079,7 @@ impl ToolArc {
                 if c.appear <= 0.0 && !active {
                     continue;
                 }
-                let cells = self.cells_with(slot, up, &row_offers);
+                let cells = self.cells_with(slot, up);
                 let dir = if up { 1.0 } else { -1.0 };
                 // The entries grow one after another from the row out, each in full once open.
                 let spread = 1.0 + COLUMN_STAGGER * c.hover.len().saturating_sub(1).max(2) as f64;
@@ -2193,14 +2158,13 @@ impl ToolArc {
     }
 
     /// The trigger or the arc's button pressed while arranged, on what the hand is on: a tool is
-    /// picked up, a tool a "+" offers is added there, Reset puts the tab's own layout back.
-    /// Whether anything was done.
+    /// picked up, a "+" opens its tool picker, Reset puts the tab's own layout back. Whether
+    /// anything was done.
     fn press(&mut self) -> bool {
         let Some(entry) = self.hovered() else { return false };
         let carried = match entry {
             Entry::Item(from) => Carried::Row { from, to: from },
             Entry::Column { item, up, index } => Carried::Column { item, from_up: up, from: index, up, to: index, level: index as f64 },
-            Entry::Offer { tool, to } => return self.add(tool, to),
             Entry::Reset => return self.reset(),
             // A "+" with room opens its tool picker.
             Entry::Add { right } => return self.ask(AddTo::End { right }),
@@ -2208,7 +2172,6 @@ impl ToolArc {
         };
         if let Some(edit) = self.edit.as_mut() {
             edit.carried = Some(carried);
-            edit.extended = None;
         }
         true
     }
@@ -2249,7 +2212,6 @@ impl ToolArc {
             }
         }
         if let Some(edit) = self.edit.as_mut() {
-            edit.extended = None;
             edit.changed = true;
         }
         true
@@ -2283,7 +2245,6 @@ impl ToolArc {
         };
         if done && let Some(edit) = self.edit.as_mut() {
             edit.carried = None;
-            edit.extended = None;
             edit.changed = true;
         }
         done
@@ -2338,7 +2299,6 @@ impl ToolArc {
         };
         if let Some(edit) = self.edit.as_mut() {
             edit.changed |= moved;
-            edit.extended = None;
         }
         true
     }
@@ -2362,7 +2322,6 @@ impl ToolArc {
         self.row.pick = None;
         if let Some(edit) = self.edit.as_mut() {
             edit.carried = None;
-            edit.extended = None;
             edit.changed = true;
         }
         true
@@ -4328,46 +4287,13 @@ mod tests {
         }
     }
 
-    /// Each "+" at an end of the row offers the palette's tools not in the row, the first half
-    /// above it and the rest below. Raised to one, the trigger adds it at the right end with a
-    /// pulse and the "+" stays in front of the hand; the arc's button at the "+" on the left adds
-    /// one at the left end, the tool the arc opens on staying the same.
+    /// The hand at the right end of the arranged row is on the "+" there.
     #[test]
-    fn a_plus_at_an_end_of_the_row_adds_a_tool_of_the_palette_there() {
+    fn the_hand_at_the_right_end_of_the_row_is_on_its_plus() {
         let mut arc = pinned();
         let right = at_place(&arc, 6.0, 0.0);
         assert!(carry(&mut arc, HAND, right, 0.5, NONE).is_empty());
         assert_eq!(arc.hovered(), Some(Entry::Add { right: true }));
-        // p0 p1 p2 above, p3 p4 p5 below.
-        let raised = add(right, [0.0, level_with(1), 0.0]);
-        carry(&mut arc, right, raised, 0.5, NONE);
-        let offer = arc.hovered().expect("an offer");
-        assert_eq!(offer, Entry::Offer { tool: 6, to: AddTo::End { right: true } });
-        assert_eq!(arc.tool_of(offer), Some("p1"));
-        assert_eq!(column_cards(&arc, 0, true).len(), 0, "no tool's column");
-        let offered: Vec<&str> = arc.cards().iter().filter(|c| matches!(c.entry, Entry::Offer { .. })).filter_map(|c| arc.tool_of(c.entry)).collect();
-        assert_eq!(offered, ["p0", "p1", "p2"]);
-        assert_eq!(frame(&mut arc, raised, 0.5, false, false), Some(EDIT_PULSE));
-        assert_eq!(frame(&mut arc, raised, 0.0, false, false), None);
-        assert_eq!(ids(arc.items()), ["t0", "t1", "t2", "t3", "t4", "p1"]);
-        assert!(arc.changed() && arc.focus() == 2);
-        carry(&mut arc, raised, right, 0.5, NONE);
-        assert_eq!(arc.hovered(), Some(Entry::Add { right: true }), "the \"+\" stays in front of the hand");
-        let lowered = add(right, [0.0, -level_with(0), 0.0]);
-        carry(&mut arc, right, lowered, 0.5, NONE);
-        assert_eq!(arc.hovered().and_then(|e| arc.tool_of(e)), Some("p4"), "p0 p2 p3 above now, p4 p5 below");
-
-        let left = at_place(&arc, 0.0, 0.0);
-        carry(&mut arc, lowered, left, 0.8, NONE);
-        assert_eq!(arc.hovered(), Some(Entry::Add { right: false }));
-        let raised = add(left, [0.0, level_with(0), 0.0]);
-        carry(&mut arc, left, raised, 0.5, NONE);
-        assert_eq!(arc.hovered().and_then(|e| arc.tool_of(e)), Some("p0"));
-        assert_eq!(frame(&mut arc, raised, 0.0, true, false), Some(EDIT_PULSE), "the arc's button adds as the trigger does");
-        assert_eq!(ids(arc.items()), ["p0", "t0", "t1", "t2", "t3", "t4", "p1"]);
-        assert_eq!(arc.focus(), 3, "still t2");
-        carry(&mut arc, raised, left, 0.5, (0.0, true, false));
-        assert_eq!(arc.hovered(), Some(Entry::Add { right: false }), "the \"+\" stays in front of the hand");
     }
 
     /// A full row's "+"s offer nothing and are marked spent; so is a column's "+" once every tool
@@ -4527,11 +4453,9 @@ mod tests {
         assert_eq!(ids(two.items()), ["t1"]);
     }
 
-    /// Each column has a small "+" past its entries; raised to it, the palette shows past it (the
-    /// tools not in that column, nor its item), and the one taken goes at the column's end. Back
-    /// down at the column's entries, the palette goes.
+    /// Each column has a small "+" past its entries, which the hand raised to it is on.
     #[test]
-    fn a_columns_plus_adds_a_tool_of_the_palette_at_its_end() {
+    fn a_column_has_a_small_plus_past_its_entries() {
         let mut arc = pinned();
         let plus = hand([0.0, level_with(3), 0.0]);
         carry(&mut arc, HAND, plus, 0.5, NONE);
@@ -4539,20 +4463,6 @@ mod tests {
         let small = card(&arc, Entry::ColumnAdd { item: 2, up: true });
         assert!((small.scale - COLUMN_GROWTH * COLUMN_CARD_SIZE / CARD_SIZE * ADD_SIZE).abs() < 1e-3, "smaller: {small:?}");
         assert!(!small.marks.outlined && !small.marks.spent);
-        let offer = hand([0.0, level_with(4), 0.0]);
-        carry(&mut arc, plus, offer, 0.5, NONE);
-        let offered = arc.hovered().expect("an offer");
-        assert_eq!(offered, Entry::Offer { tool: 0, to: AddTo::Column { item: 2, up: true } });
-        let into = AddTo::Column { item: 2, up: true };
-        let shown: Vec<&str> =
-            arc.cards().iter().filter(|c| matches!(c.entry, Entry::Offer { to, .. } if to == into)).filter_map(|c| arc.tool_of(c.entry)).collect();
-        assert_eq!(shown, ["t0", "t1", "t3", "t4", "p0", "p1", "p2", "p3", "p4", "p5"], "not t2 itself");
-        assert_eq!(frame(&mut arc, offer, 0.2, false, false), Some(EDIT_PULSE));
-        assert_eq!(arc.items()[2].up, ["t2.up0", "t2.up1", "t2.up2", "t0"]);
-        carry(&mut arc, offer, hand([0.0, level_with(1), 0.0]), 0.5, NONE);
-        assert_eq!(arc.hovered(), Some(Column { item: 2, up: true, index: 1 }));
-        let column = arc.cards().iter().filter(|c| matches!(c.place, Place::Column { up: true, .. })).count();
-        assert_eq!(column, 5, "four entries and the \"+\": the palette went");
     }
 
     /// Reset puts the tab's own layout back with a pulse, the arc opening on the same tool, and

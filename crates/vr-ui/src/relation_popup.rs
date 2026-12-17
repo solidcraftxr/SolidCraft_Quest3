@@ -59,8 +59,8 @@ const MIDDLE: f64 = 0.3;
 /// How fast the list grows as it opens (a share of what is left, each second).
 const GROW_RATE: f64 = 22.0;
 
-/// The most relations the list shows (`vr_sketch_draw::RELATIONS`).
-pub(crate) const ICONS: usize = bridge::RELATIONS.len();
+/// The most relations the list shows (`vr_sketch_draw::OFFERED`: Normal/Construction too).
+pub(crate) const ICONS: usize = bridge::OFFERED;
 
 /// How many boards the list has: its ground, its icons, the frame and the name.
 pub(crate) const SLOTS: usize = ICONS + 3;
@@ -211,7 +211,7 @@ impl Popup {
         let ground = egui::Color32::from_rgb((packed >> 16) as u8, (packed >> 8) as u8, packed as u8);
         let alpha = (solidcraft_vr::tune!(POPUP_GROUND_ALPHA).clamp(0.0, 1.0) * 255.0).round() as u8;
         let ratio_tenths = (wide / tall * 10.0).round().clamp(10.0, 200.0) as u32;
-        put(0, board(String::new(), place.at, tall, sign::Look::Ground { ratio_tenths, alpha }, ground));
+        put(0, board(String::new(), place.at, tall, sign::Look::Ground { ratio_tenths, alpha, feather: 0, ends: 100 }, ground));
         // The icons, each in its own slot whatever the row is slid to.
         for (i, cmd) in self.list.iter().enumerate() {
             let across = i as f64 - self.shown;

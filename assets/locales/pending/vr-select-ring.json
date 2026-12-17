@@ -1,0 +1,10 @@
+{
+  "en": {
+    "vr.context_double_tap": "Double press selects the whole shape or chain within (s, 0 = off)",
+    "vr.context_select_hold": "Select tool: keeps hold this many times its reach",
+    "vr.context_select_reach": "Select tool: how far round its point it picks (m)",
+    "vr.context_select_ring": "Select tool: circle showing its reach",
+    "vr.context_select_ring_opacity": "Select tool: circle's opacity",
+    "vr.context_select_ring_width": "Select tool: circle's line width"
+  }
+}

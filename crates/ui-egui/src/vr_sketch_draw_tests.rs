@@ -96,7 +96,7 @@ fn the_drawn_point_snaps_onto_the_sketchs_points_and_curves() {
     assert!(draw::place(&mut h.app).unwrap().made());
     draw::stop(&mut h.app);
     let mut model = draw::ModelSnaps::default();
-    model.refresh(&h.app);
+    model.refresh(&h.app, true);
     let kind = |at: [f64; 3]| snap_at(&h, &model, at, None).map(|s| (s.kind, s.world, s.id));
     let (k, w, id) = kind([5.9, 2.9, 5.0]).unwrap();
     assert!(k == draw::SnapKind::End && close(w, [5.0, 2.0, 5.0], 1e-6) && id.is_some(), "{k:?} {w:?} {id:?}");
@@ -136,7 +136,7 @@ fn the_drawn_point_snaps_onto_model_geometry_in_the_sketchs_plane() {
     h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
     h.settle();
     let mut model = draw::ModelSnaps::default();
-    model.refresh(&h.app);
+    model.refresh(&h.app, true);
     let (points, edges) = model.counts();
     assert!(points >= 8 && edges == 4, "the bottom face's four corners and four middles, and its edges: {points} {edges}");
     let corner = snap_at(&h, &model, [10.9, 5.7, 0.0], None).unwrap();
@@ -156,7 +156,7 @@ fn the_drawn_point_snaps_onto_model_geometry_in_the_sketchs_plane() {
     assert_eq!(snap_at(&h, &model, off(2.5), Some(&corner)), None, "let go");
     // Worked out again only for another state of the design.
     let before = model.counts();
-    model.refresh(&h.app);
+    model.refresh(&h.app, true);
     assert_eq!(model.counts(), before);
 }
 
@@ -172,7 +172,7 @@ fn the_snapping_answers_as_before_and_an_unmoved_ray_from_what_it_kept() {
     h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
     h.settle();
     let mut kept = draw::ModelSnaps::default();
-    kept.refresh(&h.app);
+    kept.refresh(&h.app, true);
     let corner = snap_at(&h, &kept, [10.9, 5.7, 0.0], None);
     let off = [10.0 + 100.0 * 2f64.to_radians().tan() * 0.6, 5.0 + 100.0 * 2f64.to_radians().tan() * 0.8, 0.0];
     let path: [([f64; 3], Option<&draw::Snap>); 9] = [
@@ -188,7 +188,7 @@ fn the_snapping_answers_as_before_and_an_unmoved_ray_from_what_it_kept() {
     ];
     for (at, held) in path {
         let mut fresh = draw::ModelSnaps::default();
-        fresh.refresh(&h.app);
+        fresh.refresh(&h.app, true);
         assert_eq!(snap_at(&h, &kept, at, held), snap_at(&h, &fresh, at, held), "at {at:?}");
     }
     // The same ray again: nothing measured.

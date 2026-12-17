@@ -197,7 +197,6 @@ pub struct Grid {
     pub row_pitch: f64,
     pub pad: f64,
     pub tab_height: f64,
-    pub tab_rows: usize,
     /// The tabs, unscrolled, and how wide their row is in all.
     pub tabs: Vec<TabPlace>,
     pub tabs_wide: f64,
@@ -249,14 +248,13 @@ impl Grid {
             x += w + gap;
         }
         let tabs_wide = (x - gap).max(0.0);
-        let tab_rows = 1;
         let height = 3.0 * pad + tab_height + rows as f64 * row_pitch;
         let top = height * 0.5 - 2.0 * pad - tab_height;
         let tabs = placed
             .into_iter()
             .map(|(x, w, label)| TabPlace { at: [-width * 0.5 + pad + x + w * 0.5, height * 0.5 - pad - 0.5 * tab_height], width: w, label })
             .collect();
-        Grid { columns, rows, pitch, row_pitch, pad, tab_height, tab_rows, tabs, tabs_wide, width, height, top }
+        Grid { columns, rows, pitch, row_pitch, pad, tab_height, tabs, tabs_wide, width, height, top }
     }
 
     /// The width the tab row has to show its tabs in.

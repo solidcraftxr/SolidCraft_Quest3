@@ -14,8 +14,8 @@
 //!   level), so small sizes can be set by hand.
 //! - **The tool carousel.** Over the right stick the drawing tools stand in a row that fades out
 //!   toward its ends, the kind of shape the stick's left and right go to either side of the
-//!   current tool, its other ways of drawing peeking out above and below ([`carousel_frame`],
-//!   [`carousel_spot`]), sliding to its new place when the tool changes ([`slide_left`]).
+//!   current tool, its other ways of drawing peeking out above and below, sliding to its new
+//!   place when the tool changes ([`slide_left`]).
 //!
 //! Points here are in the sketch's own plane (millimetres, its x and y), the carousel's in the
 //! room (metres).
@@ -431,32 +431,14 @@ pub fn next_tool<'a>(cycle: &[&'a str], current: &str, forward: bool) -> Option<
     cycle.get(k).copied()
 }
 
-/// The tool carousel over the right stick, along its row (the kinds of shape, left and right of
-/// the middle one): how far from the middle each place is (in sizes of the middle icon, the middle
-/// first, then the first and the second place each side), how big an icon there is (a share of
-/// the middle one's size) and how much of its colour it keeps (the rest greyed toward the card's).
-/// First guesses, to tune in the headset.
-const ROW_AT: [f64; 3] = [0.0, 1.05, 1.85];
-const ROW_SIZE: [f64; 3] = [1.0, 0.7, 0.45];
-const ROW_FADE: [f64; 3] = [1.0, 0.45, 0.12];
-
 /// How many places from the middle the row shows (either way): an icon fades out on its way
 /// there, and nothing past it is drawn.
 pub const CAROUSEL_REACH: f64 = 2.5;
 
-/// The middle kind's other ways of drawing it, above and below the middle icon: how far up or down
-/// (middle sizes), how far back behind it (so the middle one hides part of them and they peek
-/// out), how big and how much of their colour. Past [`PEEK_REACH`] places nothing is drawn.
-const PEEK_AT: f64 = 0.62;
-const PEEK_BACK: f64 = 0.5;
-const PEEK_SIZE: f64 = 0.6;
-const PEEK_FADE: f64 = 0.3;
-const PEEK_REACH: f64 = 1.5;
-
 /// How long the carousel slides to its new place when the tool changes (seconds).
 pub const CAROUSEL_SLIDE_SECONDS: f64 = 0.12;
 
-/// One place of the tool carousel ([`carousel_spot`]): where its icon's middle is from the
+/// One place of the tool carousel: where its icon's middle is from the
 /// carousel's (its right, its up and its out toward the eye, in sizes of the middle icon), how big
 /// it is (a share of the middle one's size) and how much of its colour it keeps (0 to 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -464,49 +446,6 @@ pub struct Spot {
     pub at: [f64; 3],
     pub size: f64,
     pub fade: f64,
-}
-
-/// `table` (the middle, one place out, two places out) at `x` places out, on between them in
-/// straight steps; from two places out to `reach` the last step goes on for `at`, while a size or
-/// a fade (`to_nothing`) goes to nothing there.
-fn along(table: [f64; 3], x: f64, reach: f64, to_nothing: bool) -> f64 {
-    let x = x.abs();
-    let [a, b, c] = table;
-    if x <= 1.0 {
-        a + (b - a) * x
-    } else if x <= 2.0 {
-        b + (c - b) * (x - 1.0)
-    } else if to_nothing {
-        c * (1.0 - (x - 2.0) / (reach - 2.0).max(1e-9)).max(0.0)
-    } else {
-        c + (c - b) * (x - 2.0)
-    }
-}
-
-/// The place `across` places right of the carousel's middle (left, below nothing) and `down`
-/// places below it (up, below nothing), places in between too (as it slides): along the row the
-/// icons shrink and fade toward its ends; up and down, the middle kind's other ways peek out from
-/// behind the middle icon, small and faded. `None` past the row's [`CAROUSEL_REACH`] or the
-/// peeks' reach, and for a number that is not one.
-pub fn carousel_spot(across: f64, down: f64) -> Option<Spot> {
-    if !(across.is_finite() && down.is_finite()) || across.abs() > crate::tune!(CAROUSEL_REACH) || down.abs() > crate::tune!(PEEK_REACH) {
-        return None;
-    }
-    let x = across.abs();
-    let y = down.abs();
-    // Up and down: on to the peek's place in one step, then fading out to the reach.
-    let (rise, back, size, fade) = if y <= 1.0 {
-        (crate::tune!(PEEK_AT) * y, crate::tune!(PEEK_BACK) * y, 1.0 + (crate::tune!(PEEK_SIZE) - 1.0) * y, 1.0 + (crate::tune!(PEEK_FADE) - 1.0) * y)
-    } else {
-        let out = (1.0 - (y - 1.0) / (crate::tune!(PEEK_REACH) - 1.0)).max(0.0);
-        (crate::tune!(PEEK_AT) * y, crate::tune!(PEEK_BACK), crate::tune!(PEEK_SIZE) * out, crate::tune!(PEEK_FADE) * out)
-    };
-    let spot = Spot {
-        at: [across.signum() * along(ROW_AT, x, crate::tune!(CAROUSEL_REACH), false), -down.signum() * rise, -back],
-        size: along(ROW_SIZE, x, crate::tune!(CAROUSEL_REACH), true) * size,
-        fade: along(ROW_FADE, x, crate::tune!(CAROUSEL_REACH), true) * fade,
-    };
-    (spot.size > 1e-6).then_some(spot)
 }
 
 /// How many places the carousel still has to slide, `since` seconds after it moved one: one at
@@ -536,10 +475,8 @@ pub const RING_FAR_STEP: f64 = 0.8;
 pub const RING_FAR_SHARE: f64 = 0.27;
 pub const RING_FOCUS_SECONDS: f64 = 0.15;
 
-/// The front tool's other ways of drawing: the dots' size (metres), and how much of their colour
-/// they keep while the stick's forward and back pick nothing (they size the grab sphere then).
+/// The front tool's other ways of drawing: the dots' size (metres).
 pub const RING_DOT_SIZE: f64 = 0.004;
-pub const RING_DOT_ASLEEP: f64 = 0.35;
 
 /// The ring's shape, as the settings have it: its radius from the centre point (metres), the
 /// angle between its outermost places' middles (degrees), and how far from the front place each
@@ -626,29 +563,6 @@ pub fn variant_left(since: f64) -> f64 {
         return 0.0;
     }
     (1.0 - since.max(0.0) / crate::tune!(VARIANT_SECONDS).max(1e-3)).powi(2)
-}
-
-/// How much of its colour a variant dot keeps while the stick's forward and back pick nothing.
-pub fn ring_dot_asleep() -> f64 {
-    crate::tune!(RING_DOT_ASLEEP).clamp(0.0, 1.0)
-}
-
-/// Where the tool carousel stands over a stick at `stick` (the room, metres), whose controller's
-/// right, up and forward are `axes`: `lift` along its up and `ahead` along its forward. Its own
-/// axes face the eye at `head`: its out toward it, its right the controller's right across the
-/// line of sight (so the stick's left and right are the carousel's), its up across both. Without
-/// a head (or with it at the carousel) its out is the controller's back. `None` for a place or axes
-/// that are not numbers, or a right along the line of sight.
-pub fn carousel_frame(stick: [f64; 3], axes: [[f64; 3]; 3], head: Option<[f64; 3]>, lift: f64, ahead: f64) -> Option<([f64; 3], [[f64; 3]; 3])> {
-    let [right, up, forward] = axes;
-    let middle = [0, 1, 2].map(|k| stick[k] + up[k] * lift + forward[k] * ahead);
-    if !crate::vector::finite(middle) {
-        return None;
-    }
-    let out = head.and_then(|h| unit(sub(h, middle))).or_else(|| unit(forward.map(|v| -v)))?;
-    let across = unit(sub(right, crate::vector::scale(out, dot(right, out))))?;
-    let up = crate::vector::cross(out, across);
-    Some((middle, [across, up, out]))
 }
 
 #[cfg(test)]
@@ -854,41 +768,6 @@ mod tests {
         assert_eq!(next_tool(&[], "a", true), None);
     }
 
-    /// Along the carousel's row the icons shrink and fade toward its ends, the same each side,
-    /// one after another without overlapping, and nothing past its reach; the ways of drawing
-    /// above and below stand behind the middle one, smaller and fainter, and fade out past one
-    /// place; between places (sliding) everything goes on smoothly.
-    #[test]
-    fn the_carousel_fades_toward_its_edges_and_its_ways_peek_from_behind() {
-        let middle = carousel_spot(0.0, 0.0).unwrap();
-        assert_eq!((middle.size, middle.fade), (1.0, 1.0));
-        assert!(middle.at.iter().all(|v| v.abs() < 1e-12));
-        let mut last = middle;
-        for step in 1..=9 {
-            let x = f64::from(step) * 0.25;
-            let (right, left) = (carousel_spot(x, 0.0).unwrap(), carousel_spot(-x, 0.0).unwrap());
-            assert!(right.size < last.size && right.fade < last.fade && right.at[0] > last.at[0], "{x}: {right:?}");
-            assert!(near(left.at[0], -right.at[0]) && near(left.size, right.size) && near(left.fade, right.fade));
-            last = right;
-        }
-        for k in [1.0, 2.0] {
-            let (inner, outer) = (carousel_spot(k - 1.0, 0.0).unwrap(), carousel_spot(k, 0.0).unwrap());
-            assert!(outer.at[0] - inner.at[0] > (outer.size + inner.size) * 0.5, "a gap between places {} and {k}", k - 1.0);
-        }
-        assert!(carousel_spot(CAROUSEL_REACH + 0.01, 0.0).is_none() && carousel_spot(-3.0, 0.0).is_none());
-        assert!(carousel_spot(CAROUSEL_REACH - 0.01, 0.0).is_some_and(|s| s.size < 0.05));
-        let (above, below) = (carousel_spot(0.0, -1.0).unwrap(), carousel_spot(0.0, 1.0).unwrap());
-        assert!(above.at[1] > 0.0 && below.at[1] < 0.0 && near(above.at[1], -below.at[1]));
-        assert!(above.at[2] < 0.0 && near(above.at[2], below.at[2]), "behind the middle");
-        assert!(above.size < 1.0 && above.fade < 0.5);
-        // Peeking: it reaches past the middle icon's top, its lower part behind it.
-        assert!(above.at[1] - above.size * 0.5 < 0.5 && above.at[1] + above.size * 0.5 > 0.5);
-        assert!(carousel_spot(0.0, 1.4).is_some_and(|s| s.size < below.size) && carousel_spot(0.0, 1.6).is_none());
-        // A peek beside the middle (the carousel sliding across) shrinks as the middle one does.
-        assert!(carousel_spot(0.5, 1.0).unwrap().size < below.size);
-        assert!(carousel_spot(f64::NAN, 0.0).is_none() && carousel_spot(0.0, f64::INFINITY).is_none());
-    }
-
     /// The carousel slides one place at once and settles in its time, quick at first.
     #[test]
     fn the_carousel_slides_into_place() {
@@ -898,27 +777,5 @@ mod tests {
         assert!(half > 0.0 && half < 0.5, "{half}");
         assert_eq!(slide_left(CAROUSEL_SLIDE_SECONDS), 0.0);
         assert_eq!(slide_left(f64::NAN), 0.0);
-    }
-
-    /// The carousel stands over the stick and a little ahead, facing the eye, its row along the
-    /// controller's right across the line of sight, its axes square and right-handed.
-    #[test]
-    fn the_carousel_stands_over_the_stick_facing_the_eye() {
-        let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
-        let head = [0.0, 0.4, 0.4];
-        let (middle, [right, up, out]) = carousel_frame([0.0; 3], axes, Some(head), 0.03, 0.01).unwrap();
-        assert!(near(middle[1], 0.03) && near(middle[2], -0.01));
-        assert!(dot(out, unit(sub(head, middle)).unwrap()) > 1.0 - 1e-9, "facing the eye");
-        assert!(dot(right, [1.0, 0.0, 0.0]) > 0.99, "the controller's right");
-        for (a, b) in [(right, up), (up, out), (out, right)] {
-            assert!(dot(a, b).abs() < 1e-9);
-        }
-        assert!(dot(crate::vector::cross(right, up), out) > 1.0 - 1e-9, "right-handed");
-        // No head: facing back along the controller.
-        let (_, [_, _, back]) = carousel_frame([0.0; 3], axes, None, 0.03, 0.01).unwrap();
-        assert!(dot(back, [0.0, 0.0, 1.0]) > 1.0 - 1e-9);
-        assert!(carousel_frame([f64::NAN, 0.0, 0.0], axes, Some(head), 0.03, 0.01).is_none());
-        // The eye straight along the controller's right: no row across it.
-        assert!(carousel_frame([0.0; 3], axes, Some([5.0, 0.03, -0.01]), 0.03, 0.01).is_none());
     }
 }

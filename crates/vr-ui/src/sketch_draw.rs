@@ -62,15 +62,10 @@
 //!   construction geometry), a line under way becoming one too. Any other tool picked (by the
 //!   stick, the left X and Y, or started elsewhere) turns the mode off again, and so does the
 //!   sketch closing. The Line with the mode on from elsewhere shows as the construction line.
-//! - **The relation list.** While the selection fits a relation (`vr_sketch_draw::relations`, the
-//!   A-menu's Sketch selection context's filter) and no shape is held or under way, the tool ring
-//!   lists the relations instead ([`SketchDraw::relating`]), as it lists the tools: offered anew
-//!   (or others as the selection changes) they pop out to show what is on offer, the one in front
-//!   named on the ring's label, and draw back in to it after [`CAROUSEL_AWAKE_SECONDS`]; left and
-//!   right pick one (it only comes to the front) and pop them out again. While they are out the
-//!   right A applies the one in front to the selection ([`SketchDraw::apply_relation`]; drawn
-//!   back in, A opens the A-menu as ever), the selection kept so another can follow. Up and down
-//!   size the grab sphere meanwhile; nothing peeks above or below.
+//! - **Relations are not the ring's.** With a selection that fits one, the right A held lays
+//!   them in a row on the sketch (`relation_row`) and a tap of it lists them at the laser
+//!   (`relation_popup`); the ring lists the drawing tools whatever is selected. (Until
+//!   2026-12-16 the ring listed the relations then, the stick's left and right picking one.)
 //! - **The readout** inside the right controller says the tool and the shape's sizes, and the
 //!   level while the left hand snaps or fine-tunes ([`SketchDraw::readout`]).
 //!
@@ -98,6 +93,24 @@ const RIGHT: usize = 1;
 /// The readout at the controller is written again at most this often (seconds): its picture is
 /// painted anew each time its words change.
 const READOUT_EVERY: f64 = 0.1;
+
+/// Whether the Line tool's line at a set angle (said, with its length not set) ends level or
+/// plumb with the point the laser is snapped onto (over 0.5), and not as far from its start as
+/// the pointer is: the laser on a corner elsewhere gives the line that corner's height or its
+/// place across (`vr_sketch_draw::align_angle`). A guide runs from that point to the line's end.
+pub(crate) const ANGLE_ALIGN: f64 = 1.0;
+
+/// Whether the Line tool's line at a set angle runs either way along that angle (over 0.5): to
+/// the side of its start the laser is on, ending where the laser is along it, so a line set to
+/// 30° is drawn up to the right or down to the left (`vr_sketch_draw::angle_both_ways`). Off, it
+/// runs the angle's own way only, as long as the laser is far from its start.
+pub(crate) const ANGLE_BOTH_WAYS: f64 = 1.0;
+
+/// The sides a polygon has until the left stick changes them (SolidCraft's own number), and
+/// the fewest and the most it takes.
+const SIDES: u32 = 6;
+const SIDES_LEAST: u32 = 3;
+const SIDES_MOST: u32 = 200;
 
 /// How far (degrees) the ray must sweep off where the trigger went down on a face or a plane,
 /// with nothing open, before the drag opens a sketch there: wider than a click's
@@ -131,6 +144,13 @@ pub(crate) const SNAP_CURVE_DEGREES: f64 = 1.0;
 /// What the point is snapped to holds it to this many times its reach, so a hand at rest does
 /// not flicker on and off it.
 const SNAP_HOLD: f64 = 1.5;
+
+/// A switch for measuring, live (above 0.5 on, as by default): while a drag or a value's change
+/// follows the hand ([`SketchDraw::hold_relations`]), the relations the selection fits are kept
+/// as they were found before it. The design changes on every frame of it, and what is asked for
+/// during it is applied only once it has ended, on a list found again then. Off, they are found
+/// again on every such frame, as before.
+const RELATIONS_REST: f64 = 1.0;
 
 /// With the left hand snapping to the grid, the Line tool's line keeps to whole steps of this
 /// many degrees from the sketch's X at the normal level, three times it at the large level and a
@@ -169,17 +189,11 @@ const CLICKS_ONLY: f64 = 1.0;
 /// awake as long, the right A applying the one in the middle meanwhile. A first guess, to tune.
 pub(crate) const CAROUSEL_AWAKE_SECONDS: f64 = 2.0;
 
-/// When the carousel turns from the drawing tools to the relations or back, the new list grows
-/// and comes to its colour over this long (seconds), from this share of its size.
+/// When the left trigger's hold puts the Dimension tool in front of the carousel, it grows and
+/// comes to its colour over this long (seconds), from this share of its size.
 const CAROUSEL_SWITCH_SECONDS: f64 = 0.15;
 const CAROUSEL_SWITCH_FROM: f64 = 0.8;
 
-/// The mark that the right A applies the relation in the middle, while the relation list is
-/// awake: how tall its sign is (metres), and where it stands from the middle icon's middle (its
-/// right, its up and its out toward the eye, in sizes of the middle icon: low on its right side,
-/// before the next relation).
-const HINT_HEIGHT: f64 = 0.008;
-const HINT_AT: [f64; 3] = [0.62, -0.38, 0.25];
 
 /// Awake, the ring's front tool is this much bigger and outlined in the accent this strongly (0
 /// to 1); the others keep their size (out of focus they are see-through instead: the setting).
@@ -306,8 +320,8 @@ impl Trimming {
 /// inside it, its outline solid; to the left: what it touches as well, its outline dashed); the
 /// right A while it is dragged turns it into a dashed path, every curve the path crosses joining
 /// the selection, and back. What was selected stays, so a second drag adds to the first; let go
-/// without a drag, it selects nothing: the selection is cleared. At 0 such a press is a click
-/// as ever.
+/// without a drag, or after a drag that met nothing, it selects nothing: the selection is
+/// cleared (kept while the key that adds to it is held). At 0 such a press is a click as ever.
 pub(crate) const SELECT_STROKE: f64 = 1.0;
 
 /// Whether Select's press on nothing is a selecting stroke ([`SELECT_STROKE`]): not while such
@@ -552,9 +566,6 @@ pub(crate) struct SketchDraw {
     /// When the tool ring's outer tools last popped out of the front one (the frame's time):
     /// they stay out until [`CAROUSEL_AWAKE_SECONDS`] after the last pick, then draw back in.
     out_since: f64,
-    /// That pick was a relation's (the relation list), not a drawing tool's: the carousel is awake
-    /// for the list it was made in only.
-    picked_relation: bool,
     /// Which way the carousel last moved, and when: it slides into place.
     slid: Option<(Direction, f64)>,
     /// The sketch this drawing turned the construction mode on in (the construction line picked):
@@ -579,13 +590,9 @@ pub(crate) struct SketchDraw {
     /// were found for.
     relations: Vec<&'static str>,
     relations_for: Option<(u64, u64, Vec<Sel>)>,
-    /// Whether the carousel showed the relations when last stepped, and since when (the frame's
-    /// time): the new list grows in ([`CAROUSEL_SWITCH_SECONDS`]).
-    relating: bool,
-    relating_since: f64,
-    /// The relations the ring offered when last stepped: offered anew (others, or none before),
-    /// they pop out to show what is on offer.
-    offered: Vec<&'static str>,
+    /// A drag or a value's change follows the hand: the relations found are kept through it
+    /// ([`RELATIONS_REST`]).
+    relations_held: bool,
     level: Level,
     /// The snapping's centre this frame (powers of ten from the normal step).
     centre: i32,
@@ -595,6 +602,17 @@ pub(crate) struct SketchDraw {
     fine: Option<Fine>,
     /// The left X and Y as last read.
     xy: [bool; 2],
+    /// The key that adds to the selection is held ([`SketchDraw::adding`]).
+    adding: bool,
+    /// The number of sides the polygon tools draw with ([`SketchDraw::sides_step`]): every
+    /// polygon from here on, whichever of them draws it. And whether the stick changed it since
+    /// the polygon under way last took it.
+    sides: u32,
+    sides_changed: bool,
+    /// How a slanted line at a set angle ends with the point snapped onto, once the left stick
+    /// chose ([`SketchDraw::align_toggle`]): level with it (`true`) or plumb. `None`: whichever
+    /// is nearer the point. For the shape under way.
+    align_level: Option<bool>,
     /// The right Select and B and the left Select as the drawing reads them (its own state, which
     /// a button taken from the others, reset for them, does not reset).
     right_select: Button,
@@ -685,7 +703,6 @@ impl Default for SketchDraw {
             variants: [0; bridge::FAMILIES.len()],
             picked_at: f64::NEG_INFINITY,
             out_since: f64::NEG_INFINITY,
-            picked_relation: false,
             slid: None,
             construction_in: None,
             none: false,
@@ -696,15 +713,17 @@ impl Default for SketchDraw {
             applied_on: Vec::new(),
             relations: Vec::new(),
             relations_for: None,
-            relating: false,
-            relating_since: f64::NEG_INFINITY,
-            offered: Vec::new(),
+            relations_held: false,
             level: Level::Normal,
             centre: 0,
             snap_button: Button::default(),
             snap: false,
             fine: None,
             xy: [false; 2],
+            adding: false,
+            sides: SIDES,
+            sides_changed: false,
+            align_level: None,
             right_select: Button::default(),
             right_back: Button::default(),
             left_select: Button::default(),
@@ -790,26 +809,22 @@ impl SketchDraw {
     }
 
     /// Whether the right stick's up and down go through the ways of drawing the current kind of
-    /// shape at the frame's time `now`: while the trigger holds a drawing or a shape is under way,
-    /// and for [`CAROUSEL_AWAKE_SECONDS`] after the stick last picked a tool (the carousel is
-    /// awake); otherwise, and while the carousel lists the relations, they size the grab sphere.
-    ///
-    /// Now always, in a sketch the trigger draws in, but while the selection fits a relation (the
-    /// host leaves the stick's up and down to the grab sphere while the right grip is held).
-    pub(crate) fn picks_variants(&self, app: &SolveApp, _now: f64) -> bool {
-        self.picks_tools(app) && !self.relating(app)
+    /// shape (otherwise they size the grab sphere): always, in a sketch the trigger draws in,
+    /// whatever is selected (the host leaves the stick's up and down to the grab sphere while the
+    /// right grip is held).
+    pub(crate) fn picks_variants(&self, app: &SolveApp) -> bool {
+        self.picks_tools(app)
     }
 
-    /// How far the tool ring is in focus at `now` (0 to 1): while a shape is held or under way
-    /// (the drawing tools'), and for [`CAROUSEL_AWAKE_SECONDS`] after the stick's last pick in the
-    /// list shown (`relation`: the relations'), coming in and going out over
-    /// `sketch_draw::RING_FOCUS_SECONDS`.
-    fn focus(&self, relation: bool, now: f64) -> f64 {
-        if !relation && self.active() {
+    /// How far the tool ring is in focus at `now` (0 to 1): while a shape is held or under way,
+    /// and for [`CAROUSEL_AWAKE_SECONDS`] after the stick's last pick, coming in and going out
+    /// over `sketch_draw::RING_FOCUS_SECONDS`.
+    fn focus(&self, now: f64) -> f64 {
+        if self.active() {
             return 1.0;
         }
         let since = now - self.picked_at;
-        if self.picked_relation != relation || !since.is_finite() || since < 0.0 {
+        if !since.is_finite() || since < 0.0 {
             return 0.0;
         }
         let (awake, ease) = (solidcraft_vr::tune!(CAROUSEL_AWAKE_SECONDS), maths::ring_focus_seconds());
@@ -820,11 +835,10 @@ impl SketchDraw {
     /// `now` (0: drawn back into it, not shown; 1: out; a little past 1 as they pop out): popping
     /// out over [`RING_POP_SECONDS`] from a pick that found them in, staying out until
     /// [`CAROUSEL_AWAKE_SECONDS`] after the last pick, then drawing back in over
-    /// [`RING_RETRACT_SECONDS`] (also while a shape is held: the controller stays quiet). Only for
-    /// the list the last pick was made in (`relation`: the relations'); the other one stays in.
-    fn spread(&self, relation: bool, now: f64) -> f64 {
+    /// [`RING_RETRACT_SECONDS`] (also while a shape is held: the controller stays quiet).
+    fn spread(&self, now: f64) -> f64 {
         let since = now - self.picked_at;
-        if !since.is_finite() || self.picked_relation != relation {
+        if !since.is_finite() {
             return 0.0;
         }
         let awake = solidcraft_vr::tune!(CAROUSEL_AWAKE_SECONDS).max(0.0);
@@ -838,30 +852,18 @@ impl SketchDraw {
         1.0 - t * t * (3.0 - 2.0 * t)
     }
 
-    /// A pick at `now` in the relations' list (`relation`) or the drawing tools': the outer ones
-    /// pop out again where they had drawn back in.
-    fn pick_at(&mut self, relation: bool, now: f64) {
-        if self.spread(relation, now) < 0.5 {
+    /// A pick of a drawing tool at `now`: the outer ones pop out again where they had drawn back
+    /// in.
+    fn pick_at(&mut self, now: f64) {
+        if self.spread(now) < 0.5 {
             self.out_since = now;
         }
         self.picked_at = now;
-        self.picked_relation = relation;
     }
 
-    /// Whether the stick's last pick, in the relation list (`relation`) or the drawing tools', was
-    /// less than [`CAROUSEL_AWAKE_SECONDS`] before `now`.
-    fn awake(&self, relation: bool, now: f64) -> bool {
-        self.picked_relation == relation && now - self.picked_at < solidcraft_vr::tune!(CAROUSEL_AWAKE_SECONDS)
-    }
-
-    /// The relation whose name the ring's label says at `now`: the one in front while the
-    /// relations are out (offered anew, or picked, less than [`CAROUSEL_AWAKE_SECONDS`] ago), as
-    /// long as the right A applies it.
-    pub(crate) fn relation_named(&self, app: &SolveApp, now: f64) -> Option<&'static str> {
-        if !self.picks_tools(app) || !self.awake(true, now) {
-            return None;
-        }
-        self.shown_relation(&self.fitting(app))
+    /// Whether the stick's last pick was less than [`CAROUSEL_AWAKE_SECONDS`] before `now`.
+    fn awake(&self, now: f64) -> bool {
+        now - self.picked_at < solidcraft_vr::tune!(CAROUSEL_AWAKE_SECONDS)
     }
 
     /// The relations the selection fits now (`vr_sketch_draw::relations`, as last found for this
@@ -880,10 +882,21 @@ impl SketchDraw {
         found
     }
 
-    /// Whether the relations last found were found for this design as it is and this selection.
+    /// Whether the relations last found were found for this design as it is and this selection;
+    /// through a drag ([`SketchDraw::hold_relations`]) for this design and this selection, as
+    /// the drag changes it.
     fn relations_current(&self, app: &SolveApp) -> bool {
         let s = &app.session;
-        self.relations_for.as_ref().is_some_and(|(uid, revision, selection)| (*uid, *revision) == (s.uid, s.revision) && *selection == s.selection)
+        self.relations_for
+            .as_ref()
+            .is_some_and(|(uid, revision, selection)| *uid == s.uid && (self.relations_held || *revision == s.revision) && *selection == s.selection)
+    }
+
+    /// Told every frame, before anything asks for the relations: whether a drag or a value's
+    /// change follows the hand (`SketchEdit::live`). The relations found are kept through it
+    /// and found again once it has ended ([`RELATIONS_REST`]).
+    pub(crate) fn hold_relations(&mut self, live: bool) {
+        self.relations_held = live && solidcraft_vr::tune!(RELATIONS_REST) > 0.5;
     }
 
     /// The relations the selection fits found again where the design or the selection changed.
@@ -894,8 +907,9 @@ impl SketchDraw {
         }
     }
 
-    /// Whether the carousel lists the relations: a sketch is open that the trigger draws in, no
-    /// shape is held or under way, and the selection fits a relation ([`SketchDraw::fitting`]).
+    /// Whether relations are on offer (the right A's: `relation_row`, `relation_popup`): a sketch
+    /// is open that the trigger draws in, no shape is held or under way, and the selection fits a
+    /// relation ([`SketchDraw::fitting`]). The tool ring shows none of it.
     pub(crate) fn relating(&self, app: &SolveApp) -> bool {
         self.picks_tools(app) && !self.fitting(app).is_empty()
     }
@@ -917,61 +931,26 @@ impl SketchDraw {
         }
     }
 
-    /// The relation list as the carousel shows it at `now`: the relation in the middle, the ones a
-    /// flick left or right goes to either side, two each way where there are that many (round past
-    /// the ends, each shown once), sliding into place after a pick; nothing above or below.
-    fn relation_carousel(&self, list: &[&'static str], now: f64, appear: f64) -> Carousel {
-        let n = list.len();
-        let at = self.shown_relation(list).and_then(|s| list.iter().position(|r| *r == s)).unwrap_or(0);
-        let (dx, _) = self.slide(now);
-        let others = n.saturating_sub(1) as i32;
-        let (lo, hi) = if n >= 6 { (-3, 3) } else { (-(others / 2), others - others / 2) };
-        let mut items = Vec::new();
-        for k in lo..=hi {
-            let across = f64::from(k) + dx;
-            if across.abs() > maths::CAROUSEL_REACH {
-                continue;
-            }
-            let i = (at as i64 + i64::from(k)).rem_euclid(n.max(1) as i64) as usize;
-            if let Some(&cmd) = list.get(i) {
-                items.push(CarouselItem { cmd, across, down: 0.0, middle: k == 0 });
-            }
-        }
-        Carousel {
-            items,
-            awake: self.awake(true, now),
-            relating: true,
-            appear,
-            picked: true,
-            ways: 0,
-            focus: self.focus(true, now),
-            spread: self.spread(true, now),
-        }
-    }
-
-    /// The right A (Confirm) pressed at the frame's time `now`: while the ring lists the relations
-    /// (awake or drawn back in, which pops it out again), the one in its middle is applied to the
-    /// selection (`vr_sketch_draw::relate`: one undo step, the selection kept), leaves the list
-    /// while the selection stays (the next one in the middle), and the list stays out for another.
+    /// The right A (Confirm) pressed with relations on offer: the one first in line (the last
+    /// picked, else the first the selection fits) is applied to the selection
+    /// (`vr_sketch_draw::relate`: one undo step, the selection kept) and leaves the list while
+    /// the selection stays, the next one first in line.
     /// What to say at the hand and whether it was applied (a refusal changes nothing); `None`
     /// where there are no relations on offer. While the right grip drags
     /// (`dragging`) it is applied once the drag ends ([`SketchDraw::apply_queued`]): the drag folds
     /// its frames into one undo step, which would take it in.
-    pub(crate) fn apply_relation(&mut self, app: &mut SolveApp, now: f64, dragging: bool) -> Option<(String, bool)> {
+    pub(crate) fn apply_relation(&mut self, app: &mut SolveApp, dragging: bool) -> Option<(String, bool)> {
         if !self.picks_tools(app) {
             return None;
         }
         self.refresh_relations(app);
         let list = self.fitting(app);
         let id = self.shown_relation(&list)?;
-        // At any time: drawn back in, the relations pop out again, to show what was applied and
-        // what comes next.
-        self.pick_at(true, now);
         if dragging {
             self.queued = Some(id);
             return Some((bridge::name(app, id), false));
         }
-        Some(self.apply(app, id, &list))
+        Some(self.apply(app, id, &list, None))
     }
 
     /// The relation the right A asked for during a drag, applied now that the drag has ended (as
@@ -981,7 +960,7 @@ impl SketchDraw {
         let id = self.queued.take()?;
         self.refresh_relations(app);
         let list = self.fitting(app);
-        list.contains(&id).then(|| self.apply(app, id, &list))
+        list.contains(&id).then(|| self.apply(app, id, &list, None))
     }
 
     /// The relations the selection fits now, and the place among them of the one in the ring's
@@ -1001,7 +980,13 @@ impl SketchDraw {
     /// The relation `id`, chosen in the relation list at the laser, applied to the selection as
     /// [`SketchDraw::apply_relation`] applies the one in the ring's middle (during a drag: once
     /// it ends). `None` where the selection no longer fits it.
-    pub(crate) fn apply_picked(&mut self, app: &mut SolveApp, id: &'static str, now: f64, dragging: bool) -> Option<(String, bool)> {
+    pub(crate) fn apply_picked(&mut self, app: &mut SolveApp, id: &'static str, dragging: bool) -> Option<(String, bool)> {
+        self.apply_named(app, id, None, dragging)
+    }
+
+    /// [`SketchDraw::apply_picked`] for a relation said aloud (`spoken_sizes`): `mode` is which
+    /// of Horizontal/Vertical's two the word named ("horizontal" or "vertical").
+    pub(crate) fn apply_named(&mut self, app: &mut SolveApp, id: &'static str, mode: Option<&'static str>, dragging: bool) -> Option<(String, bool)> {
         if !self.picks_tools(app) {
             return None;
         }
@@ -1011,19 +996,32 @@ impl SketchDraw {
             return None;
         }
         self.relation = Some(id);
-        self.pick_at(true, now);
         if dragging {
             self.queued = Some(id);
             return Some((bridge::name(app, id), false));
         }
-        Some(self.apply(app, id, &list))
+        Some(self.apply(app, id, &list, mode))
     }
 
-    /// The relation `id` of `list` (the relations the selection fits) applied to the selection:
-    /// what to say and whether it was applied.
-    fn apply(&mut self, app: &mut SolveApp, id: &'static str, list: &[&'static str]) -> (String, bool) {
+    /// The relation `id` of `list` (the relations the selection fits) applied to the selection
+    /// (`mode`: which of Horizontal/Vertical's two, where a word said so): what to say and
+    /// whether it was applied.
+    fn apply(&mut self, app: &mut SolveApp, id: &'static str, list: &[&'static str], mode: Option<&'static str>) -> (String, bool) {
         let name = bridge::name(app, id);
-        match bridge::relate(app, id) {
+        // Normal/Construction is no relation: the selected curves switch, and it stays on offer.
+        if id == bridge::CONSTRUCTION {
+            return match bridge::construct(app) {
+                Ok(construction) => {
+                    self.last = Some("construction");
+                    (solidcraft_ui_text::tr(if construction { "vr.made_construction" } else { "vr.made_normal" }).to_string(), true)
+                }
+                Err(why) => {
+                    self.last = Some("refused");
+                    (solidcraft_ui_text::format("vr.relation_refused", &[("relation", &name), ("why", &why)]), false)
+                }
+            };
+        }
+        match bridge::relate_as(app, id, mode) {
             Ok(()) => {
                 if app.session.selection != self.applied_on {
                     self.applied_on = app.session.selection.clone();
@@ -1172,6 +1170,51 @@ impl SketchDraw {
 
     /// The left trigger holds the Dimension tool (`held`), as of `now`: shown as the tool in hand
     /// for the hold; let go, the tool in hand is shown again (the last drawing tool unchanged).
+    /// Whether the key that adds to the selection is held (the left trigger in control mode A):
+    /// Select's click on nothing then leaves what is selected.
+    pub(crate) fn adding(&mut self, on: bool) {
+        self.adding = on;
+    }
+
+    /// Whether a polygon tool is in hand (running, or the one a press starts): the left stick's
+    /// up and down are then its number of sides.
+    pub(crate) fn sides_in_hand(&self, app: &SolveApp) -> bool {
+        self.tool_shown(app).is_some_and(bridge::has_sides)
+    }
+
+    /// The left stick pushed up (`more`) or down with a polygon tool in hand: one side more or
+    /// one fewer for every polygon drawn from here on, by any of the polygon tools, and for the
+    /// one under way at once. The number now (unchanged at either end); `None` with no polygon
+    /// tool in hand.
+    pub(crate) fn sides_step(&mut self, app: &mut SolveApp, more: bool) -> Option<u32> {
+        if !self.sides_in_hand(app) {
+            return None;
+        }
+        let sides = if more { self.sides.saturating_add(1) } else { self.sides.saturating_sub(1) }.clamp(SIDES_LEAST, SIDES_MOST);
+        self.sides_changed |= sides != self.sides;
+        self.sides = sides;
+        self.keep_sides(app);
+        Some(sides)
+    }
+
+    /// The polygon under way has the number of sides in hand: its "Sides" box takes it when the
+    /// shape begins and when the stick changes it. A number put into the box otherwise (spoken)
+    /// becomes the one in hand.
+    fn keep_sides(&mut self, app: &mut SolveApp) {
+        if !bridge::running(app).is_some_and(bridge::has_sides) || bridge::points(app).len() != 1 {
+            return;
+        }
+        let held = bridge::sides(app);
+        if let Some(sides) = held.filter(|_| !self.sides_changed) {
+            self.sides = sides.clamp(SIDES_LEAST, SIDES_MOST);
+            return;
+        }
+        if held != Some(self.sides) && bridge::set_size(app, "Sides", &self.sides.to_string()).is_err() {
+            self.last = Some("sides_refused");
+        }
+        self.sides_changed = false;
+    }
+
     pub(crate) fn dimension_held(&mut self, held: bool, now: f64) {
         self.dimension_since = if held { Some(self.dimension_since.unwrap_or(now)) } else { None };
     }
@@ -1270,16 +1313,13 @@ impl SketchDraw {
     }
 
     /// The tool carousel over the right stick at the frame's time `now`, while the stick picks the
-    /// drawing tool ([`SketchDraw::picks_tools`]). While the selection fits a relation (and no
-    /// shape is held or under way) it lists the relations instead ([`SketchDraw::relating`]).
-    /// Otherwise: the current tool in the middle ([`SketchDraw::tool_shown`]); the kinds of shape a
+    /// drawing tool ([`SketchDraw::picks_tools`]), whatever is selected: the current tool in the middle ([`SketchDraw::tool_shown`]); the kinds of shape a
     /// flick left or right goes to either side of it, two each way (round past the ends, each at
     /// the way last chosen for it); the current kind's ways of drawing a flick up or down goes to
     /// above and below it (round past the ends, as the flick goes; with two, the other one on its
     /// side only); all where they are as the carousel slides into place after a change
     /// ([`maths::slide_left`]). Awake while up and down pick the way
-    /// ([`SketchDraw::picks_variants`]). Just turned from one list to the other, the new one grows
-    /// in ([`CAROUSEL_SWITCH_SECONDS`]).
+    /// ([`SketchDraw::picks_variants`]).
     pub(crate) fn carousel(&self, app: &SolveApp, now: f64) -> Option<Carousel> {
         let cmd = self.tool_shown(app)?;
         // The left trigger holding the Dimension tool: it is the tool in hand for the hold, alone
@@ -1290,7 +1330,6 @@ impl SketchDraw {
             return Some(Carousel {
                 items: vec![CarouselItem { cmd: "sketch.dimension", across: 0.0, down: 0.0, middle: true }],
                 awake: true,
-                relating: false,
                 appear: if appear.is_finite() { appear } else { 1.0 },
                 picked: true,
                 ways: 0,
@@ -1298,30 +1337,18 @@ impl SketchDraw {
                 spread: 0.0,
             });
         }
-        let list = self.fitting(app);
-        let relating = !list.is_empty();
-        let appear = if relating == self.relating {
-            ((now - self.relating_since) / solidcraft_vr::tune!(CAROUSEL_SWITCH_SECONDS)).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let appear = if appear.is_finite() { appear } else { 1.0 };
-        if relating {
-            return Some(self.relation_carousel(&list, now, appear));
-        }
         // Awake (the front tool grown and outlined) while a shape is held or just after a pick.
-        let awake = self.active() || self.awake(false, now);
-        let focus = self.focus(false, now);
+        let awake = self.active() || self.awake(now);
+        let focus = self.focus(now);
         let Some((f, v)) = bridge::family_of(cmd) else {
             return Some(Carousel {
                 items: vec![CarouselItem { cmd, across: 0.0, down: 0.0, middle: true }],
                 awake,
-                relating,
-                appear,
+                appear: 1.0,
                 picked: true,
                 ways: 0,
                 focus,
-                spread: self.spread(false, now),
+                spread: self.spread(now),
             });
         };
         let families = &bridge::FAMILIES;
@@ -1355,7 +1382,7 @@ impl SketchDraw {
                 items.push(CarouselItem { cmd: shown, across: dx, down: if dy < 0.0 { dy + 1.0 } else { dy - 1.0 }, middle: false });
             }
         }
-        Some(Carousel { items, awake, relating, appear, picked: true, ways: m, focus, spread: self.spread(false, now) })
+        Some(Carousel { items, awake, appear: 1.0, picked: true, ways: m, focus, spread: self.spread(now) })
     }
 
     /// The tool `cmd` (a carousel entry: the construction line too) is the current one: its kind of
@@ -1376,33 +1403,9 @@ impl SketchDraw {
     /// (`vr_sketch_draw::switch`); with no tool running the choice is the one the next press
     /// starts. The carousel wakes ([`CAROUSEL_AWAKE_SECONDS`]) and slides. The tool chosen, when
     /// it is another one.
-    ///
-    /// While the carousel lists the relations ([`SketchDraw::relating`]), right and left go to the
-    /// next relation and the one before instead (round past the ends): the one picked only comes
-    /// to the middle, the right A applies it ([`SketchDraw::apply_relation`]). The list wakes (a
-    /// flick on a list of one too, which says it again); up and down are not the list's (they size
-    /// the grab sphere). The relation in the middle then.
     pub(crate) fn flick(&mut self, app: &mut SolveApp, direction: Direction, now: f64) -> Option<&'static str> {
         if !self.picks_tools(app) {
             return None;
-        }
-        self.refresh_relations(app);
-        let list = self.fitting(app);
-        if !list.is_empty() {
-            let step: i64 = match direction {
-                Direction::Right => 1,
-                Direction::Left => -1,
-                Direction::Down | Direction::Up => return None,
-            };
-            let was = self.shown_relation(&list);
-            let at = was.and_then(|s| list.iter().position(|r| *r == s)).unwrap_or(0);
-            let next = *list.get((at as i64 + step).rem_euclid(list.len() as i64) as usize)?;
-            if was != Some(next) {
-                self.slid = Some((direction, now));
-            }
-            self.relation = Some(next);
-            self.pick_at(true, now);
-            return Some(next);
         }
         let families = &bridge::FAMILIES;
         let n = families.len();
@@ -1413,7 +1416,7 @@ impl SketchDraw {
             (Direction::Left, Some((f, _))) => ((f + n - 1) % n, None),
             (Direction::Right, None) => (0, None),
             (Direction::Left, None) => (n - 1, None),
-            (Direction::Down | Direction::Up, Some((f, v))) if self.picks_variants(app, now) => {
+            (Direction::Down | Direction::Up, Some((f, v))) if self.picks_variants(app) => {
                 let m = families.get(f)?.len();
                 (f, Some(if direction == Direction::Down { (v + 1) % m } else { (v + m - 1) % m }))
             }
@@ -1480,7 +1483,7 @@ impl SketchDraw {
         }
         self.fine = None;
         self.snapped_at = None;
-        self.pick_at(false, now);
+        self.pick_at(now);
         self.slid = Some((direction, now));
         Some(next)
     }
@@ -1608,6 +1611,12 @@ impl SketchDraw {
         // Free of the sketch's elements, a line is pulled level or plumb by nothing either.
         bridge::free_axis(self.no_geometry);
         bridge::align_anywhere(solidcraft_vr::tune!(ALIGN_ANYWHERE) > 0.5);
+        bridge::angle_both_ways(solidcraft_vr::tune!(ANGLE_BOTH_WAYS) > 0.5);
+        // With no shape under way, no line ends level or plumb with a point (`follow` sets it).
+        if !self.active() {
+            bridge::align_angle(None, None);
+            self.align_level = None;
+        }
         // Another sketch open (or none): the selection it opened with is left over (offered no
         // relations), and a tool B put down is picked again; the left-over selection changed, it
         // no longer counts.
@@ -1621,25 +1630,9 @@ impl SketchDraw {
         {
             selection.clear();
         }
-        // The carousel's list (the relations the selection fits, or the drawing tools), and when
-        // it last turned from one to the other.
+        // The relations the selection fits (the right A's: `relation_row`, `relation_popup`).
         if self.picks_tools(app) {
             self.refresh_relations(app);
-        }
-        let relating = self.relating(app);
-        if relating != self.relating {
-            self.relating = relating;
-            self.relating_since = s.now;
-        }
-        // Relations offered anew (the first for this selection, or others as it changed): the
-        // ring pops out to show them, awake as after a pick (the right A applies the one in
-        // front), and draws back in to that one after the usual time.
-        let offered = if relating { self.fitting(app) } else { Vec::new() };
-        if offered != self.offered {
-            if !offered.is_empty() {
-                self.pick_at(true, s.now);
-            }
-            self.offered = offered;
         }
         let ray = s.transform.zip(s.hands[RIGHT].aim.as_ref()).and_then(|(t, aim)| crate::model_ray(t, aim));
         let left = &s.hands[LEFT];
@@ -1759,6 +1752,8 @@ impl SketchDraw {
         if !self.active() && !bridge::can_draw(app) {
             self.snapped = None;
         }
+        // A polygon under way has the sides in hand (before its preview is drawn).
+        self.keep_sides(app);
         // The preview as the point is now, and the readout. (Where the point is snapped is
         // marked at the laser's end: `snap_at`, `laser_tip::snap`.)
         if let Some(t) = s.transform.filter(|_| self.active()) {
@@ -1769,6 +1764,13 @@ impl SketchDraw {
         let tool_runs = bridge::running(app).is_some();
         let lined = !self.guides.is_empty();
         self.guides = if tool_runs && !self.no_geometry && self.snapped.is_none() { bridge::guides(app) } else { Vec::new() };
+        // A line at a set angle ended level or plumb with the point the pointer is snapped onto:
+        // the guide from that point to the line's end.
+        if let Some(snap) = self.snapped.as_ref()
+            && let Some(end) = bridge::angle_aligned(app).and_then(|(end, _)| bridge::plane_point(app, end))
+        {
+            self.guides.push((snap.world, end));
+        }
         // A tick as the point comes into line with something.
         if !lined && !self.guides.is_empty() && out.pulses[RIGHT].is_none() {
             out.pulses[RIGHT] = Some(STEPPED);
@@ -1833,7 +1835,7 @@ impl SketchDraw {
     /// point finely. What it was snapped onto holds it a little longer.
     fn geometry_snap(&mut self, app: &SolveApp, ray: Option<([f64; 3], [f64; 3])>, pointing: bool) -> Option<bridge::Snap> {
         let (origin, direction) = ray.filter(|_| pointing && self.fine.is_none() && !self.no_geometry && bridge::can_draw(app))?;
-        self.model_snaps.refresh(app);
+        self.model_snaps.refresh(app, crate::sketch_edit::keep_model_snaps());
         // Switched off for measuring (`sketch_edit::SNAP_MODEL_EDGES`): no edges measured onto.
         self.model_snaps.measure_edges(crate::sketch_edit::snap_model_edges());
         let reach =
@@ -2179,6 +2181,18 @@ impl SketchDraw {
         true
     }
 
+    /// Select's press that took nothing (a click on none of the sketch's elements, or a drag
+    /// whose box or line met none: a click with the hand not quite still is such a drag) leaves
+    /// nothing selected, but with the key that adds to the selection held, when what is selected
+    /// stays. Whether it cleared a selection.
+    fn unselect_missed(&mut self, app: &mut SolveApp) -> bool {
+        if self.adding || app.session.selection.is_empty() {
+            return false;
+        }
+        bridge::clear_selection(app);
+        true
+    }
+
     /// The right trigger let go with Trim in hand: a press that was no drag trims the piece the
     /// pointer is on (the curve nearest it within [`TRIM_PICK_METRES`], as Trim's click there);
     /// a drag trims every piece its path crossed (Trim Along Path: one undo step), and its trail
@@ -2190,7 +2204,7 @@ impl SketchDraw {
             let taken = bridge::box_curves(app, trim.start, trim.end, trim.right, trim.crossing());
             solidcraft_ui_egui::vr_sketch_edit::select_curves(app, &taken);
             self.last = Some(if taken.is_empty() { "box_took_nothing" } else { "box_selected" });
-            if !taken.is_empty() {
+            if !taken.is_empty() || self.unselect_missed(app) {
                 out.pulses[RIGHT] = Some(Pulse::TICK);
             }
             return;
@@ -2207,14 +2221,14 @@ impl SketchDraw {
                 }
                 solidcraft_ui_egui::vr_sketch_edit::select_curves(app, &trim.crossed);
                 self.last = Some(if trim.crossed.is_empty() { "stroke_crossed_nothing" } else { "stroke_selected" });
-                if !trim.crossed.is_empty() {
+                if !trim.crossed.is_empty() || self.unselect_missed(app) {
                     out.pulses[RIGHT] = Some(Pulse::TICK);
                 }
                 (self.fading, self.fading_deletes) = (Some((trim.trail, s.now)), false);
             } else {
-                // A click on none of the sketch's elements: nothing is selected.
-                if !app.session.selection.is_empty() {
-                    bridge::clear_selection(app);
+                // A click on none of the sketch's elements: nothing is selected; but with
+                // the key that adds to the selection held, what is selected stays.
+                if self.unselect_missed(app) {
                     out.pulses[RIGHT] = Some(Pulse::TICK);
                 }
                 self.last = Some("unselected");
@@ -2430,6 +2444,7 @@ impl SketchDraw {
         }
         let (Some((raw, on_something)), Some(cmd)) = (bridge::hover(app), bridge::running(app)) else {
             self.snapped = None;
+            bridge::align_angle(None, None);
             return;
         };
         let travel = ray.and_then(|(origin, direction)| bridge::on_sketch(app, origin, direction));
@@ -2478,6 +2493,37 @@ impl SketchDraw {
         } else if at != raw || free {
             bridge::set_hover(app, at);
         }
+        // A line at a set angle ends level or plumb with the point the pointer is snapped onto
+        // ([`ANGLE_ALIGN`]): not with a place on a curve, which slides as the pointer does.
+        bridge::align_angle(self.align_onto(), self.align_level);
+    }
+
+    /// The point a line at a set angle ends level or plumb with now: the one the pointer is
+    /// snapped onto ([`ANGLE_ALIGN`]).
+    fn align_onto(&self) -> Option<[f64; 2]> {
+        self.snapped.as_ref().filter(|snap| snap.kind.is_point() && solidcraft_vr::tune!(ANGLE_ALIGN) > 0.5).map(|snap| snap.at)
+    }
+
+    /// Whether the left stick's up and down choose how a line at a set angle lines up with the
+    /// point snapped onto ([`SketchDraw::align_toggle`]): the Line tool's line under way has its
+    /// angle set and its length not.
+    pub(crate) fn angle_aligns(&self, app: &SolveApp) -> bool {
+        solidcraft_vr::tune!(ANGLE_ALIGN) > 0.5 && bridge::angle_set(app)
+    }
+
+    /// The left stick pushed up or down with such a line under way: it ends the other way with
+    /// the point snapped onto, plumb with it where it was level and level where it was plumb,
+    /// until the shape ends. How it ends now (`true`: level with the point; with the laser on no
+    /// point yet, how it will); a line straight up, down or across lines up only one way, and
+    /// keeps it. `None` with no such line.
+    pub(crate) fn align_toggle(&mut self, app: &SolveApp) -> Option<bool> {
+        if !self.angle_aligns(app) {
+            return None;
+        }
+        let level = bridge::angle_aligned(app).map(|(_, level)| level).or(self.align_level).unwrap_or(true);
+        self.align_level = Some(!level);
+        bridge::align_angle(self.align_onto(), self.align_level);
+        Some(bridge::angle_aligned(app).map_or(!level, |(_, level)| level))
     }
 
     /// Where the drawn point is snapped this frame (the design's units), and whether onto a point
@@ -2625,7 +2671,7 @@ impl SketchDraw {
                 "box": trim.boxed, "crossing": trim.boxed && trim.crossing(), "dragged": trim.dragged,
                 "taken": if trim.boxed { trim.taken.len() } else { trim.crossed.len() },
             })),
-            "relations": {"listed": self.relating, "picked": self.relation, "applied": self.applied},
+            "relations": {"picked": self.relation, "applied": self.applied},
             "construction": self.construction_in.is_some(),
             "no_tool": self.none,
             "queued": self.queued,
@@ -2650,15 +2696,13 @@ pub(crate) struct CarouselItem {
     pub middle: bool,
 }
 
-/// The carousel over the right stick: its tools or relations; whether it is awake (the stick's up
-/// and down pick the way of drawing, or the right A applies the relation in the middle); whether
-/// it lists the relations the selection fits; and how far it has grown in since it turned from
-/// one list to the other (0 to 1).
+/// The carousel over the right stick: its tools; whether it is awake (the stick's up and down
+/// pick the way of drawing); and how far it has grown in (0 to 1: the Dimension tool the left
+/// trigger holds grows in, anything else is in).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Carousel {
     pub items: Vec<CarouselItem>,
     pub awake: bool,
-    pub relating: bool,
     pub appear: f64,
     /// A tool is picked (else B put it down: the middle one is only where the stick picks from).
     pub picked: bool,
@@ -2681,15 +2725,12 @@ pub(crate) struct CarouselShown {
     pub draws: Vec<crate::arc_icons::Draw>,
     /// Whether the middle tool's icon is among them (else its flat icon stands at the middle).
     pub modelled: bool,
-    /// Where the mark that the right A applies the relation in the middle stands, and how tall it
-    /// is (metres): while the relation list is awake and its middle icon is drawn.
-    pub hint: Option<([f64; 3], f64)>,
 }
 
 /// The `carousel` in the room over the right stick, at `stick` (its place, then its controller's
-/// right, up and forward), facing the eye at `head` (`sketch_draw::carousel_frame`): each tool's
+/// right, up and forward), facing the eye at `head`: each tool's
 /// or relation's 3D icon in `icons` where it has one ([`crate::arc_icons::Loaded::of`]), at its
-/// place along the carousel, as big and as faded as it is there (`sketch_draw::carousel_spot`),
+/// place along the carousel, as big and as faded as it is there,
 /// round the laser pointer's centre point (`sketch_draw::ring_spot`); awake, the whole a
 /// little bigger, at full colour, the middle one outlined; asleep, a little greyed; just turned to
 /// another list, smaller and greyer, growing in. `None` where the stick's place or axes are not
@@ -2747,7 +2788,6 @@ pub(crate) fn carousel_models(
     // outer ones (where `RING_DOTS_RETRACT` says so).
     let dots = if solidcraft_vr::tune!(RING_DOTS_RETRACT) > 0.5 { spread.min(1.0) } else { 1.0 };
     if carousel.ways > 1
-        && !carousel.relating
         && dots > 0.01
         && let Some(dot) = icons.and_then(|i| i.of(solidcraft_vr::icon_models::DOT))
     {
@@ -2760,14 +2800,7 @@ pub(crate) fn carousel_models(
             }
         }
     }
-    // The mark that the right A applies the relation in front: beside the front icon.
-    // Whenever relations are on offer: the right A applies the one in front at any time.
-    let hint = (carousel.relating && modelled).then(|| {
-        let [right, _, out] = front_axes;
-        let side = front.size * scale;
-        ([0, 1, 2].map(|k| middle[k] + right[k] * side * HINT_AT[0] * 1.3 + out[k] * side * 0.4), solidcraft_vr::tune!(HINT_HEIGHT))
-    });
-    Some(CarouselShown { middle, draws, modelled, hint })
+    Some(CarouselShown { middle, draws, modelled })
 }
 
 /// Which way across the open sketch's plane is to the right as the user sees it, for Select's
@@ -3098,15 +3131,15 @@ mod tests {
         let mut rig = Rig::sketch();
         rig.frame(at(0.0, 0.0, 0.0));
         assert_eq!(rig.draw.tool_shown(&rig.h.app), Some(LINE));
-        assert!(!rig.draw.picks_variants(&rig.h.app, rig.now));
+        assert!(!rig.draw.picks_variants(&rig.h.app));
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now), None, "asleep: up and down are the sphere's");
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Right, rig.now), Some("sketch.rectangle.two_point"));
         // Awake a moment after: down is the rectangle from its centre, and keeps it awake.
-        assert!(rig.draw.picks_variants(&rig.h.app, rig.now + CAROUSEL_AWAKE_SECONDS - 0.1));
+        assert!(rig.draw.picks_variants(&rig.h.app));
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now + 1.5), Some("sketch.rectangle.center"));
-        assert!(rig.draw.picks_variants(&rig.h.app, rig.now + 1.5 + CAROUSEL_AWAKE_SECONDS - 0.1));
+        assert!(rig.draw.picks_variants(&rig.h.app));
         let later = rig.now + 1.5 + CAROUSEL_AWAKE_SECONDS + 0.1;
-        assert!(!rig.draw.picks_variants(&rig.h.app, later));
+        assert!(!rig.draw.picks_variants(&rig.h.app));
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Up, later), None, "asleep again");
         rig.now = later;
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Right, rig.now), Some("sketch.circle.center"));
@@ -3115,7 +3148,7 @@ mod tests {
         rig.now += CAROUSEL_AWAKE_SECONDS + 0.1;
         // The trigger holds a circle: down makes it one through three points, up back again.
         rig.frame(at(0.0, 0.0, 0.0).pressed());
-        assert!(rig.draw.picks_variants(&rig.h.app, rig.now));
+        assert!(rig.draw.picks_variants(&rig.h.app));
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now), Some("sketch.circle.three_point"));
         assert_eq!((bridge::running(&rig.h.app), bridge::points(&rig.h.app).len()), (Some("sketch.circle.three_point"), 1), "its first point kept");
         assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Left, rig.now), Some("sketch.rectangle.center"), "the way last chosen for a rectangle");
@@ -3331,23 +3364,13 @@ mod tests {
         assert!(SketchDraw::default().carousel(&Harness::new().app, 0.0).is_none(), "no sketch open");
     }
 
-    /// A 3D icon for every drawing tool's and relation's icon id (only which one is drawn matters
-    /// to these tests).
-    fn icons() -> crate::arc_icons::Loaded {
-        let cmds = bridge::FAMILIES.iter().flat_map(|ways| ways.iter()).chain(bridge::RELATIONS.iter());
-        let ids = cmds.filter_map(|cmd| bridge::icon(cmd)).enumerate().map(|(k, id)| (id.to_string(), k));
-        crate::arc_icons::Loaded { vertices: Vec::new(), indices: Vec::new(), spans: Vec::new(), ids: ids.collect(), edges: Vec::new() }
-    }
-
-    /// With entities of the open sketch selected, the carousel lists the relations they fit
-    /// instead of the drawing tools (growing in), nothing above or below. Left and right pick one
-    /// without applying it, and wake the list; up and down stay the grab sphere's. Asleep, the
-    /// right A is not the list's (it opens the A-menu). Awake, A applies the one in the middle:
-    /// one undo step, the selection kept, it leaves the list, the next comes to the middle and the
-    /// list stays awake; one the solver refuses changes nothing. With nothing selected, the
-    /// drawing tools again.
+    /// With entities of the open sketch selected, relations are on offer but the carousel lists
+    /// the drawing tools still, the stick picking among them: its up and down the ways of
+    /// drawing, its left and right the kinds of shape. A relation chosen elsewhere (the row on
+    /// the sketch, the list at the laser, a word said) is applied in one undo step, the
+    /// selection kept; one the solver refuses changes nothing.
     #[test]
-    fn with_sketch_entities_selected_the_carousel_lists_relations_and_a_applies_them() {
+    fn with_sketch_entities_selected_the_carousel_still_lists_the_drawing_tools() {
         const PARALLEL: &str = "sketch.constraint.parallel";
         const PERPENDICULAR: &str = "sketch.constraint.perpendicular";
         let mut rig = Rig::sketch();
@@ -3358,53 +3381,26 @@ mod tests {
         let b = line(&mut rig, json!([[0, 10], [20, 22]]));
         rig.h.settle();
         rig.frame(at(50.0, 50.0, 0.0));
-        assert!(!rig.draw.carousel(&rig.h.app, rig.now).unwrap().relating, "nothing selected: the drawing tools");
+        assert!(!rig.draw.relating(&rig.h.app), "nothing selected: no relation on offer");
         let curve = |id: &str| Sel::SketchCurve { id: id.to_string(), sketch: None };
         rig.h.app.session.selection = vec![curve(&a), curve(&b)];
-        let switched = rig.now;
         rig.frame(at(50.0, 50.0, 0.0));
-        let c = rig.draw.carousel(&rig.h.app, switched).unwrap();
-        assert!(c.relating && c.awake && c.appear < 0.5, "the relations, growing in, popped out awake: {c:?}");
-        assert!(c.items.iter().all(|i| i.down == 0.0 && bridge::RELATIONS.contains(&i.cmd)), "relations only, nothing above or below: {c:?}");
-        assert_eq!(rig.draw.carousel(&rig.h.app, switched + 1.0).unwrap().appear, 1.0);
-        let middle = |rig: &Rig, now: f64| rig.draw.carousel(&rig.h.app, now).and_then(|c| c.items.iter().find(|i| i.middle).map(|i| i.cmd));
-        assert!(!rig.draw.picks_variants(&rig.h.app, rig.now));
-        assert_eq!(rig.draw.flick(&mut rig.h.app, Direction::Down, rig.now), None, "up and down are the sphere's");
-        // Right picks, applying nothing, until Parallel is in the middle; awake, the A mark shows.
+        assert!(rig.draw.relating(&rig.h.app), "two lines selected: relations on offer");
+        let c = rig.draw.carousel(&rig.h.app, rig.now).unwrap();
+        assert!(c.items.iter().all(|i| !bridge::RELATIONS.contains(&i.cmd)), "the drawing tools only: {c:?}");
+        assert!(rig.draw.picks_variants(&rig.h.app), "up and down pick the way of drawing");
+        let picked = rig.draw.flick(&mut rig.h.app, Direction::Right, rig.now);
+        assert!(picked.is_some_and(|cmd| !bridge::RELATIONS.contains(&cmd)), "right picks a drawing tool: {picked:?}");
+        // A relation chosen elsewhere is applied.
         let undo = rig.h.app.session.undo.len();
-        let mut picked = None;
-        for _ in 0..bridge::RELATIONS.len() {
-            picked = rig.draw.flick(&mut rig.h.app, Direction::Right, rig.now);
-            if picked == Some(PARALLEL) {
-                break;
-            }
-        }
-        assert_eq!(picked, Some(PARALLEL));
-        assert_eq!(middle(&rig, rig.now + 1.0), Some(PARALLEL));
-        assert_eq!(rig.h.app.session.undo.len(), undo, "picking applies nothing");
-        let awake = rig.draw.carousel(&rig.h.app, rig.now + 1.0).unwrap();
-        assert!(awake.awake);
-        let ring = ([0.0, 1.0, 0.0], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]]);
-        let shape = maths::RingShape { radius: 0.085, spread_degrees: 112.0, dot_gap: 0.015, scale: 1.0, unfocused: 0.4 };
-        let shown = carousel_models(&awake, ring, shape, Some(&icons())).unwrap();
-        assert!(shown.modelled && shown.hint.is_some(), "the A mark beside the middle");
-        // A applies it.
-        let (said, applied) = rig.draw.apply_relation(&mut rig.h.app, rig.now + 1.0, false).unwrap();
+        let (said, applied) = rig.draw.apply_picked(&mut rig.h.app, PARALLEL, false).unwrap();
         assert!(applied && said.contains("Parallel"), "{said}");
         assert_eq!(rig.h.app.session.undo.len(), undo + 1, "one undo step");
         assert_eq!(rig.h.app.session.selection, vec![curve(&a), curve(&b)], "the selection kept");
-        let c = rig.draw.carousel(&rig.h.app, rig.now + 2.5).unwrap();
-        assert!(c.awake && c.relating, "awake for another");
-        assert!(!c.items.iter().any(|i| i.cmd == PARALLEL), "applied: out of the list: {c:?}");
-        assert_eq!(middle(&rig, rig.now + 2.5), Some(PERPENDICULAR), "the next in the middle");
         // Perpendicular to lines now parallel: the solver refuses, nothing changes.
-        let (said, applied) = rig.draw.apply_relation(&mut rig.h.app, rig.now + 2.5, false).unwrap();
+        let (said, applied) = rig.draw.apply_picked(&mut rig.h.app, PERPENDICULAR, false).unwrap();
         assert!(!applied && said.contains("Perpendicular"), "{said}");
         assert_eq!(rig.h.app.session.undo.len(), undo + 1, "refused: nothing changed");
-        assert!(rig.draw.apply_relation(&mut rig.h.app, rig.now + 2.5 + CAROUSEL_AWAKE_SECONDS + 0.1, false).is_some(), "drawn back in: A still applies");
-        rig.h.app.session.selection.clear();
-        rig.frame(at(50.0, 50.0, 0.0));
-        assert!(!rig.draw.carousel(&rig.h.app, rig.now).unwrap().relating, "nothing selected: the drawing tools again");
     }
 
     /// In an open sketch with no tool, a press and drag draws one line from where the trigger

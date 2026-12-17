@@ -174,6 +174,18 @@ pub(crate) fn aim_at(app: &SolveApp, on_dimension: Option<&str>, on_curve: Optio
     Some(edit::dimension_of_curve(app, &curve).map_or_else(|| Aim::Curves(vec![curve.clone()]), Aim::Dimension))
 }
 
+/// What a size said is for with the right trigger held on the dimension `dimension` or the curve
+/// `curve` of the open sketch (their ids), whatever is selected (`sketch_edit::QUICK_SPEAK`):
+/// that dimension; the curve's own dimension, or the curve to make it on.
+pub(crate) fn aim_on(app: &SolveApp, dimension: Option<&str>, curve: Option<&str>) -> Option<Aim> {
+    use solidcraft_ui_egui::vr_sketch_edit as edit;
+    if let Some(id) = dimension {
+        return Some(Aim::Dimension(id.to_string()));
+    }
+    let curve = curve?;
+    Some(edit::dimension_of_curve(app, curve).map_or_else(|| Aim::Curves(vec![curve.to_string()]), Aim::Dimension))
+}
+
 /// A new dimension on the open sketch's `curves` (one, or two) at the size said: one curve's own
 /// size; between two, the angle where the size may be one and they have one, else the distance.
 /// What the right controller says of it (the value it took, or why not), and the dimension
@@ -291,8 +303,13 @@ pub(crate) struct SpokenSizes {
     /// Some of the sizes heard went into the shape under way: what is left goes with that shape.
     used: bool,
     /// The recogniser's words: all that was said since the microphone opened, and whether that is
-    /// settled (read at a pause or at the end; else it is only shown, speech still going on).
-    words: Option<Receiver<(String, bool)>>,
+    /// settled (read at a pause or at the end; else it is only shown, speech still going on),
+    /// and which opening of the microphone it was said in (the recogniser's thread counts them
+    /// as this does: `opens`). The words of the openings up to `dropped` are not taken
+    /// ([`SpokenSizes::cancel`]).
+    words: Option<Receiver<(String, bool, u32)>>,
+    opens: u32,
+    dropped: u32,
     /// The words being said, as last read, and when they came (the frame's time).
     live: Option<(String, f64)>,
     /// When the microphone opened (the frame's time), how far the belt's circle has turned into
@@ -315,13 +332,50 @@ pub(crate) struct SpokenSizes {
     shown: (f64, f64),
     /// The right trigger was pulled all the way and is not let go yet ([`SpokenSizes::pulled`]).
     pulled: bool,
+    /// The relations the selection of the open sketch fits while the right A holds the
+    /// microphone open ([`SpokenSizes::offer`]): one of them named in the words is applied.
+    offered: Vec<&'static str>,
+    /// The relations named since the microphone opened: each is applied once, however often the
+    /// growing words are read again.
+    tried: Vec<&'static str>,
+    /// The relations named and not yet taken ([`SpokenSizes::take_related`]).
+    related: Vec<(&'static str, Option<&'static str>)>,
+    /// For how long without a break the microphone has heard a voice (seconds), and whether it
+    /// has heard one since it opened ([`SpokenSizes::spoke`]).
+    voiced: f64,
+    spoke: bool,
+}
+
+/// A voice heard this long without a break (seconds) counts as something said
+/// ([`SpokenSizes::spoke`]): a button's click is shorter.
+const SPOKE_SECONDS: f64 = 0.15;
+
+/// The command of the relation the words named, and which of its two ways where it has two.
+fn relation_command(relation: spoken::Relation) -> (&'static str, Option<&'static str>) {
+    use spoken::Relation::*;
+    match relation {
+        Horizontal => ("sketch.constraint.horizontal_vertical", Some("horizontal")),
+        Vertical => ("sketch.constraint.horizontal_vertical", Some("vertical")),
+        Coincident => ("sketch.constraint.coincident", None),
+        Tangent => ("sketch.constraint.tangent", None),
+        Equal => ("sketch.constraint.equal", None),
+        Parallel => ("sketch.constraint.parallel", None),
+        Perpendicular => ("sketch.constraint.perpendicular", None),
+        Fix => ("sketch.constraint.fix", None),
+        Midpoint => ("sketch.constraint.midpoint", None),
+        Concentric => ("sketch.constraint.concentric", None),
+        Collinear => ("sketch.constraint.collinear", None),
+        Symmetric => ("sketch.constraint.symmetry", None),
+        Construction => (solidcraft_ui_egui::vr_sketch_draw::CONSTRUCTION, None),
+    }
 }
 
 impl SpokenSizes {
     /// The recogniser's words come through `words` from now on, its thread is told through `ask`
     /// when to open the microphone and when to close it and read what was said, and `level` is
     /// the microphone's level as that thread hears it.
-    pub(crate) fn listen(&mut self, words: Receiver<(String, bool)>, ask: Sender<bool>, level: Arc<AtomicU32>) {
+    pub(crate) fn listen(&mut self, words: Receiver<(String, bool, u32)>, ask: Sender<bool>, level: Arc<AtomicU32>) {
+        (self.opens, self.dropped) = (0, 0);
         self.words = Some(words);
         self.ask = Some(ask);
         self.level = Some(level);
@@ -368,11 +422,13 @@ impl SpokenSizes {
             self.ask = None;
             return None;
         }
+        self.opens = self.opens.wrapping_add(1);
         self.listening = true;
         self.drawn = drawing;
         self.live = None;
         self.opened = Some(now);
         self.last_words.clear();
+        (self.voiced, self.spoke) = (0.0, false);
         Some(true)
     }
 
@@ -434,6 +490,9 @@ impl SpokenSizes {
         // Loudness is heard as a ratio: the level between the two on their logarithms.
         let at = if heard > least && full > least { ((heard / least).ln() / (full / least).ln()).clamp(0.0, 1.0) } else { 0.0 };
         let (was, then) = self.shown;
+        // A voice over the level that shows, for a moment without a break: something was said.
+        self.voiced = if heard > least { self.voiced + (now - then).clamp(0.0, 0.1) } else { 0.0 };
+        self.spoke |= self.voiced >= SPOKE_SECONDS;
         let fallen = was - was * (solidcraft_vr::tune!(SPOKEN_LEVEL_FALL).max(0.0) * (now - then).clamp(0.0, 0.1));
         self.shown = (at.max(fallen).clamp(0.0, 1.0), now);
         Some(self.shown.0)
@@ -484,20 +543,40 @@ impl SpokenSizes {
     /// ([`SpokenSizes::heard`]), then the sizes that wait ([`SpokenSizes::settle`]). What the
     /// right controller says of it, when something was heard or went in.
     pub(crate) fn step(&mut self, app: &mut SolveApp, now: f64) -> Option<String> {
-        let texts: Vec<(String, bool)> = self.words.as_ref().map(|words| words.try_iter().take(PER_FRAME).collect()).unwrap_or_default();
+        let texts: Vec<(String, bool, u32)> = self.words.as_ref().map(|words| words.try_iter().take(PER_FRAME).collect()).unwrap_or_default();
         let mut said = None;
         // A shape under way takes the sizes said: no dimension does.
         if stage(app).is_some_and(|(_, points)| points > 0) {
             self.aim = None;
         }
-        for (text, settled) in texts {
+        for (text, settled, opening) in texts {
+            // Said in an opening that was given up ([`SpokenSizes::cancel`]): nothing said.
+            if opening <= self.dropped {
+                continue;
+            }
+            // A relation the selection fits, named in the words: applied by the frame
+            // ([`SpokenSizes::take_related`]), once. One heard as it is written is taken while
+            // speech still goes on; one only near enough waits for the words to settle.
+            let mut named = false;
+            if !self.offered.is_empty() {
+                for (relation, exact) in spoken::relations(&text) {
+                    let (id, mode) = relation_command(relation);
+                    if (exact || settled) && self.offered.contains(&id) && !self.tried.contains(&id) {
+                        self.tried.push(id);
+                        self.related.push((id, mode));
+                        named = true;
+                    }
+                }
+            }
             // Shown as it is said; read as sizes once it is settled. One word with no size in
             // it is nothing said (a recogniser makes "and" of a breath): not shown either.
-            if text.split_whitespace().count() < 2 && spoken::sizes(&text).is_empty() {
+            let sized = !spoken::sizes(&text).is_empty();
+            if !named && text.split_whitespace().count() < 2 && !sized {
                 continue;
             }
             self.live = Some((text.clone(), now));
-            if !settled {
+            // A relation alone: nothing for the sizes to say.
+            if !settled || (named && !sized) {
                 continue;
             }
             // The microphone was opened on a dimension, or on what one can size: the first size
@@ -535,9 +614,50 @@ impl SpokenSizes {
     }
 
     /// The microphone opened on `aim` of the open sketch ([`aim_at`]; `None`: on nothing of
-    /// it): the sizes said from now are its dimension's value, until it opens again.
+    /// it): the sizes said from now are its dimension's value, until it opens again. The
+    /// relations named before count no longer.
     pub(crate) fn aim(&mut self, aim: Option<Aim>) {
         self.aim = aim;
+        self.tried.clear();
+        self.related.clear();
+    }
+
+    /// Whether a voice was heard since the microphone last opened (the microphone's level, not
+    /// the recogniser's words, which come later): what was said decides then, and the right A
+    /// let go applies no relation of its own (`relation_row`).
+    pub(crate) fn spoke(&self) -> bool {
+        self.listening && self.spoke
+    }
+
+    /// Whether there is a recogniser to hear with.
+    pub(crate) fn ready(&self) -> bool {
+        self.ask.is_some()
+    }
+
+    /// What is being said, and what was said since the microphone last opened and is not read
+    /// yet, counts as nothing said (the laser left the microphone among the relations on the
+    /// sketch, `relation_row`): its words are not shown, and the ones that still come of this
+    /// opening, as the microphone closes too, are not taken. What was applied already stays.
+    pub(crate) fn cancel(&mut self) {
+        self.dropped = self.opens;
+        self.live = None;
+        self.last_words.clear();
+        self.tried.clear();
+        self.related.clear();
+        (self.voiced, self.spoke) = (0.0, false);
+    }
+
+    /// The relations the selection fits now, where one of them named in the words is to be
+    /// applied (the right A holds the microphone open in a sketch, and for a moment after: the
+    /// last words come once it has closed); none elsewhere.
+    pub(crate) fn offer(&mut self, list: Vec<&'static str>) {
+        self.offered = list;
+    }
+
+    /// The relations named in the words since the last frame: each one's command and which of
+    /// its two ways the word named (Horizontal/Vertical).
+    pub(crate) fn take_related(&mut self) -> Vec<(&'static str, Option<&'static str>)> {
+        std::mem::take(&mut self.related)
     }
 
     /// How many sizes wait for a box.

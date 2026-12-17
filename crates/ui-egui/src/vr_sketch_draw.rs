@@ -81,6 +81,9 @@ pub const CYCLE: [&str; 7] = [
 /// them: the headset's own (it draws nothing, [`TRIM`]). (Not on it: Select, which the right B
 /// goes back to; the circles tangent to two and three curves, which pick curves and no points;
 /// and the point and the text, which a single click places.)
+///
+/// The circle is the last of them, which round past the ends stands left of the Line (the
+/// owner's order, 2026-12-16): Circle, Line, Rectangle side by side.
 pub const FAMILIES: [&[&str]; 8] = [
     &[LINE, CONSTRUCTION_LINE, "sketch.line.midpoint", TRIM],
     &[
@@ -90,12 +93,12 @@ pub const FAMILIES: [&[&str]; 8] = [
         "sketch.rectangle.edge_center",
         "sketch.rectangle.rounded",
     ],
-    &["sketch.circle.center", "sketch.circle.two_point", "sketch.circle.three_point"],
     &["sketch.arc.three_point", "sketch.arc.center_point", "sketch.arc.tangent"],
     &["sketch.slot.center_to_center", "sketch.slot.overall", "sketch.slot.center_point", "sketch.slot.arc_three_point", "sketch.slot.arc_center"],
     &["sketch.polygon.inscribed", "sketch.polygon.circumscribed", "sketch.polygon.edge"],
     &["sketch.spline.fit_point", "sketch.spline.control_point", "sketch.spline.control_point_5"],
     &["sketch.ellipse", "sketch.conic"],
+    &["sketch.circle.center", "sketch.circle.two_point", "sketch.circle.three_point"],
 ];
 
 /// Where the tool `cmd` is among [`FAMILIES`]: its kind of shape, and which way of drawing it.
@@ -140,6 +143,14 @@ pub const RELATIONS: [&str; 11] = [
     "sketch.constraint.symmetry",
 ];
 
+/// Normal/Construction, offered with the relations ([`relations`]) while a curve of the sketch
+/// is selected: the selected curves switch together between normal and construction geometry
+/// ([`construct`]). No relation: it stays on offer once done, to switch them back.
+pub const CONSTRUCTION: &str = "sketch.construction";
+
+/// The most [`relations`] offers at once.
+pub const OFFERED: usize = RELATIONS.len() + 1;
+
 /// The relations that take `if_redundant` (all but Fix and Symmetry): applied from the headset,
 /// one the sketch already determines is refused rather than kept as redundant.
 const REFUSES_REDUNDANT: [&str; 9] = [
@@ -159,7 +170,8 @@ const REFUSES_REDUNDANT: [&str; 9] = [
 /// `CommandSpec::for_selection`), so whatever the commands take (the sketch's curves and points,
 /// model geometry they accept) comes in as they take it. Nothing outside a sketch that the trigger
 /// draws in ([`can_draw`]), nor for a selection holding nothing of the sketch, nor a body's edge
-/// or corner (only bodies, faces, features, planes or axes).
+/// or corner (only bodies, faces, features, planes or axes). After them [`CONSTRUCTION`], with a
+/// curve of the sketch selected.
 pub fn relations(app: &SolveApp) -> Vec<&'static str> {
     let related =
         app.session.selection.iter().any(|s| {
@@ -168,7 +180,20 @@ pub fn relations(app: &SolveApp) -> Vec<&'static str> {
     if !can_draw(app) || !related {
         return Vec::new();
     }
-    RELATIONS.into_iter().filter(|id| crate::vr_arc_contexts::fits(app, id)).collect()
+    RELATIONS.into_iter().chain([CONSTRUCTION]).filter(|id| crate::vr_arc_contexts::fits(app, id)).collect()
+}
+
+/// The selected curves of the open sketch switched together between normal and construction
+/// geometry, as the window's Normal/Construction switches them (`sketch.construction`: to
+/// construction unless all of them are already): one undo step, the selection kept. Whether
+/// they are construction geometry now; why not, where nothing was switched.
+pub fn construct(app: &mut SolveApp) -> Result<bool, String> {
+    let curves: Vec<&str> = app.session.selection.iter().filter_map(|s| if let Sel::SketchCurve { id, .. } = s { Some(id.as_str()) } else { None }).collect();
+    if curves.is_empty() {
+        return Err(solidcraft_ui_text::format("vr.relation_unfit", &[("relation", &name(app, CONSTRUCTION))]));
+    }
+    let params = serde_json::json!({ "curves": curves });
+    app.run(CONSTRUCTION, params).map(|out| out.get("construction").and_then(serde_json::Value::as_bool).unwrap_or(true))
 }
 
 /// The selection cleared, as the window's Esc clears it (`select.clear`).
@@ -181,6 +206,13 @@ pub fn clear_selection(app: &mut SolveApp) {
 /// follow; one the sketch already determines is refused ([`REFUSES_REDUNDANT`]). Why not, where it
 /// was not applied: the selection does not fit it, or the command (the solver) refused it.
 pub fn relate(app: &mut SolveApp, id: &str) -> Result<(), String> {
+    relate_as(app, id, None)
+}
+
+/// [`relate`], the Horizontal/Vertical relation told which of the two it is (`mode`:
+/// "horizontal" or "vertical", as the word said names it; `None`, or any other relation: as the
+/// selection runs now).
+pub fn relate_as(app: &mut SolveApp, id: &str, mode: Option<&str>) -> Result<(), String> {
     let Some(mut params) = solidcraft_engine::find_command(id).and_then(|c| c.for_selection(&app.session)) else {
         return Err(solidcraft_ui_text::format("vr.relation_unfit", &[("relation", &name(app, id))]));
     };
@@ -189,6 +221,12 @@ pub fn relate(app: &mut SolveApp, id: &str) -> Result<(), String> {
         && let Some(fields) = params.as_object_mut()
     {
         fields.insert("if_redundant".into(), serde_json::json!("refuse"));
+    }
+    if id == "sketch.constraint.horizontal_vertical"
+        && let Some(mode) = mode
+        && let Some(fields) = params.as_object_mut()
+    {
+        fields.insert("mode".into(), serde_json::json!(mode));
     }
     app.run(id, params).map(|_| ())
 }
@@ -691,13 +729,100 @@ pub fn sketch_over(app: &SolveApp) -> Option<(u64, bool)> {
     }
 }
 
+/// A finished sketch as [`sketch_touched`] asks about it: its place in the timeline, its own
+/// curves sampled whole and its own points (the design's units), and the box round them all.
+struct TouchedSketch {
+    id: u64,
+    place: usize,
+    low: [f64; 3],
+    high: [f64; 3],
+    curves: Vec<Vec<solidcore_record::Vec3>>,
+    points: Vec<solidcore_record::Vec3>,
+}
+
+impl TouchedSketch {
+    /// Whether a ball at `c` of `radius` touches a curve or a point of it: none outside its box.
+    fn touches(&self, c: solidcore_record::Vec3, radius: f64) -> bool {
+        let at = [c.x, c.y, c.z];
+        if (0..3).any(|k| at[k] < self.low[k] - radius || at[k] > self.high[k] + radius) {
+            return false;
+        }
+        let near_segment = |a: solidcore_record::Vec3, b: solidcore_record::Vec3| {
+            let ab = b - a;
+            let len2 = ab.dot(ab);
+            let t = if len2 > 1e-24 { ((c - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            (a + ab * t).dist(c) <= radius
+        };
+        self.curves.iter().any(|piece| piece.windows(2).any(|w| matches!(w, [a, b] if near_segment(*a, *b)))) || self.points.iter().any(|p| p.dist(c) <= radius)
+    }
+}
+
+/// What the kept sketches of [`sketch_touched`] were made for: the world shown (which one it
+/// is), the design and its revision, and the sketch open.
+type TouchedFor = (*const solidcraft_engine::doc::ModelState, u64, u64, Option<u64>);
+
+thread_local! {
+    /// The finished sketches shown as [`sketch_touched`] last made them, the newest first: made
+    /// again only when the world shown, the design or the sketch open is another, so a ball that
+    /// only moves samples no curve.
+    static TOUCHED: std::cell::RefCell<(Option<TouchedFor>, Vec<TouchedSketch>)> = const { std::cell::RefCell::new((None, Vec::new())) };
+}
+
+/// The finished sketches shown (not the one `open`), each with its curves sampled and its box,
+/// the newest first.
+fn touched_sketches(app: &SolveApp, st: &solidcraft_engine::doc::ModelState, open: Option<u64>) -> Vec<TouchedSketch> {
+    let place = |id: u64| app.session.doc.features.iter().position(|f| f.id == id).unwrap_or(0);
+    let mut out = Vec::new();
+    for id in crate::viewport::visible_sketches(app) {
+        if Some(id) == open {
+            continue;
+        }
+        let Some(ss) = st.sketch(id) else { continue };
+        let mut budget = 20_000usize;
+        let mut curves = Vec::new();
+        for index in (0..ss.sketch.curves.len()).filter(|i| ss.sketch.curves.get(*i).is_some_and(|c| c.link.is_none())) {
+            curves.extend(crate::sketch_display::curve_whole(&ss.sketch, index, &ss.plane, None, &mut budget));
+        }
+        let points: Vec<solidcore_record::Vec3> = ss.sketch.points.iter().filter(|p| p.link.is_none() && p.id != "origin").map(|p| ss.plane.to_world(p.pos)).collect();
+        let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for p in curves.iter().flatten().chain(&points) {
+            for (k, v) in [p.x, p.y, p.z].into_iter().enumerate() {
+                low[k] = low[k].min(v);
+                high[k] = high[k].max(v);
+            }
+        }
+        out.push(TouchedSketch { id, place: place(id), low, high, curves, points });
+    }
+    out.sort_by(|a, b| b.place.cmp(&a.place));
+    out
+}
+
 /// The finished sketch (not the one open, shown) a ball at `centre` of `radius` (the design's
 /// units) touches a curve or a point of: the grab sphere on a sketch's line lights and takes the
 /// whole sketch. Its automatic border (projected curves, hidden outside it) does not count. Of two,
 /// the newer. `None` with something open that takes the pointer.
-pub fn sketch_touched(app: &SolveApp, centre: [f64; 3], radius: f64) -> Option<u64> {
+///
+/// Asked every frame the ball is free, so with `kept` the sketches' sampled curves are kept from
+/// frame to frame ([`TOUCHED`]) and a sketch whose box the ball is outside is not looked into.
+/// Without it every curve is sampled anew each time (as it was; kept so the two can be compared
+/// on a headset).
+pub fn sketch_touched(app: &SolveApp, centre: [f64; 3], radius: f64, kept: bool) -> Option<u64> {
     if crate::vr_point::wanted(app) || !(radius.is_finite() && radius > 0.0) || !centre.iter().all(|v| v.is_finite()) {
         return None;
+    }
+    if kept {
+        let open = crate::sketch_view::active_sketch(app);
+        let st = crate::open_meshing::shown_world(app);
+        let made_for: TouchedFor = (std::sync::Arc::as_ptr(&st), app.session.uid, app.session.revision, open);
+        let c = solidcore_record::Vec3::new(centre[0], centre[1], centre[2]);
+        return TOUCHED.with(|touched| {
+            let mut touched = touched.borrow_mut();
+            if touched.0 != Some(made_for) {
+                touched.1 = touched_sketches(app, &st, open);
+                touched.0 = Some(made_for);
+            }
+            touched.1.iter().find(|sketch| sketch.touches(c, radius)).map(|sketch| sketch.id)
+        });
     }
     let open = crate::sketch_view::active_sketch(app);
     let st = crate::open_meshing::shown_world(app);
@@ -899,6 +1024,18 @@ pub fn size_labels(app: &SolveApp) -> Vec<&'static str> {
     (1..=4).flat_map(|points| crate::sketch_dims::boxes_for(t.cmd, points)).map(|b| b.label).collect()
 }
 
+/// Whether the tool `cmd` draws a polygon: a shape with a number of sides.
+pub fn has_sides(cmd: &str) -> bool {
+    matches!(cmd, "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" | "sketch.polygon.edge")
+}
+
+/// The number of sides set for the polygon under way (its "Sides" box, as typed into it). None
+/// while it has the tool's own six, or with no polygon under way.
+pub fn sides(app: &SolveApp) -> Option<u32> {
+    let t = app.tool.as_ref().filter(|t| has_sides(t.cmd) && !t.pts.is_empty())?;
+    crate::sketch_dims::locked_value(app, t, "Sides").filter(|v| (3.0..=200.0).contains(v) && v.fract() == 0.0).map(|v| v as u32)
+}
+
 /// The size box `label` of the shape under way takes `expression` as if typed into it ("33 mm",
 /// "20"): the shape keeps that size from then on, and placed, it is one of its dimensions. A
 /// value the box refuses (not a number, a size out of range) leaves the box as it was, with why.
@@ -1084,6 +1221,41 @@ pub fn free_axis(on: bool) {
     crate::sketch_dims::set_axis_free(on);
 }
 
+/// The Line tool's line at a set angle ends level or plumb with the point `at` (the sketch's
+/// plane) while one is given, its length not set (`sketch_dims::set_angle_align`): the point the
+/// headset's pointer is snapped onto. `level`: for a slanted line, which can end either way,
+/// level with the point (`true`) or plumb with it; `None`, whichever is nearer the point. Set
+/// every frame a shape is drawn; no point ends it.
+pub fn align_angle(at: Option<[f64; 2]>, level: Option<bool>) {
+    crate::sketch_dims::set_angle_align(at.map(|p| Vec2::new(p[0], p[1])), level);
+}
+
+/// The Line tool's line at a set angle runs either way along it while `on`, to the side of its
+/// start the pointer is on, ending where the pointer is along it
+/// (`sketch_dims::set_angle_both_ways`). Set every frame a sketch is drawn in.
+pub fn angle_both_ways(on: bool) {
+    crate::sketch_dims::set_angle_both_ways(on);
+}
+
+/// Where that puts the end of the line under way now (the sketch's plane), and whether level
+/// with the point (`true`) or plumb with it; `None` while it does not (no such point, no set
+/// angle, a set length, the point behind the start of a line that runs one way only).
+pub fn angle_aligned(app: &SolveApp) -> Option<([f64; 2], bool)> {
+    let tool = app.tool.as_ref().filter(|t| t.cmd == LINE)?;
+    crate::sketch_dims::angle_aligned(app, tool).map(|(end, level)| ([end.x, end.y], level))
+}
+
+/// Whether the Line tool's line under way has its angle set and its length not: a point the
+/// pointer snaps onto then says where it ends ([`align_angle`]).
+pub fn angle_set(app: &SolveApp) -> bool {
+    app.tool.as_ref().is_some_and(|t| {
+        t.cmd == LINE
+            && !t.pts.is_empty()
+            && crate::sketch_dims::locked_value(app, t, "Angle").is_some()
+            && crate::sketch_dims::locked_value(app, t, "Length").is_none()
+    })
+}
+
 /// The point drawn lines up with the sketch's points wherever they are while `on`, not only with
 /// those near the ray (`sketch_tools::set_align_anywhere`). Set every frame a sketch is drawn in.
 pub fn align_anywhere(on: bool) {
@@ -1189,7 +1361,10 @@ pub struct Reach {
 /// state of the design and the sketch ([`ModelSnaps::refresh`]).
 #[derive(Clone, Debug, Default)]
 pub struct ModelSnaps {
-    key: Option<(u64, u64, u64)>,
+    key: Option<ModelKey>,
+    /// How many times it was worked out: what the snapping kept of its edges
+    /// ([`SnapCache::edges_clear`]) holds for one of them.
+    made: u64,
     points: Vec<Snap>,
     /// Each body's edges of those faces (by its name).
     edges: Vec<(String, Vec<usize>)>,
@@ -1198,6 +1373,22 @@ pub struct ModelSnaps {
     /// What [`snap_except`] keeps between calls, so a ray that has not moved in a sketch that has
     /// not changed costs nothing ([`SnapCache`]).
     cache: std::cell::RefCell<SnapCache>,
+}
+
+/// What a [`ModelSnaps`] was worked out for: the design and the sketch open, that sketch's plane
+/// (origin, x and y), and each body shown that is read (which record it is, and its place among
+/// the world's bodies). With `revision`, the design's revision too.
+///
+/// The revision is left out by default: a drag in the open sketch is a new revision every frame
+/// and changes no body, so keyed on it the model's faces were read again on every frame of a
+/// drag. A body that does change has another record.
+#[derive(Clone, Debug, PartialEq)]
+struct ModelKey {
+    uid: u64,
+    sketch: u64,
+    plane: [f64; 9],
+    bodies: Vec<(usize, usize)>,
+    revision: Option<u64>,
 }
 
 /// What [`snap_except`] keeps between calls: the open sketch's own snap points (its points, its
@@ -1210,7 +1401,9 @@ struct SnapCache {
     points_for: Option<(u64, u64, u64)>,
     points: Vec<Snap>,
     last: Option<(SnapQuestion, Option<Snap>)>,
-    edges_clear: Option<((u64, u64, u64), [f64; 3], f64)>,
+    /// For which working out of the model's edges ([`ModelSnaps::made`]), where the ray met the
+    /// plane, and how far the nearest edge was.
+    edges_clear: Option<(u64, [f64; 3], f64)>,
     /// How many questions were measured, and how many measured the faces' edges.
     measured: usize,
     edges_measured: usize,
@@ -1236,24 +1429,40 @@ const MAX_SNAP_POINTS: usize = 20_000;
 
 impl ModelSnaps {
     /// Up to date for the open sketch as the design is now: worked out again only when the
-    /// design, its state or the sketch changed.
-    pub fn refresh(&mut self, app: &SolveApp) {
+    /// sketch open, its plane or a body shown is another ([`ModelKey`]). `by_bodies` off: also
+    /// whenever the design's revision is another (as it was; kept so the two can be compared on
+    /// a headset).
+    pub fn refresh(&mut self, app: &SolveApp, by_bodies: bool) {
         let Some(sid) = crate::sketch_view::active_sketch(app) else {
-            *self = ModelSnaps::default();
+            *self = ModelSnaps { made: self.made, ..ModelSnaps::default() };
             return;
         };
-        let key = (app.session.uid, app.session.revision, sid);
-        if self.key == Some(key) {
+        let state = crate::open_meshing::session_world(&app.session);
+        let Some(plane) = state.sketch(sid).map(|ss| ss.plane) else {
+            *self = ModelSnaps { made: self.made, edges_off: self.edges_off, ..ModelSnaps::default() };
+            return;
+        };
+        let (world, shown) = crate::vr_grab::touchable(app);
+        let bodies = shown
+            .iter()
+            .filter_map(|i| world.bodies.get(*i).filter(|b| !b.body.is_mesh()).map(|b| (std::ptr::from_ref(b.body.record()).addr(), *i)))
+            .collect();
+        let (o, x, y) = (plane.origin, plane.x, plane.y);
+        let key = ModelKey {
+            uid: app.session.uid,
+            sketch: sid,
+            plane: [o.x, o.y, o.z, x.x, x.y, x.z, y.x, y.y, y.z],
+            bodies,
+            revision: (!by_bodies).then_some(app.session.revision),
+        };
+        if self.key.as_ref() == Some(&key) {
             return;
         }
-        *self = ModelSnaps { key: Some(key), edges_off: self.edges_off, ..ModelSnaps::default() };
+        *self = ModelSnaps { key: Some(key), made: self.made.wrapping_add(1), edges_off: self.edges_off, ..ModelSnaps::default() };
         // The model points and edges may be others now: what the snapping kept goes.
         self.cache.get_mut().last = None;
         self.cache.get_mut().edges_clear = None;
-        let state = crate::open_meshing::session_world(&app.session);
-        let Some(plane) = state.sketch(sid).map(|ss| ss.plane) else { return };
         let normal = plane.normal();
-        let (world, shown) = crate::vr_grab::touchable(app);
         let mut faces = 0;
         for body in shown.iter().filter_map(|i| world.bodies.get(*i)) {
             if body.body.is_mesh() {
@@ -1382,10 +1591,9 @@ pub fn snap_except(
     if cache.points_for != Some(design) {
         cache.points = sketch_snap_points(sk, &plane);
         cache.points_for = Some(design);
-        cache.edges_clear = None;
     }
     cache.measured += 1;
-    let found = snap_measured(&state, sk, &plane, model, &mut cache, (o, d), reach, held, except, design);
+    let found = snap_measured(&state, sk, &plane, model, &mut cache, (o, d), reach, held, except);
     cache.last = Some((question, found.clone()));
     found
 }
@@ -1489,7 +1697,6 @@ fn snap_measured(
     reach: Reach,
     held: Option<&Snap>,
     except: &dyn Fn(&Snap) -> bool,
-    design: (u64, u64, u64),
 ) -> Option<Snap> {
     let angle = |s: &Snap| off_ray(o, d, solidcore_record::Vec3::new(s.world[0], s.world[1], s.world[2]));
     // The sketch's points, its origin and its lines' middles, then the model's points.
@@ -1547,8 +1754,8 @@ fn snap_measured(
     let at = plane.to_world(lp);
     let p = [at.x, at.y, at.z];
     let widest = reach.curves * reach.hold.max(1.0);
-    if let Some((for_design, then, nearest)) = cache.edges_clear
-        && for_design == design
+    if let Some((made, then, nearest)) = cache.edges_clear
+        && made == model.made
     {
         let moved = (0..3).map(|k| (p[k] - then[k]).powi(2)).sum::<f64>().sqrt();
         if least_off_ray(o, d, at, plane.normal(), nearest - moved).is_some_and(|least| least > widest) {
@@ -1568,7 +1775,7 @@ fn snap_measured(
             edges.push(Snap { kind: SnapKind::Edge, at: [local.x, local.y], world: [w.x, w.y, w.z], id: None });
         }
     }
-    cache.edges_clear = nearest.map(|n| (design, p, n));
+    cache.edges_clear = nearest.map(|n| (model.made, p, n));
     nearest_snap(edges.iter(), reach.curves, reach.hold, held, except, &angle).cloned()
 }
 
