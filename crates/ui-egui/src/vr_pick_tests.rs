@@ -104,7 +104,8 @@ fn the_trigger_selects_a_part_alone_or_adds_it_with_the_other_grip() {
 fn selected_items_that_are_not_parts_are_left_out() {
     let (mut h, _, _) = body_and_placement();
     let profile = Sel::Profile { sketch: 1, index: 0 };
-    h.app.session.selection = vec![profile, Sel::Feature { id: 1 }, Sel::Plane { name: "XY".into() }, Sel::Occurrence { path: vec![9999] }];
+    h.app.session.selection =
+        vec![profile, Sel::Feature { id: 1 }, Sel::Plane { name: "XY".into(), feature: None }, Sel::Occurrence { path: vec![9999] }];
     assert!(vr_pick::selected_parts(&h.app).is_empty());
 }
 
@@ -117,7 +118,7 @@ fn part_actions_act_on_the_parts_of_selected_faces_edges_and_corners() {
     let (mut h, _, inner) = body_and_placement();
     let top = vr_pick::part_of(&h.app, "Top");
     let placed = vr_pick::part_of(&h.app, &inner);
-    let at = solidcore_record::Vec3::new(5.0, 5.0, 10.0);
+    let at = cad_values::Vec3::new(5.0, 5.0, 10.0);
     let face = |body: &str, index: usize| Sel::Face { body: body.into(), index, point: at };
     let edge = Sel::Edge { body: inner.clone(), index: 0, point: at };
     h.app.session.selection =
@@ -294,7 +295,7 @@ fn a_ray_that_misses_or_is_not_one_hits_nothing() {
 fn the_views_section_is_handed_to_the_rays() {
     let mut h = two_bodies();
     assert!(vr_pick::view_section(&h.app).is_empty());
-    let v = solidcore_record::Vec3::new;
+    let v = cad_values::Vec3::new;
     h.app.session.section = vec![solidcraft_engine::SectionPlane { id: 1, origin: v(15.0, 0.0, 0.0), normal: v(-1.0, 0.0, 0.0) }];
     let section = vr_pick::view_section(&h.app);
     assert_eq!(section, vec![([15.0, 0.0, 0.0], [-1.0, 0.0, 0.0])]);

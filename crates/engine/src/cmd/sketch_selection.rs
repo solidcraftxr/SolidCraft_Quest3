@@ -439,14 +439,16 @@ pub fn params_for(command: &str, s: &Session, selection: &[Sel]) -> Option<Value
     params_with_axes(command, selection, Some(sketch), Some(active), &|name| own_axis(solved, name))
 }
 
-/// Whether [`params_for`] goes on to read `selection` of the `active` sketch for `command`: the
-/// selected kinds suit it ([`kinds_fit`]), or it is Fix, or a selected curve is gone.
+/// [`kinds_allow_with`] with no body edge or vertex of a kind known, as the lookup tests ask it.
+#[cfg(test)]
 fn kinds_allow(command: &str, selection: &[Sel], sketch: &Sketch, active: u64) -> bool {
     kinds_allow_with(command, selection, sketch, active, &|_| None)
 }
 
-/// [`kinds_allow`], a body's edge or vertex being of the kind `model` says: what it projects to
-/// (#6348), where [`kind`] alone counts an edge as an external curve of a kind not known yet.
+/// Whether [`params_for`] goes on to read `selection` of the `active` sketch for `command`: the
+/// selected kinds suit it ([`kinds_fit`]), or it is Fix, or a selected curve is gone. A body's
+/// edge or vertex is of the kind `model` says: what it projects to (#6348), where [`kind`] alone
+/// counts an edge as an external curve of a kind not known yet.
 fn kinds_allow_with(command: &str, selection: &[Sel], sketch: &Sketch, active: u64, model: &dyn Fn(&Sel) -> Option<Kind>) -> bool {
     let curves = CurveIds::new(sketch, selection, Some(active));
     // A selected curve the sketch no longer has says nothing of its kind: the command names it

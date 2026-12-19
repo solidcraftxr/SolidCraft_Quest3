@@ -5,8 +5,8 @@
 
 use crate::scenario::Harness;
 use crate::vr_sketch_edit::{self as edit, On, Refused, Signs};
+use cad_values::{Seg2, Vec2};
 use serde_json::json;
-use solidcore_record::{Seg2, Vec2};
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::sketch::{ConstraintKind, CurveKind, Sketch};

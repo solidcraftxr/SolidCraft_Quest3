@@ -27,8 +27,8 @@
 
 use std::sync::Arc;
 
+use cad_values::{Plane, Seg2, Vec2, Vec3};
 use serde_json::json;
-use solidcore_record::{Plane, Seg2, Vec2, Vec3};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::Document;
 use solidcraft_engine::doc::expr::{Kind as ValueKind, unit_info};
@@ -627,7 +627,7 @@ pub fn within(app: &SolveApp, centre: [f64; 3], radius: f64, choice: Choice) -> 
 
 /// The point of `region`'s boundary (its outer loop and its holes, on their exact pieces) nearest
 /// `p`, where it is within `within` of it (sketch coordinates).
-fn boundary_within(region: &solidcore_record::Region2, p: Vec2, within: f64) -> Option<Vec2> {
+fn boundary_within(region: &cad_values::Region2, p: Vec2, within: f64) -> Option<Vec2> {
     region
         .loops()
         .flat_map(|l| l.segs.iter())

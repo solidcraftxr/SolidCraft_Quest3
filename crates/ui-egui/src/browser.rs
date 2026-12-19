@@ -5480,7 +5480,7 @@ impl VrRow {
             _ => None,
         };
         if self.folder == "construction" || (self.folder == "bodies" && app.dialog.is_some()) {
-            pick_from_browser(app, sel);
+            pick_from_browser(app, sel, None);
         } else if !sketch.is_some_and(|id| pick_sketch_into_dialog(app, id)) {
             click_select(app, None, Some(sel));
         }
@@ -5525,8 +5525,8 @@ pub(crate) fn vr_origin_rows(app: &SolveApp) -> Vec<VrOrigin> {
         .into_iter()
         .map(|(name, icon, _)| {
             let (sel, target) = match icon {
-                "plane" => (Sel::Plane { name: name.into() }, Target::OriginPlane { name: name.into() }),
-                "axis" => (Sel::Axis { name: name.into() }, Target::OriginAxis { name: name.into() }),
+                "plane" => (Sel::Plane { name: name.into(), feature: None }, Target::OriginPlane { name: name.into() }),
+                "axis" => (Sel::Axis { name: name.into(), feature: None }, Target::OriginAxis { name: name.into() }),
                 _ => (Sel::Vertex { body: String::new(), point: cad_values::Vec3::ZERO }, Target::OriginPoint { name: name.into() }),
             };
             VrOrigin { name, label: app.preferences.origin_plane_names.label(name).to_string(), icon, sel, target }
@@ -5537,7 +5537,7 @@ pub(crate) fn vr_origin_rows(app: &SolveApp) -> Vec<VrOrigin> {
 /// A plain click on an Origin row ([`origin_rows`]): a pick for an open dialog, else selected.
 pub(crate) fn vr_click_origin(app: &mut SolveApp, sel: Sel) {
     if app.dialog.is_some() {
-        pick_from_browser(app, sel);
+        pick_from_browser(app, sel, None);
     } else {
         click_select(app, None, Some(sel));
     }

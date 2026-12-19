@@ -44,8 +44,8 @@ fn shapes(h: &Harness) -> Vec<Shape> {
     (0..sketch.curves.len()).filter_map(|i| sketch.shape(i)).collect()
 }
 
-fn near(a: solidcore_record::Vec2, x: f64, y: f64) -> bool {
-    (a - solidcore_record::Vec2::new(x, y)).len() < 0.5
+fn near(a: cad_values::Vec2, x: f64, y: f64) -> bool {
+    (a - cad_values::Vec2::new(x, y)).len() < 0.5
 }
 
 /// The headset's reach (as the frame sets it: 1.5° for points, 1° for curves, held to 1.5 times).

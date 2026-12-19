@@ -298,7 +298,14 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             }
             let name = line.available_rect_before_wrap();
             let ink = if i == focus { t.form_primary } else { t.form_ink };
-            sliding_text(&mut line, egui::Id::new(("sc_vr_context_name", row.key.as_str())), name, row.label.as_str(), egui::FontId::proportional(t.font_label), ink);
+            sliding_text(
+                &mut line,
+                egui::Id::unique(("sc_vr_context_name", row.key.as_str())),
+                name,
+                row.label.as_str(),
+                egui::FontId::proportional(t.font_label),
+                ink,
+            );
             if row.value != before && row.value.is_finite() {
                 edited = Some(i);
             } else if !row.value.is_finite() {

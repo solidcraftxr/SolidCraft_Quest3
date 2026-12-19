@@ -340,12 +340,13 @@ pub fn picture_folders() -> Vec<std::path::PathBuf> {
     PICTURE_FOLDERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
-/// The design files (`.sc`, `.solidcraft`) in `folders`, newest first, at most `most`: only
+/// The design files (every extension a design may have: `.sc`, a part's `.scprt`, an assembly's
+/// `.scasm`, the earlier `.solidcraft`) in `folders`, newest first, at most `most`: only
 /// regular files (no folders, links or devices), at most [`SCAN_MOST`] entries of each folder
 /// looked at, names that are not text or are empty passed over. A folder that is not there or
 /// cannot be read gives nothing.
 pub fn design_files(folders: &[std::path::PathBuf], most: usize) -> Vec<DesignFile> {
-    files_of(folders, most, &["sc", "solidcraft"])
+    files_of(folders, most, &solidcraft_engine::io::DESIGN_EXTS)
 }
 
 /// The picture files a reference picture can be made of (`.png`, `.jpg`, `.jpeg`: what

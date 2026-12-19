@@ -266,9 +266,9 @@ fn placed_canvases(app: &SolveApp) -> Vec<(&Canvas, solidcraft_engine::doc::canv
 /// The reference pictures drawn that lie on no face of the model (canvases, not decals), each
 /// once, where it is first placed: its id and its corners in the world (bottom-left,
 /// bottom-right, top-right, top-left). For the headset's reference view (`vr_pictures`).
-pub(crate) fn free_canvases(app: &SolveApp) -> Vec<(u64, [[f64; 3]; 4])> {
-    let mut out: Vec<(u64, [[f64; 3]; 4])> = Vec::new();
-    for (c, corners) in placed_canvases(app) {
+pub(crate) fn free_canvases(app: &SolveApp) -> Vec<(ObjectId, [[f64; 3]; 4])> {
+    let mut out: Vec<(ObjectId, [[f64; 3]; 4])> = Vec::new();
+    for (c, corners, _) in placed_canvases(app) {
         if face_body(app, c).is_none() && !out.iter().any(|(id, _)| *id == c.id) {
             out.push((c.id, corners.map(|p| [p.x, p.y, p.z])));
         }

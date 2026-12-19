@@ -25,7 +25,7 @@
 //! does to the design is whatever the dialog makes of the text. An arm for a field the dialog's
 //! [`Dialog::primary`] does not name adds a [`Field`] and its place in [`field_mut`].
 
-use solidcore_record::{Plane, Region2, Vec2, Vec3};
+use cad_values::{Plane, Region2, Vec2, Vec3};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::Document;
 use solidcraft_engine::doc::expr::{Kind as ValueKind, unit_info};
@@ -480,13 +480,14 @@ fn extrude(app: &SolveApp, d: &Dialog, base: &Base, stand: Option<Vec3>) -> Opti
     };
     // Where the extrude starts above its picks, as the window's own arrow has it.
     let from = crate::canvas::from_slope_height(app, d, &plane, centre, *all, tapers, two_sided)
-        .or_else(|| crate::canvas::reference_height(app, d, "From Object", &plane, centre))
+        .or_else(|| crate::canvas::reference_height(app, d, solidcraft_engine::doc::ObjectEnd::From, &plane, centre))
         .unwrap_or(0.0);
     let offset = if start.trim().is_empty() { 0.0 } else { crate::length_input::eval(doc, start, ValueKind::Length).ok()? };
     let lift = n * (from + offset);
     let foot = centre + lift;
     let to_object = d.inputs.iter().any(|input| input.label == "To Object");
-    let to_span = Plane::from_normal(foot, n).and_then(|plane| crate::canvas::reference_height(app, d, "To Object", &plane, foot));
+    let to_span =
+        Plane::from_normal(foot, n).and_then(|plane| crate::canvas::reference_height(app, d, solidcraft_engine::doc::ObjectEnd::To, &plane, foot));
     // With an object to go to, the value is the offset past it; before it is picked, and through
     // everything, there is nothing to pull.
     if (to_object && to_span.is_none()) || (*all && to_span.is_none()) {

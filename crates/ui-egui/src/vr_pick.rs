@@ -4,7 +4,7 @@
 //! selects with nothing open are `vr_point`'s; the part actions here (hide, isolate, show) act on
 //! the parts those belong to ([`selected_parts`]).
 
-use solidcore_record::Vec3;
+use cad_values::Vec3;
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
 

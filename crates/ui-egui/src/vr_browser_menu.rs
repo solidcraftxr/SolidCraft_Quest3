@@ -671,11 +671,11 @@ pub fn light(app: &mut SolveApp, lit: &mut Lit, entry: Option<&Entry>) {
                 bodies = row.bodies().to_vec();
                 match row.sel() {
                     Some(Sel::Feature { id }) => now.feature = Some(*id),
-                    Some(Sel::Plane { name }) => now.plane = Some(name.clone()),
+                    Some(Sel::Plane { name, .. }) => now.plane = Some(name.clone()),
                     _ => {}
                 }
             }
-            Some(What::Origin { sel: Sel::Plane { name }, .. }) => now.plane = Some(name.clone()),
+            Some(What::Origin { sel: Sel::Plane { name, .. }, .. }) => now.plane = Some(name.clone()),
             Some(What::Feature { id, .. }) => now.feature = Some(*id),
             Some(What::Joint { id }) => now.joint = Some(*id),
             Some(What::Placement { path }) => bodies = app.session.occurrence_bodies(path, true).unwrap_or_default(),

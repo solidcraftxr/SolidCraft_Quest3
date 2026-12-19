@@ -12,7 +12,7 @@
 //! control and snapping ([`set_hover`]), the tool changed under a shape keeping its first point
 //! ([`switch`]), and what the readout is made of ([`points`], [`shown`], [`name`]).
 
-use solidcore_record::Vec2;
+use cad_values::Vec2;
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
 
@@ -297,8 +297,8 @@ pub fn set_hover(app: &mut SolveApp, at: [f64; 2]) {
 /// Where the ray from `origin` along `direction` (the design's units) meets the open sketch's
 /// plane, in the design, ahead of it.
 pub fn on_plane(app: &SolveApp, origin: [f64; 3], direction: [f64; 3]) -> Option<[f64; 3]> {
-    let o = solidcore_record::Vec3::new(origin[0], origin[1], origin[2]);
-    let d = solidcore_record::Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
+    let o = cad_values::Vec3::new(origin[0], origin[1], origin[2]);
+    let d = cad_values::Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
     let state = crate::open_meshing::session_world(&app.session);
     let plane = state.sketch(crate::sketch_view::active_sketch(app)?)?.plane;
     let p = plane.intersect_ray(o, d).filter(|p| p.is_finite() && (*p - o).dot(d) > 0.0)?;
@@ -310,7 +310,7 @@ pub fn on_sketch(app: &SolveApp, origin: [f64; 3], direction: [f64; 3]) -> Optio
     let p = on_plane(app, origin, direction)?;
     let state = crate::open_meshing::session_world(&app.session);
     let plane = state.sketch(crate::sketch_view::active_sketch(app)?)?.plane;
-    let local = plane.to_local(solidcore_record::Vec3::new(p[0], p[1], p[2]));
+    let local = plane.to_local(cad_values::Vec3::new(p[0], p[1], p[2]));
     Some([local.x, local.y])
 }
 
@@ -324,7 +324,7 @@ pub const TRIM: &str = "sketch.trim";
 /// change (not an infinite line, nor geometry projected from elsewhere, which it refuses), each
 /// piece as the sketch keeps it exactly (lines, arcs, the circle's halves, an ellipse's conics, a
 /// spline's Béziers; a spline of a kind with no exact pieces as its own polyline).
-fn trimmable(app: &SolveApp) -> Vec<(String, Vec<solidcore_record::Seg2>)> {
+fn trimmable(app: &SolveApp) -> Vec<(String, Vec<cad_values::Seg2>)> {
     let state = crate::open_meshing::session_world(&app.session);
     let Some(ss) = crate::sketch_view::active_sketch(app).and_then(|id| state.sketch(id)) else { return Vec::new() };
     let sk = &ss.sketch;
@@ -361,8 +361,8 @@ pub fn crossings(app: &SolveApp, a: [f64; 2], b: [f64; 2]) -> Vec<(f64, String, 
 /// and the point. A line and an arc in closed form; a Bézier or a conic by the sign of its
 /// distance across the segment's line, a polynomial in its own parameter, each change of sign
 /// narrowed down by halving.
-fn seg_crossings(a: Vec2, b: Vec2, seg: &solidcore_record::Seg2) -> Vec<(f64, Vec2)> {
-    use solidcore_record::Seg2;
+fn seg_crossings(a: Vec2, b: Vec2, seg: &cad_values::Seg2) -> Vec<(f64, Vec2)> {
+    use cad_values::Seg2;
     let r = b - a;
     let len2 = r.dot(r);
     let along = |q: Vec2| (q - a).dot(r) / len2;
@@ -564,7 +564,7 @@ pub fn plane_way(app: &SolveApp, way: [f64; 3]) -> Option<[f64; 2]> {
     let state = crate::open_meshing::session_world(&app.session);
     let plane = state.sketch(crate::sketch_view::active_sketch(app)?)?.plane;
     let from = plane.to_world(Vec2::new(0.0, 0.0));
-    let to = plane.to_local(from + solidcore_record::Vec3::new(way[0], way[1], way[2]));
+    let to = plane.to_local(from + cad_values::Vec3::new(way[0], way[1], way[2]));
     let length = to.x.hypot(to.y);
     (length.is_finite() && length > 1e-6).then(|| [to.x / length, to.y / length])
 }
@@ -657,7 +657,7 @@ pub fn face_at(app: &SolveApp) -> Option<(Sel, [f64; 3])> {
         Hit::Face { body, index, point } if crate::dialogs::planar_face(&app.session, body, *index).is_some() => {
             (Sel::Face { body: body.clone(), index: *index, point: *point }, *point)
         }
-        Hit::Plane { name, point } => (Sel::Plane { name: name.clone() }, *point),
+        Hit::Plane { name, point, feature } => (Sel::Plane { name: name.clone(), feature: *feature }, *point),
         _ => return None,
     };
     point.is_finite().then_some((sel, [point.x, point.y, point.z]))
@@ -736,18 +736,18 @@ struct TouchedSketch {
     place: usize,
     low: [f64; 3],
     high: [f64; 3],
-    curves: Vec<Vec<solidcore_record::Vec3>>,
-    points: Vec<solidcore_record::Vec3>,
+    curves: Vec<Vec<cad_values::Vec3>>,
+    points: Vec<cad_values::Vec3>,
 }
 
 impl TouchedSketch {
     /// Whether a ball at `c` of `radius` touches a curve or a point of it: none outside its box.
-    fn touches(&self, c: solidcore_record::Vec3, radius: f64) -> bool {
+    fn touches(&self, c: cad_values::Vec3, radius: f64) -> bool {
         let at = [c.x, c.y, c.z];
         if (0..3).any(|k| at[k] < self.low[k] - radius || at[k] > self.high[k] + radius) {
             return false;
         }
-        let near_segment = |a: solidcore_record::Vec3, b: solidcore_record::Vec3| {
+        let near_segment = |a: cad_values::Vec3, b: cad_values::Vec3| {
             let ab = b - a;
             let len2 = ab.dot(ab);
             let t = if len2 > 1e-24 { ((c - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
@@ -783,7 +783,7 @@ fn touched_sketches(app: &SolveApp, st: &solidcraft_engine::doc::ModelState, ope
         for index in (0..ss.sketch.curves.len()).filter(|i| ss.sketch.curves.get(*i).is_some_and(|c| c.link.is_none())) {
             curves.extend(crate::sketch_display::curve_whole(&ss.sketch, index, &ss.plane, None, &mut budget));
         }
-        let points: Vec<solidcore_record::Vec3> = ss.sketch.points.iter().filter(|p| p.link.is_none() && p.id != "origin").map(|p| ss.plane.to_world(p.pos)).collect();
+        let points: Vec<cad_values::Vec3> = ss.sketch.points.iter().filter(|p| p.link.is_none() && p.id != "origin").map(|p| ss.plane.to_world(p.pos)).collect();
         let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         for p in curves.iter().flatten().chain(&points) {
             for (k, v) in [p.x, p.y, p.z].into_iter().enumerate() {
@@ -814,7 +814,7 @@ pub fn sketch_touched(app: &SolveApp, centre: [f64; 3], radius: f64, kept: bool)
         let open = crate::sketch_view::active_sketch(app);
         let st = crate::open_meshing::shown_world(app);
         let made_for: TouchedFor = (std::sync::Arc::as_ptr(&st), app.session.uid, app.session.revision, open);
-        let c = solidcore_record::Vec3::new(centre[0], centre[1], centre[2]);
+        let c = cad_values::Vec3::new(centre[0], centre[1], centre[2]);
         return TOUCHED.with(|touched| {
             let mut touched = touched.borrow_mut();
             if touched.0 != Some(made_for) {
@@ -826,8 +826,8 @@ pub fn sketch_touched(app: &SolveApp, centre: [f64; 3], radius: f64, kept: bool)
     }
     let open = crate::sketch_view::active_sketch(app);
     let st = crate::open_meshing::shown_world(app);
-    let c = solidcore_record::Vec3::new(centre[0], centre[1], centre[2]);
-    let near_segment = |a: solidcore_record::Vec3, b: solidcore_record::Vec3| {
+    let c = cad_values::Vec3::new(centre[0], centre[1], centre[2]);
+    let near_segment = |a: cad_values::Vec3, b: cad_values::Vec3| {
         let ab = b - a;
         let len2 = ab.dot(ab);
         let t = if len2 > 1e-24 { ((c - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
@@ -866,10 +866,13 @@ pub fn surface_of(app: &SolveApp, under: &Sel) -> Option<Sel> {
         Sel::Feature { id } => *id,
         _ => return None,
     };
-    let named = |plane: &solidcraft_engine::doc::PlaneRef| -> Option<String> {
+    // A construction plane's pick carries its feature id as well as its name (#28984).
+    let named = |plane: &solidcraft_engine::doc::PlaneRef| -> Option<(String, Option<u64>)> {
         match plane {
-            solidcraft_engine::doc::PlaneRef::Origin { name } => Some(name.clone()),
-            solidcraft_engine::doc::PlaneRef::Construction { feature, .. } => app.session.doc.feature(feature.0).map(|f| f.name.clone()),
+            solidcraft_engine::doc::PlaneRef::Origin { name } => Some((name.clone(), None)),
+            solidcraft_engine::doc::PlaneRef::Construction { feature, .. } => {
+                app.session.doc.feature(feature.0).map(|f| (f.name.clone(), Some(feature.0)))
+            }
             _ => None,
         }
     };
@@ -880,8 +883,8 @@ pub fn surface_of(app: &SolveApp, under: &Sel) -> Option<Sel> {
         },
         _ => None,
     });
-    if let Some(name) = plane {
-        return Some(Sel::Plane { name });
+    if let Some((name, feature)) = plane {
+        return Some(Sel::Plane { name, feature });
     }
     match app.viewport.headset_face_behind.as_ref()? {
         Hit::Face { body, index, point } if crate::dialogs::planar_face(&app.session, body, *index).is_some() => {
@@ -895,8 +898,8 @@ pub fn surface_of(app: &SolveApp, under: &Sel) -> Option<Sel> {
 /// `sketch`, ahead of it, and that plane's normal (length 1). `None` for a sketch that is not
 /// there or a ray that misses its plane.
 pub fn on_sketch_plane(app: &SolveApp, sketch: u64, origin: [f64; 3], direction: [f64; 3]) -> Option<([f64; 3], [f64; 3])> {
-    let o = solidcore_record::Vec3::new(origin[0], origin[1], origin[2]);
-    let d = solidcore_record::Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
+    let o = cad_values::Vec3::new(origin[0], origin[1], origin[2]);
+    let d = cad_values::Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
     let state = crate::open_meshing::session_world(&app.session);
     let plane = state.sketch(sketch)?.plane;
     let p = plane.intersect_ray(o, d).filter(|p| p.is_finite() && (*p - o).dot(d) > 0.0)?;
@@ -1498,7 +1501,7 @@ impl ModelSnaps {
                     }
                 }
                 for l in &face.loops {
-                    if let solidcore_record::brep::Loop::Edges { edges: loop_edges } = l {
+                    if let cad_values::brep::Loop::Edges { edges: loop_edges } = l {
                         edges.extend(loop_edges.iter().map(|oe| oe.edge as usize).take(MAX_MODEL_EDGES.saturating_sub(edges.len())));
                     }
                 }
@@ -1532,7 +1535,7 @@ impl ModelSnaps {
 
 /// How far off the ray from `o` along the unit `d` the design point `p` is (degrees); `None`
 /// behind its start.
-fn off_ray(o: solidcore_record::Vec3, d: solidcore_record::Vec3, p: solidcore_record::Vec3) -> Option<f64> {
+fn off_ray(o: cad_values::Vec3, d: cad_values::Vec3, p: cad_values::Vec3) -> Option<f64> {
     let v = p - o;
     let along = v.dot(d);
     let across = (v - d * along).len();
@@ -1571,8 +1574,8 @@ pub fn snap_except(
     except: &dyn Fn(&Snap) -> bool,
     except_key: &str,
 ) -> Option<Snap> {
-    let o = solidcore_record::Vec3::new(origin[0], origin[1], origin[2]);
-    let d = solidcore_record::Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
+    let o = cad_values::Vec3::new(origin[0], origin[1], origin[2]);
+    let d = cad_values::Vec3::new(direction[0], direction[1], direction[2]).normalized()?;
     if !o.is_finite() {
         return None;
     }
@@ -1601,7 +1604,7 @@ pub fn snap_except(
 /// The open sketch's own snap points: its points by what they are (a curve's end, a circle's or an
 /// arc's centre, its origin, any other point), its origin where it has no point there, and its
 /// lines' middles, in that order.
-fn sketch_snap_points(sk: &solidcraft_engine::sketch::Sketch, plane: &solidcore_record::Plane) -> Vec<Snap> {
+fn sketch_snap_points(sk: &solidcraft_engine::sketch::Sketch, plane: &cad_values::Plane) -> Vec<Snap> {
     use solidcraft_engine::sketch::CurveKind;
     let make = |kind: SnapKind, p: Vec2, id: Option<String>| {
         let w = plane.to_world(p);
@@ -1690,15 +1693,15 @@ fn nearest_snap<'a>(
 fn snap_measured(
     state: &solidcraft_engine::doc::ModelState,
     sk: &solidcraft_engine::sketch::Sketch,
-    plane: &solidcore_record::Plane,
+    plane: &cad_values::Plane,
     model: &ModelSnaps,
     cache: &mut SnapCache,
-    (o, d): (solidcore_record::Vec3, solidcore_record::Vec3),
+    (o, d): (cad_values::Vec3, cad_values::Vec3),
     reach: Reach,
     held: Option<&Snap>,
     except: &dyn Fn(&Snap) -> bool,
 ) -> Option<Snap> {
-    let angle = |s: &Snap| off_ray(o, d, solidcore_record::Vec3::new(s.world[0], s.world[1], s.world[2]));
+    let angle = |s: &Snap| off_ray(o, d, cad_values::Vec3::new(s.world[0], s.world[1], s.world[2]));
     // The sketch's points, its origin and its lines' middles, then the model's points.
     if let Some(found) = nearest_snap(cache.points.iter().chain(model.points.iter()), reach.points, reach.hold, held, except, &angle) {
         return Some(found.clone());
@@ -1783,7 +1786,7 @@ fn snap_measured(
 /// unit normal `n` at `at`, of any point of that plane `s` or more from `at`: none of them is
 /// nearer the ray than `s` times the sine of the ray's slope to the plane, nor farther along it
 /// than `s` times its cosine past `at`. `None` for an `s` that rules nothing out.
-fn least_off_ray(o: solidcore_record::Vec3, d: solidcore_record::Vec3, at: solidcore_record::Vec3, n: solidcore_record::Vec3, s: f64) -> Option<f64> {
+fn least_off_ray(o: cad_values::Vec3, d: cad_values::Vec3, at: cad_values::Vec3, n: cad_values::Vec3, s: f64) -> Option<f64> {
     let length = (at - o).len();
     let sine = d.dot(n).abs().min(1.0);
     let cosine = (1.0 - sine * sine).max(0.0).sqrt();
@@ -1801,7 +1804,7 @@ pub fn profiles_at(app: &SolveApp, origin: [f64; 3], direction: [f64; 3]) -> Opt
     let at = on_plane(app, origin, direction)?;
     let state = crate::open_meshing::session_world(&app.session);
     let ss = state.sketch(sid)?;
-    let local = ss.plane.to_local(solidcore_record::Vec3::new(at[0], at[1], at[2]));
+    let local = ss.plane.to_local(cad_values::Vec3::new(at[0], at[1], at[2]));
     let (index, _) = ss.profiles.iter().enumerate().filter(|(_, p)| p.contains(local)).min_by(|a, b| a.1.area.total_cmp(&b.1.area))?;
     Some((with_selected(app, &Sel::Profile { sketch: sid, index }), at))
 }

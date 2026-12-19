@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use solidcore_record::Vec3;
+use cad_values::Vec3;
 use solidcraft_engine::doc::{ModelBody, ModelState};
 use solidcraft_engine::geom::Vec3Geom as _;
 

@@ -46,8 +46,8 @@ fn the_rays_camera_looks_down_the_ray_with_either_axis_up() {
             let origin = [30.0, -40.0, 50.0];
             let (proj, at) = vr_point::view(&h.app, origin, direction, 1.0).unwrap();
             let (o, d) = proj.ray(at);
-            let unit = solidcore_record::Vec3::new(direction[0], direction[1], direction[2]).normalized().unwrap();
-            assert!(o.dist(solidcore_record::Vec3::new(origin[0], origin[1], origin[2])) < 1e-6, "{up:?} {direction:?}: from {o:?}");
+            let unit = cad_values::Vec3::new(direction[0], direction[1], direction[2]).normalized().unwrap();
+            assert!(o.dist(cad_values::Vec3::new(origin[0], origin[1], origin[2])) < 1e-6, "{up:?} {direction:?}: from {o:?}");
             assert!((d - unit).len() < 1e-6, "{up:?} {direction:?}: along {d:?}");
         }
     }
@@ -130,7 +130,7 @@ fn select_draws_a_line_where_the_ray_meets_the_sketch() {
         .collect();
     assert_eq!(lines.len(), 1, "{lines:?}");
     let (a, b) = lines[0];
-    let near = |p: solidcore_record::Vec2, x: f64, y: f64| (p - solidcore_record::Vec2::new(x, y)).len() < 0.5;
+    let near = |p: cad_values::Vec2, x: f64, y: f64| (p - cad_values::Vec2::new(x, y)).len() < 0.5;
     assert!((near(a, -20.0, 3.0) && near(b, 15.0, 8.0)) || (near(b, -20.0, 3.0) && near(a, 15.0, 8.0)), "{a:?} {b:?}");
 }
 
@@ -210,14 +210,14 @@ fn with_nothing_open_the_ray_lights_the_face_edge_or_corner_under_it() {
     assert!(matches!(h.app.viewport.hover, Some(Hit::Edge { .. })), "{:?}", h.app.viewport.hover);
     assert_eq!(over(&mut h, &mut picker, CORNER), Some(Kind::Corner));
     match &h.app.viewport.hover {
-        Some(Hit::Vertex { point, .. }) => assert!(point.dist(solidcore_record::Vec3::new(10.0, 5.0, 5.0)) < 1e-6, "{point:?}"),
+        Some(Hit::Vertex { point, .. }) => assert!(point.dist(cad_values::Vec3::new(10.0, 5.0, 5.0)) < 1e-6, "{point:?}"),
         other => panic!("a corner: {other:?}"),
     }
     assert_eq!(over(&mut h, &mut picker, NOTHING), None);
     assert!(h.app.viewport.hover.is_none());
     assert!(!h.app.viewport.stereo.pointing, "beside the model the window's mouse keeps the design view's pointer");
     // What the mouse lit meanwhile is the mouse's: a ray still on nothing leaves it lit.
-    h.app.viewport.hover = Some(Hit::Axis { name: "X".into() });
+    h.app.viewport.hover = Some(Hit::Axis { name: "X".into(), feature: None });
     assert_eq!(over(&mut h, &mut picker, NOTHING), None);
     assert!(matches!(h.app.viewport.hover, Some(Hit::Axis { .. })), "{:?}", h.app.viewport.hover);
     h.app.viewport.hover = None;

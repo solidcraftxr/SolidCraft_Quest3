@@ -417,7 +417,7 @@ pub fn entry(app: &SolveApp, c: &'static solidcraft_engine::CommandSpec) -> Tool
         label: app.tr_label(crate::workspace::ribbon_button_label(c)).to_string(),
         enabled: info.enabled,
         why: info.disabled_reason.filter(|_| !info.enabled).map(|why| app.tr_label(&why).to_string()),
-        pressed: crate::toolbar::shows_pressed(app, c.id),
+        pressed: solidcraft_engine::cmd::state::command_state(&app.session, &crate::toolbar::state_overlay(app), c.id).pressed,
     }
 }
 

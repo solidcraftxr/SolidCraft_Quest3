@@ -218,7 +218,7 @@ fn accepting_an_item_selects_it_as_a_click_on_its_row() {
     assert!(menu::state(&h.app, &feature).selected);
     let plane = item(&mut h, Kind::Origin, "XZ");
     menu::select(&mut h.app, &plane);
-    assert_eq!(h.app.session.selection, vec![Sel::Plane { name: "XZ".into() }]);
+    assert_eq!(h.app.session.selection, vec![Sel::Plane { name: "XZ".into(), feature: None }]);
     let shelf = item(&mut h, Kind::Construction, "Shelf");
     menu::select(&mut h.app, &shelf);
     assert_eq!(h.app.session.selection.len(), 1);

@@ -12,6 +12,7 @@
 use std::sync::{Arc, mpsc};
 
 use solidcraft_engine::doc::ModelState;
+use solidcraft_engine::doc::ids::ObjectId;
 use solidcraft_ui_egui::SolveApp;
 use solidcraft_ui_egui::vr_grab;
 use solidcraft_ui_egui::vr_pictures::{self, Outline};
@@ -29,7 +30,7 @@ const SHORTEST: f64 = 1e-5;
 struct Key {
     design: (u64, u64),
     world: usize,
-    pictures: Vec<(u64, [[f64; 3]; 4])>,
+    pictures: Vec<(ObjectId, [[f64; 3]; 4])>,
 }
 
 struct Ask {
@@ -60,7 +61,7 @@ pub(crate) struct Pictures {
     /// What the outlines shown are for.
     shown: Option<Key>,
     /// Each outline shown: its picture's canvas id and how many lines it has.
-    lines: Vec<(u64, usize)>,
+    lines: Vec<(ObjectId, usize)>,
 }
 
 impl Pictures {
@@ -162,7 +163,7 @@ fn start() -> Option<Worker> {
 /// The outline of `bodies` (places in `world`'s bodies) on each of `pictures` (canvas id and
 /// corners: bottom-left, bottom-right, top-right, top-left), from the bodies' display meshes. A
 /// body whose mesh cannot be made gives no lines; a panic in the kernel is that body's loss alone.
-fn outlines(world: &ModelState, bodies: &[usize], pictures: &[(u64, [[f64; 3]; 4])]) -> Vec<Outline> {
+fn outlines(world: &ModelState, bodies: &[usize], pictures: &[(ObjectId, [[f64; 3]; 4])]) -> Vec<Outline> {
     let meshes: Vec<(Vec<[f64; 3]>, Vec<[u32; 3]>)> = bodies
         .iter()
         .filter_map(|i| world.bodies.get(*i))
@@ -245,9 +246,9 @@ mod tests {
         let bounds = solidcraft_ui_egui::viewport::shown_bodies_bounds(&h.app);
         let mid = (bounds.min.x + bounds.max.x) * 0.5;
         let picture = PICTURE.map(|[x, y, z]| [x + mid, y, z + bounds.min.z]);
-        let found = outlines(&world, &bodies, &[(7, picture)]);
+        let found = outlines(&world, &bodies, &[(ObjectId::numbered(7), picture)]);
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].canvas, 7);
+        assert_eq!(found[0].canvas, ObjectId::numbered(7));
         let ends: Vec<[f32; 2]> = found[0].lines.iter().flatten().copied().collect();
         assert!(!ends.is_empty(), "the box has an outline");
         let (mut least, mut most) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);

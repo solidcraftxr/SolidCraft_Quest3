@@ -128,9 +128,23 @@ impl Renderer {
         // Bodies drawn moved (a joint drag) are drawn and culled where the frame moves them, as in
         // the window; the table is written only when the motions changed since the window's.
         self.motions.set(queue, &frame.motions);
-        // Culled for this view in its own encoder, before its passes; nothing is left out for
-        // being hidden: the depth pyramid is the window's view's.
-        self.pic.model.cull(device, queue, &mut encoder, &frame.view_proj, [w, h], &frame.motions, frame.edge_px, None, frame.hover_body.as_deref());
+        // Culled for this view in its own encoder, before its passes: the blocks' bodies out of
+        // this view, then the placements. Nothing is left out for being hidden or small (no
+        // occlusion, no coarse level): the depth pyramid and the adaptive detail are the window's
+        // view's. The window's next frame culls its blocks for its own view again.
+        self.pic.model.cull_blocks(device, &frame.view_proj, self.motions.held(), None, None);
+        self.pic.model.cull(
+            device,
+            queue,
+            &mut encoder,
+            &frame.view_proj,
+            [w, h],
+            &self.motions,
+            frame.edge_px,
+            None,
+            None,
+            frame.hover_body.as_deref(),
+        );
         queue.write_buffer(&self.uniform, 0, &uniform_bytes(frame, w, h, self.linear_out, reversed));
 
         let [sx, sy] = [scissor[0].min(size[0]), scissor[1].min(size[1])];
@@ -185,7 +199,7 @@ impl Renderer {
                 // Not timed: the frame-rate readout's times are the window's.
                 p.accumulate(&mut encoder, t, ss.depth.as_ref(), stencil, None, |pass| {
                     pass.set_scissor_rect(sx, sy, sw, sh);
-                    self.draw_see_through(pass, p, &tally);
+                    self.draw_see_through(frame, pass, p, &tally);
                 });
                 p.composite(&mut encoder, t, &ss.color, ss.resolve.as_ref(), None);
                 let mut over = pass(&mut encoder, false);

@@ -18,8 +18,8 @@
 //! controller looking down the ray: its picture is a small square with the ray through its
 //! middle, so the window's reach in points is a reach in angle here (0.15° a point).
 
+use cad_values::Vec3;
 use egui::{Pos2, Rect, vec2};
-use solidcore_record::Vec3;
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_viewport::Camera;
@@ -227,7 +227,8 @@ impl Kind {
             | Hit::SketchMidpoint { .. }
             | Hit::ConstructionPoint { .. }
             | Hit::PointCloudPoint { .. }
-            | Hit::MemberEnd { .. } => Kind::Point,
+            | Hit::MemberEnd { .. }
+            | Hit::PatternOpening { .. } => Kind::Point,
         }
     }
 
@@ -788,7 +789,7 @@ fn stop(app: &SolveApp, proj: &Proj, at: Pos2) -> Option<Vec3> {
             | Hit::MemberEnd { point, .. },
         ) => Some(*point),
         Some(Hit::Profile { sketch, .. }) => plane_of(*sketch).and_then(|plane| plane.intersect_ray(o, d)),
-        Some(Hit::ConstructionPoint { .. } | Hit::Axis { .. } | Hit::Centreline { .. }) | None => None,
+        Some(Hit::ConstructionPoint { .. } | Hit::Axis { .. } | Hit::Centreline { .. } | Hit::PatternOpening { .. }) | None => None,
     };
     on.and_then(ahead).or_else(|| active.and_then(plane_of).and_then(|plane| plane.intersect_ray(o, d)).and_then(ahead))
 }

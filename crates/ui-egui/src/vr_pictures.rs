@@ -5,6 +5,7 @@
 //! the user faces).
 
 use serde_json::json;
+use solidcraft_engine::doc::ids::ObjectId;
 
 use crate::SolveApp;
 
@@ -49,7 +50,7 @@ pub struct Shared {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outline {
     /// The picture's canvas id.
-    pub canvas: u64,
+    pub canvas: ObjectId,
     pub lines: Vec<[[f32; 2]; 2]>,
 }
 
@@ -61,19 +62,19 @@ pub fn any(app: &SolveApp) -> bool {
 /// The design's reference pictures the view can show (drawn, and on no face of the model): each
 /// one's canvas id and its corners in the design (bottom-left, bottom-right, top-right,
 /// top-left).
-pub fn shown(app: &SolveApp) -> Vec<(u64, [[f64; 3]; 4])> {
+pub fn shown(app: &SolveApp) -> Vec<(ObjectId, [[f64; 3]; 4])> {
     crate::ref_images::free_canvases(app)
 }
 
 thread_local! {
     /// The view's own textures, by canvas id, with the pixels' version they hold: the view is
     /// painted by the headset's own egui context, which shares no texture with the window's.
-    static TEXTURES: std::cell::RefCell<std::collections::HashMap<u64, (u64, egui::TextureHandle)>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static TEXTURES: std::cell::RefCell<std::collections::HashMap<ObjectId, (u64, egui::TextureHandle)>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// The picture of canvas `id` as a texture of `ctx`, with its size in pixels; `None` for a
 /// canvas that is gone or a picture that cannot be read.
-fn texture(app: &SolveApp, ctx: &egui::Context, id: u64) -> Option<(egui::TextureId, [u32; 2])> {
+fn texture(app: &SolveApp, ctx: &egui::Context, id: ObjectId) -> Option<(egui::TextureId, [u32; 2])> {
     let canvas = app.session.doc.canvases.iter().find(|c| c.id == id)?;
     let (version, [w, h], rgba) = crate::ref_images::pixels(canvas)?;
     TEXTURES.with(|textures| {
@@ -108,7 +109,7 @@ pub fn fitted(room: egui::Rect, pixels: [u32; 2]) -> egui::Rect {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Scale {
     /// The picture being scaled (its canvas id); none: not scaling.
-    canvas: Option<u64>,
+    canvas: Option<ObjectId>,
     /// The two points picked, across and up the picture (0 to 1).
     a: Option<[f32; 2]>,
     b: Option<[f32; 2]>,
@@ -131,7 +132,7 @@ const MARK: f32 = 5.0;
 
 /// The points `a` and `b` of the picture of canvas `canvas` (across and up it, 0 to 1) on the
 /// picture's plane (plane coordinates, model units); `None` for a canvas that is gone.
-fn plane_points(app: &SolveApp, canvas: u64, a: [f32; 2], b: [f32; 2]) -> Option<([f64; 2], [f64; 2])> {
+fn plane_points(app: &SolveApp, canvas: ObjectId, a: [f32; 2], b: [f32; 2]) -> Option<([f64; 2], [f64; 2])> {
     let c = app.session.doc.canvases.iter().find(|c| c.id == canvas)?;
     let [bl, br, _, tl] = c.corners();
     let at = |[u, v]: [f32; 2]| {
@@ -143,7 +144,7 @@ fn plane_points(app: &SolveApp, canvas: u64, a: [f32; 2], b: [f32; 2]) -> Option
 
 /// How far apart the points `a` and `b` of the picture of canvas `canvas` (across and up it, 0
 /// to 1) are in the design now (model units).
-pub fn measured(app: &SolveApp, canvas: u64, a: [f32; 2], b: [f32; 2]) -> Option<f64> {
+pub fn measured(app: &SolveApp, canvas: ObjectId, a: [f32; 2], b: [f32; 2]) -> Option<f64> {
     let (a, b) = plane_points(app, canvas, a, b)?;
     Some(((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt())
 }
@@ -151,7 +152,7 @@ pub fn measured(app: &SolveApp, canvas: u64, a: [f32; 2], b: [f32; 2]) -> Option
 /// Scale the picture of canvas `canvas` so that its points `a` and `b` (across and up it, 0 to
 /// 1) are `distance` apart (model units), about `a` (`canvas.calibrate`, one undo step). The
 /// command's own refusal otherwise (a locked picture, the same point twice).
-pub fn calibrate(app: &mut SolveApp, canvas: u64, a: [f32; 2], b: [f32; 2], distance: f64) -> Result<(), String> {
+pub fn calibrate(app: &mut SolveApp, canvas: ObjectId, a: [f32; 2], b: [f32; 2], distance: f64) -> Result<(), String> {
     let Some((a, b)) = plane_points(app, canvas, a, b) else {
         return Err(solidcraft_ui_text::tr("vr.reference_unreadable").to_string());
     };

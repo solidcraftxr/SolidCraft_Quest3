@@ -2489,7 +2489,7 @@ impl Vr {
             && !solidcraft_ui_egui::vr_sketch_edit::in_sketch(app)
             && !solidcraft_ui_egui::vr_tools::dialog_open(app))
         .then(|| match app.session.selection.as_slice() {
-            [solidcraft_engine::Sel::Plane { name }] => origin_widget::NAMES.iter().position(|n| n == name),
+            [solidcraft_engine::Sel::Plane { name, feature: None }] => origin_widget::NAMES.iter().position(|n| n == name),
             _ => None,
         })
         .flatten();
@@ -2511,7 +2511,7 @@ impl Vr {
             let at = origin_widget::on_square(k, from, way, half).or_else(|| origin_widget::on_plane(k, from, way).filter(|_| self.origin_plane_on))?;
             let [_, _, back] = aim.axes()?;
             let name = origin_widget::NAMES.get(k)?;
-            let plane = solidcraft_engine::Sel::Plane { name: (*name).to_string() };
+            let plane = solidcraft_engine::Sel::Plane { name: (*name).to_string(), feature: None };
             // On the centre: snapped to the origin exactly, the sketch's first point put down there
             // (the sketch's own snap ties it to its origin).
             if origin_widget::on_centre(aim.position, back.map(|v| -v), t.apply([0.0; 3])) {
@@ -5356,7 +5356,7 @@ impl Vr {
             let r = Hand::Right.index();
             let hovered = app.viewport.hover.clone();
             let on_plane = matches!(&hovered, Some(Hit::Plane { name, .. }) if origin_widget::NAMES.contains(&name.as_str()));
-            let on_axis = matches!(&hovered, Some(Hit::Axis { name }) if matches!(name.as_str(), "X" | "Y" | "Z"));
+            let on_axis = matches!(&hovered, Some(Hit::Axis { name, .. }) if matches!(name.as_str(), "X" | "Y" | "Z"));
             let origin_room = self.transform.map(|t| t.apply([0.0; 3]));
             let centre = hands[r]
                 .aim
@@ -6145,7 +6145,7 @@ fn finish_sketch(app: &mut SolveApp, watch: &mut Option<Option<(String, f64, boo
 /// A sketch started on the origin plane `name` (`XY`, `XZ`, `YZ`), as New Sketch starts one on it:
 /// what to say at the hand and the buzz.
 fn sketch_on_plane(app: &mut SolveApp, name: &str) -> (String, Pulse) {
-    match solidcraft_ui_egui::vr_sketch_draw::sketch_on(app, &solidcraft_engine::Sel::Plane { name: name.to_string() }) {
+    match solidcraft_ui_egui::vr_sketch_draw::sketch_on(app, &solidcraft_engine::Sel::Plane { name: name.to_string(), feature: None }) {
         Ok(()) => (solidcraft_ui_egui::vr_sketch_draw::name(app, "sketch.create"), confirm::DID),
         Err(why) => (why, confirm::REFUSED),
     }
@@ -6421,7 +6421,8 @@ fn unused_design_name(base: &str) -> String {
     let base = base.trim();
     let base = if base.is_empty() { "Design" } else { base };
     let folders = belt::design_folders();
-    let taken = |name: &str| folders.iter().any(|folder| ["sc", "solidcraft"].iter().any(|ext| folder.join(format!("{name}.{ext}")).exists()));
+    let taken =
+        |name: &str| folders.iter().any(|folder| solidcraft_engine::io::DESIGN_EXTS.iter().any(|ext| folder.join(format!("{name}.{ext}")).exists()));
     if !taken(base) {
         return base.to_string();
     }

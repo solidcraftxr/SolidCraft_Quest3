@@ -7,8 +7,8 @@ use crate::dialogs::Kind;
 use crate::scenario::Harness;
 use crate::vr_handles::{self, Field, Handle, Shape, Unit};
 use crate::vr_point::{self, RayPicker};
+use cad_values::Vec3;
 use serde_json::json;
-use solidcore_record::Vec3;
 use solidcraft_engine::Sel;
 
 /// A finished sketch on XY holding one rectangle, 50 × 30 from the origin: the harness and the
