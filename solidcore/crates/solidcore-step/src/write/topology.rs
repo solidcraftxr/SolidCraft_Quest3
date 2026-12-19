@@ -29,15 +29,15 @@ use crate::vec::Vec3Geom as _;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use solidcore::surface::face_surface::analytic_label;
+use solidcore::surface::face_surface::{analytic_label, wound_label};
 use solidcore_record::brep::blend::BlendDefinition;
 
 use solidcore_record::brep::{Brep, Curve as BCurve, Curve2, Edge, Face, Frame, Loop, Shell, Surface as BSurface};
 
 use super::{GeomWriter, boolean, list, r, s};
 use crate::geom::{
-    Associated, Axis1, BSplineCurve, BSplineSurface, Curve, CurveForm, KnotSpec, Logical, P3, Pcurve, Placement, PreferredRep, Surface,
-    SurfaceCurveKind, SurfaceForm, cross, dot, norm, scale, sub,
+    Axis1, BSplineCurve, BSplineSurface, Curve, CurveForm, KnotSpec, Logical, P3, Placement, PreferredRep, Surface, SurfaceCurveKind, SurfaceForm,
+    cross, dot, norm, scale, sub,
 };
 use crate::p21::Param;
 use crate::read::R;
@@ -405,6 +405,12 @@ pub struct Written {
     /// The ADVANCED_FACE of each record face, in the record's face order (0 for a face no shell
     /// lists, which a valid record has none of).
     pub faces: Vec<u64>,
+    /// The EDGE_CURVE of each record edge, in the record's edge order (0 for an edge no written
+    /// face uses).
+    pub edges: Vec<u64>,
+    /// The VERTEX_POINT of each record vertex, in the record's vertex order (0 for a vertex no
+    /// written edge ends at).
+    pub vertices: Vec<u64>,
 }
 
 /// A solid of a record: the outer shell of a material region and the shells of the voids inside it.
@@ -461,7 +467,11 @@ pub fn layout(b: &Brep) -> R<Layout> {
 /// that form: a cylinder's rim rounded is a torus, and STEP has the surface where the record has
 /// its rational net, which a reader measures a little off (volume, bounding box). The proof is
 /// the kernel's ([`analytic_label`]: the form lies on the surface and the surface evaluates as
-/// the form). A form with no proved kind, or a horn or spindle torus whose pole topology must
+/// the form). A cylinder or cone face that winds round its axis more than a turn (a thread's
+/// crest) is on a form that laps over itself, which a reader cannot put its edges on (#17080: it
+/// read a helix of two turns back within one, 6 mm off); it is labelled too where each of its
+/// turns proves the one surface ([`wound_label`]), so STEP has the cylinder its boundary winds
+/// round. A form with no proved kind, or a horn or spindle torus whose pole topology must
 /// remain a spline, keeps its NURBS. The record itself is not changed, `b` borrowed where no
 /// face is such a form.
 fn analytic_rounds(b: &Brep) -> R<Cow<'_, Brep>> {
@@ -485,7 +495,14 @@ fn analytic_rounds(b: &Brep) -> R<Cow<'_, Brep>> {
         let invalid = |e: solidcore_record::brep::Invalid| format!("a round's analytic surface: {}", e.0);
         let form = face.nurbs.as_ref().unwrap_or(&face.surface);
         let net = solidcore_convert::surface(form).map_err(invalid)?;
-        if let Some(label) = analytic_label(&k, &net, face.domain).map_err(|e| format!("a round's analytic surface: {e}"))? {
+        let proof = |e: solidcore::error::SolidError| format!("a round's analytic surface: {e}");
+        let label = match analytic_label(&k, &net, face.domain).map_err(proof)? {
+            Some(label) => Some(label),
+            // a face that winds round its axis more than a turn, on the form that laps over itself
+            None if face.nurbs.is_none() => wound_label(&k, &net, face.domain).map_err(proof)?,
+            None => None,
+        };
+        if let Some(label) = label {
             let label = solidcore_convert::record_surface(label).map_err(invalid)?;
             // A horn or spindle has a singular circle parametrisation on the axis.
             // Keep its NURBS and pole topology instead of promoting it to a ring torus.
@@ -530,6 +547,7 @@ fn named_brep(g: &mut GeomWriter<'_>, b: &Brep, name: &str, use_form: fn(&BSurfa
         g,
         b,
         surfaces: vec![None; b.faces.len()],
+        surface_ids: vec![None; b.faces.len()],
         vertices: vec![None; b.vertices.len()],
         edges: vec![None; b.edges.len()],
         faces: vec![None; b.faces.len()],
@@ -557,6 +575,8 @@ fn named_brep(g: &mut GeomWriter<'_>, b: &Brep, name: &str, use_form: fn(&BSurfa
         out.sheets = Some(w.g.w.add_distinct("SHELL_BASED_SURFACE_MODEL", &[item_name, list(sheets)]));
     }
     out.faces = w.faces.iter().map(|f| f.map_or(0, |(id, _)| id)).collect();
+    out.edges = w.edges.iter().map(|e| e.unwrap_or(0)).collect();
+    out.vertices = w.vertices.iter().map(|v| v.unwrap_or(0)).collect();
     Ok(out)
 }
 
@@ -591,6 +611,8 @@ struct BrepWriter<'g, 'w, 'b> {
     b: &'b Brep,
     /// Each face's STEP surface and parameter map, once worked out.
     surfaces: Vec<Option<(Arc<Surface>, Map)>>,
+    /// Each face's STEP surface in the file, once written.
+    surface_ids: Vec<Option<u64>>,
     vertices: Vec<Option<u64>>,
     edges: Vec<Option<u64>>,
     /// Each face's ADVANCED_FACE and the side it was written with (true: the natural normal).
@@ -636,6 +658,20 @@ impl BrepWriter<'_, '_, '_> {
         Ok(s)
     }
 
+    /// Face `f`'s STEP surface in the file: written once, for the face and for the curve of every
+    /// edge on it.
+    fn surface_id(&mut self, f: u32) -> R<u64> {
+        if let Some(Some(id)) = self.surface_ids.get(f as usize) {
+            return Ok(*id);
+        }
+        let (surface, _) = self.surface(f)?;
+        let id = self.g.surface(&surface);
+        if let Some(slot) = self.surface_ids.get_mut(f as usize) {
+            *slot = Some(id);
+        }
+        Ok(id)
+    }
+
     fn vertex(&mut self, v: u32) -> R<u64> {
         if let Some(Some(id)) = self.vertices.get(v as usize) {
             return Ok(*id);
@@ -671,7 +707,7 @@ impl BrepWriter<'_, '_, '_> {
             return Ok(self.g.curve(&curve_3d));
         }
         let b = self.b;
-        let mut associated = Vec::with_capacity(edge.uses.len());
+        let mut pcurves = Vec::with_capacity(edge.uses.len());
         for u in &edge.uses {
             let face = face_of(b, u.face)?;
             if face.nurbs.is_some() && !as_form(face, b.tolerance) {
@@ -681,15 +717,21 @@ impl BrepWriter<'_, '_, '_> {
                 return Err(format!("face {}: loop {} is no edge loop", u.face, u.r#loop));
             };
             let used = edges.get(u.position as usize).ok_or_else(|| format!("face {}: no use at {}", u.face, u.position))?;
-            let (surface, map) = self.surface(u.face)?;
-            associated.push(Associated::Pcurve(Pcurve { surface, curve: Arc::new(pcurve(&used.pcurve, map)?) }));
+            let (_, map) = self.surface(u.face)?;
+            pcurves.push((u.face, pcurve(&used.pcurve, map)?));
         }
-        if associated.is_empty() {
+        if pcurves.is_empty() {
             return Ok(self.g.curve(&curve_3d));
         }
-        let seam = associated.len() == 2 && matches!(edge.uses.as_slice(), [a, b] if a.face == b.face);
+        let seam = pcurves.len() == 2 && matches!(edge.uses.as_slice(), [a, b] if a.face == b.face);
         let kind = if seam { SurfaceCurveKind::Seam } else { SurfaceCurveKind::Surface };
-        Ok(self.g.curve(&Curve::SurfaceCurve { kind, curve_3d: Arc::new(curve_3d), associated, master: PreferredRep::Curve3d }))
+        let curve_3d = self.g.curve(&curve_3d);
+        let mut associated = Vec::new();
+        for (f, in_uv) in &pcurves {
+            let surface = self.surface_id(*f)?;
+            associated.push(r(self.g.pcurve(surface, in_uv)));
+        }
+        Ok(self.g.surface_curve(kind, curve_3d, associated, PreferredRep::Curve3d))
     }
 
     /// The face as a shell uses it, `side` true where its normal there is its surface's natural
@@ -699,8 +741,8 @@ impl BrepWriter<'_, '_, '_> {
             return Ok(if written == side { id } else { self.g.w.add_distinct("ORIENTED_FACE", &[s(), Param::Derived, r(id), boolean(false)]) });
         }
         let face = face_of(self.b, f)?;
-        let (surface, map) = self.surface(f)?;
-        let geometry = self.g.surface(&surface);
+        let (_, map) = self.surface(f)?;
+        let geometry = self.surface_id(f)?;
         let outer = outer_loop(self.b, face);
         let mut bounds = Vec::with_capacity(face.loops.len());
         for (li, l) in face.loops.iter().enumerate() {

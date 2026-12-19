@@ -39,6 +39,18 @@ pub(crate) fn ask(app: &mut SolveApp, plane: Option<u64>) -> bool {
     true
 }
 
+/// Edit on a plane of the section ([`crate::dialogs::edit_section_plane`]): with a VR session
+/// open, that plane (`plane`, else the section's last, as the dialog would load it) is asked for
+/// in hand. `false` without a session, or with no such plane.
+pub(crate) fn ask_plane(app: &mut SolveApp, plane: Option<u64>) -> bool {
+    let mut ids = app.session.section.iter().chain(&app.session.section_hidden).map(|c| c.id);
+    let id = match plane {
+        Some(id) => ids.find(|c| *c == id),
+        None => ids.max(),
+    };
+    id.is_some_and(|id| ask(app, Some(id)))
+}
+
 /// What was asked for since the session last looked.
 pub fn take(app: &mut SolveApp) -> Option<Wanted> {
     app.services.vr_section.asked.take()

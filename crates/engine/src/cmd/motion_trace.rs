@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use solidcore_record::Vec3;
 use solidcraft_doc::joints::{self, JointOrigin, Snap};
 use solidcraft_doc::motion::{MotionTrace, TraceMotion};
 use solidcraft_doc::{IDENTITY, apply_point};
+use solidcraft_kernel::api::record::Vec3;
 
 use crate::params::{bad, bool_};
 use crate::{Result, Session};
@@ -121,14 +121,17 @@ fn placed_world(s: &Session, path: &[u64]) -> Result<solidcraft_doc::Mat> {
 
 /// Only the moving graph connected to the trace/driver is followed. Grounded anchors stop
 /// traversal, so another mechanism attached to the same ground does not invalidate this one.
-fn graph(s: &Session, t: &MotionTrace) -> (BTreeSet<u64>, BTreeSet<u64>) {
+pub(super) fn graph(s: &Session, t: &MotionTrace) -> (BTreeSet<u64>, BTreeSet<u64>) {
     let a = &s.doc.assembly;
     // With contact enabled another mechanism can be an obstacle. Its joint frames and
     // stationary placements are then dependencies too, even without a joint to this trace.
     if a.contact_enabled {
         return (s.doc.occurrences.iter().map(|o| o.id).collect(), a.joints.iter().map(|j| j.id).collect());
     }
-    let anchor = |id: u64| id == 0 || s.doc.occurrences.iter().any(|o| o.id == id && o.grounded);
+    // The grounded placements from one look through the design: the loop below asks for each
+    // joint's ends on every pass, and a chain of joints takes a pass per link.
+    let grounded: BTreeSet<u64> = s.doc.occurrences.iter().filter(|o| o.grounded).map(|o| o.id).collect();
+    let anchor = |id: u64| id == 0 || grounded.contains(&id);
     let mut occurrences: BTreeSet<u64> = t.occurrence.iter().copied().collect();
     let mut ids: BTreeSet<u64> = match &t.motion {
         TraceMotion::Joint { joint, .. } => BTreeSet::from([*joint]),
