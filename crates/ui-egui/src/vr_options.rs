@@ -75,6 +75,9 @@ pub struct Pages {
     context: bool,
     /// The Control layout view shows in place of the pages ([`crate::vr_control_layout`]).
     layout: bool,
+    /// The file window shows in place of the pages ([`crate::vr_files`]), while a file picker's
+    /// request waits for it.
+    files: bool,
 }
 
 impl Pages {
@@ -108,9 +111,19 @@ impl Pages {
         self.layout = false;
     }
 
-    /// Whether the Control layout view shows (the context menu shows over it).
+    /// Whether the Control layout view shows (the context menu and the file window show over it).
     pub fn layout_shown(&self) -> bool {
-        self.layout && !self.context
+        self.layout && !self.context && !self.files
+    }
+
+    /// Show the file window in place of what the window shows; what it showed is kept.
+    pub fn show_files(&mut self) {
+        self.files = true;
+    }
+
+    /// Back from the file window to what the window showed.
+    pub fn close_files(&mut self) {
+        self.files = false;
     }
 
     /// Back from the Controller inputs view to the pages, as they were.
@@ -128,9 +141,9 @@ impl Pages {
         self.reference = false;
     }
 
-    /// Whether the reference view shows.
+    /// Whether the reference view shows (the file window shows over it).
     pub fn reference_shown(&self) -> bool {
-        self.reference
+        self.reference && !self.files
     }
 
     /// Which of the pictures shown the reference view shows (its place among them), and that
@@ -165,6 +178,12 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, pages: &mut Pages) {
     // The left controller's menu button shows the context menu here.
     if pages.context {
         crate::vr_context_menu::show(app, ui);
+        return;
+    }
+    // A file picker's request (Open, Save As, an export, Insert Mesh) shows the file window here
+    // until it is answered.
+    if pages.files {
+        crate::vr_files::show(app, ui);
         return;
     }
     // Controller inputs… (Preferences › XR › VR › Controllers) shows the controllers' inputs here.

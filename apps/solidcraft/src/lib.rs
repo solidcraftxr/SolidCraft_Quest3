@@ -1301,6 +1301,22 @@ fn hidden_title_bar_ignores_clicks(alpha: f64) -> bool {
     alpha.is_nan() || alpha <= 0.0
 }
 
+/// The places the headset's file window offers in a VR session on this computer (`vr_files`):
+/// the user's Documents (where it starts), Desktop and Downloads, those there are, and the home
+/// folder. It browses anywhere from there, as this computer's own dialogs do.
+fn vr_file_places() -> Vec<solidcraft_ui_egui::vr_files::Place> {
+    use solidcraft_ui_egui::vr_files::{Kind, Place};
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from).filter(|home| home.is_dir());
+    let Some(home) = home else { return Vec::new() };
+    let mut places: Vec<Place> = [(Kind::Designs, "vr.files_place_documents", "Documents"), (Kind::Other, "vr.files_place_desktop", "Desktop"), (Kind::Other, "vr.files_place_downloads", "Downloads")]
+        .into_iter()
+        .map(|(kind, label, folder)| Place { kind, label, path: home.join(folder) })
+        .filter(|place| place.path.is_dir())
+        .collect();
+    places.push(Place { kind: Kind::Other, label: "vr.files_place_home", path: home });
+    places
+}
+
 fn services(cc: &eframe::CreationContext<'_>, native_window: Option<&winit::window::Window>, folder: &DialogFolder) -> Services {
     let parent = rfd::AsyncFileDialog::new().set_parent(cc);
     // On Windows a file chooser with no owner window opens on any monitor and falls behind the
@@ -1455,6 +1471,7 @@ fn services(cc: &eframe::CreationContext<'_>, native_window: Option<&winit::wind
         vr_controller_inputs: Default::default(),
         vr_control_layout: Default::default(),
         vr_context: Default::default(),
+        vr_files: Default::default(),
         vr_reference: Default::default(),
         vr_section: Default::default(),
         window_system: window_system_now(),
@@ -2615,6 +2632,10 @@ pub fn run() -> eframe::Result {
         #[cfg(target_os = "linux")]
         desktop_chooser::start(&cc.egui_ctx);
         let mut app = SolveApp::new(Session::default(), services(cc, native_window.as_deref(), &dialog_folder));
+        // In a VR session the file pickers are answered in the headset (`vr_files`): this
+        // computer's own dialogs open on its monitor, out of sight. Without one they are used.
+        app.services.vr_files = solidcraft_ui_egui::vr_files::Shared::new(vr_file_places(), false);
+        solidcraft_ui_egui::vr_files::install(&mut app.services);
         app.apply_off_thread = Some(solidcraft_ui_egui::dialogs::APPLY_AT_ONCE);
         // Windows with OpenGL picked among every backend (or when the child surface host could not
         // attach, e.g. eframe): fall back to the system title bar (#22530, #2063).

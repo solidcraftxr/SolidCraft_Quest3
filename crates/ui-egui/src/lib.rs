@@ -571,6 +571,9 @@ mod vr_browser_menu_tests;
 mod vr_browser_tests;
 pub mod vr_context_menu;
 pub mod vr_control_layout;
+pub mod vr_files;
+#[cfg(test)]
+mod vr_files_tests;
 pub mod vr_grab;
 pub mod vr_handles;
 #[cfg(test)]
@@ -892,6 +895,9 @@ pub struct Services {
     /// The headset's context menu: its rows as the running VR session fills them, and what the
     /// user changed in them (`vr_context_menu`).
     pub vr_context: vr_context_menu::Shared,
+    /// The headset's file window: the file pickers' requests while a VR session shows them, and
+    /// the places it offers; empty where the host's own pickers are all there is (`vr_files`).
+    pub vr_files: vr_files::Shared,
     /// The model's outline on the design's reference pictures as the running VR session works
     /// it out, for the headset's reference view, and the ask to show it (`vr_pictures`).
     pub vr_reference: vr_pictures::Shared,
