@@ -1453,6 +1453,10 @@ fn services(cc: &eframe::CreationContext<'_>, native_window: Option<&winit::wind
         vr_passthrough: None,
         vr_display: None,
         vr_controller_inputs: Default::default(),
+        vr_control_layout: Default::default(),
+        vr_context: Default::default(),
+        vr_reference: Default::default(),
+        vr_section: Default::default(),
         window_system: window_system_now(),
         // Linux: the desktop's dark or light setting, which the window is not told on every
         // desktop (#7944). Windows and macOS: the window's own theme.

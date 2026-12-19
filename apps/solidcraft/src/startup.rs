@@ -1612,6 +1612,10 @@ mod tests {
             clear_stored_background: false,
             #[cfg(target_os = "windows")]
             wheel_gestures: solidcraft_ui_egui::WebWheelGestures::every_point_swipes(),
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            vr: None,
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            vr_ui_ran: false,
             #[cfg(target_os = "windows")]
             gl_surface_host: None,
             #[cfg(target_os = "windows")]
