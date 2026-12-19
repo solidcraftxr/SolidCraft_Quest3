@@ -10641,7 +10641,9 @@ mod tests {
         let (uid, revision) = (h.app.session.uid, h.app.session.revision);
         let mut put_back = false;
         // Save with no file: saved under its own name (the designs folder's host picker decides
-        // where; this harness has none, so nothing is written).
+        // where; with none, as here, nothing is written). The harness's own picker is taken away:
+        // its answer would wait for the next frame, and a close is not asked while one waits.
+        h.app.services.pick_save = None;
         belt_do(&mut h.app, belt::Act::Save, &state, &mut put_back);
         // Close asks (the headset's own question answers it, `SaveQuestion`): nothing closed yet.
         let said = belt_do(&mut h.app, belt::Act::Close, &state, &mut put_back);
