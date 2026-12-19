@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use solidcraft_ui_egui::vr_files::{Kind, Place};
+
 /// The app's folders.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dirs {
@@ -48,8 +50,8 @@ impl Dirs {
         self.data.join("recovery")
     }
 
-    /// Where Save puts designs: there is no file picker in the headset. The shared folder
-    /// where there is one ([`Dirs::sharing`]), else the app's own ([`Dirs::own_designs`]).
+    /// Where Save puts designs, and where the file window opens on them: the shared folder where
+    /// there is one ([`Dirs::sharing`]), else the app's own ([`Dirs::own_designs`]).
     pub fn designs(&self) -> PathBuf {
         self.shared.as_deref().map_or_else(|| self.own_designs(), shared_designs)
     }
@@ -69,6 +71,29 @@ impl Dirs {
     pub fn pictures(&self) -> PathBuf {
         self.data.join("pictures")
     }
+
+    /// Where exported files go (STL, 3MF, STEP, ...): the shared folder's `exports`
+    /// ([`shared_exports`]) where there is one, which a computer on the cable reaches, else a
+    /// folder of the app's own.
+    pub fn exports(&self) -> PathBuf {
+        self.shared.as_deref().map_or_else(|| self.data.join("exports"), shared_exports)
+    }
+
+    /// The places the headset's file window offers (`vr_files`): the designs first, the exports,
+    /// the pictures, and where the shared folder keeps the designs, those the app kept among its
+    /// own files before. The window browses only under them: an app reaches its own files and
+    /// its shared folder, not the rest of the headset's storage.
+    pub fn file_places(&self) -> Vec<Place> {
+        let mut places = vec![
+            Place { kind: Kind::Designs, label: "vr.files_place_designs", path: self.designs() },
+            Place { kind: Kind::Exports, label: "vr.files_place_exports", path: self.exports() },
+            Place { kind: Kind::Pictures, label: "vr.files_place_pictures", path: self.pictures_shared().unwrap_or_else(|| self.pictures()) },
+        ];
+        if self.shared.is_some() {
+            places.push(Place { kind: Kind::Other, label: "vr.files_place_own", path: self.own_designs() });
+        }
+        places
+    }
 }
 
 /// The designs folder in the app's external files folder `files` (on a Quest
@@ -85,11 +110,10 @@ pub fn shared_pictures(files: &Path) -> PathBuf {
     files.join("pictures")
 }
 
-/// Where a design saved as `name` goes: in `designs`, under only the file name `name` ends in
-/// (a name with folders in it never leaves `designs`). `None` for a name with no file name.
-pub fn save_path(designs: &Path, name: &str) -> Option<String> {
-    let file = Path::new(name.trim()).file_name()?;
-    Some(designs.join(file).to_string_lossy().into_owned())
+/// The exports folder in the app's external files folder `files`: what the file window saves
+/// an export in first, and a computer on the cable takes it from.
+pub fn shared_exports(files: &Path) -> PathBuf {
+    files.join("exports")
 }
 
 /// How often the Preferences are compared with those last written: a change to them is written

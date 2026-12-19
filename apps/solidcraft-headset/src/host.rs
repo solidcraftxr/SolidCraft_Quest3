@@ -9,13 +9,12 @@
 //! desktop's: the headset's frame (from the scenes the last frame's paint uploaded), then the
 //! app's logic and UI, then the paint.
 
-use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use egui_wgpu::wgpu;
 use serde_json::{Value, json};
-use solidcraft_ui_egui::{FilePickerFuture, Services, SolveApp};
+use solidcraft_ui_egui::{Services, SolveApp};
 
 use crate::control::{self, Control};
 use crate::hidden;
@@ -205,8 +204,12 @@ impl Host {
             {
                 log::warn!("SolidCraft headset: no pictures folder at {}: {e}", pictures.display());
             }
+            // So is the exports folder, where the file window saves an export first.
+            if let Err(e) = std::fs::create_dir_all(dirs.exports()) {
+                log::warn!("SolidCraft headset: no exports folder at {}: {e}", dirs.exports().display());
+            }
         }
-        let mut app = SolveApp::new(solidcraft_engine::Session::default(), services(dirs.map(Dirs::designs)));
+        let mut app = SolveApp::new(solidcraft_engine::Session::default(), services(dirs));
         // A rebuild goes on beside the frames, which the headset needs on time: the frame never
         // waits for it (the desktop waits up to `APPLY_AT_ONCE` so a quick one shows no computing
         // state; in the headset that wait is frames dropped). Its result is taken in a later frame.
@@ -428,14 +431,16 @@ fn screenshots(out: &mut egui::FullOutput) -> Vec<egui::ScreenshotCallback> {
     shots
 }
 
-/// The services the headset has: VR (always), and Save into the designs folder (there is no
-/// file picker). No network, other pickers or programs.
-fn services(designs: Option<PathBuf>) -> Services {
-    let pick_save = designs.map(|designs| {
-        Box::new(move |name: &str, _: &[&str]| -> FilePickerFuture { Box::pin(std::future::ready(storage::save_path(&designs, name))) })
-            as Box<dyn Fn(&str, &[&str]) -> FilePickerFuture>
-    });
-    Services { vr_status: Some(String::new()), vr_connected: true, pick_save, ..Default::default() }
+/// The services the headset has: VR (always), and the file pickers, which the file window in
+/// the headset answers (`vr_files`), in the app's own and shared folders. No network or
+/// programs.
+fn services(dirs: Option<&Dirs>) -> Services {
+    let mut services = Services { vr_status: Some(String::new()), vr_connected: true, ..Default::default() };
+    if let Some(dirs) = dirs {
+        services.vr_files = solidcraft_ui_egui::vr_files::Shared::new(dirs.file_places(), true);
+        solidcraft_ui_egui::vr_files::install(&mut services);
+    }
+    services
 }
 
 /// The 3D view's pipelines, on this thread before the headset's first frame (their anti-aliasing

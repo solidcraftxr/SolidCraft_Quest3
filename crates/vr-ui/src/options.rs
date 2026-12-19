@@ -217,6 +217,11 @@ pub struct Options {
     before_context: Option<(bool, Option<Place>, egui::Vec2)>,
     /// The context menu just opened: the window is put where the menu stands.
     summon_context: bool,
+    /// The file window's request it shows (`vr_files`), by its number; what the window was before
+    /// it (open or not, and where it stood); and that it is to be put in front of the belt.
+    files_for: Option<u64>,
+    before_files: Option<(bool, Option<Place>)>,
+    summon_files: bool,
 }
 
 impl Options {
@@ -246,6 +251,12 @@ impl Options {
         let back = if self.pages.context_shown() {
             let (sin, cos) = solidcraft_vr::tune!(CONTEXT_LEFT).clamp(-1.5, 1.5).sin_cos();
             [back[0] * cos + back[2] * sin, back[1], back[2] * cos - back[0] * sin]
+        } else if self.summon_files
+            && let Some(at) = belt.middle()
+        {
+            // The file window the belt asked for stands in front of the belt: the way from the
+            // head toward it, along the floor (straight above or below the head: ahead).
+            unit([head[0] - at[0], 0.0, head[2] - at[2]]).unwrap_or(back)
         } else {
             back
         };
@@ -266,6 +277,13 @@ impl Options {
     /// Whether it shows the reference view (`vr_pictures`) in place of the Preferences pages.
     pub fn reference_shown(&self) -> bool {
         self.pages.reference_shown()
+    }
+
+    /// Its picture drawn again at the next paint: what it shows changed.
+    fn redraw(&mut self) {
+        if let Some(panel) = self.panel.as_mut() {
+            panel.again();
+        }
     }
 
     /// How it is drawn now: at its size, as resized ([`Frame::drawable`]).
@@ -344,6 +362,43 @@ impl Options {
                 belt.summon_options = true;
             }
         }
+        // A file picker's request (`vr_files`: the belt's Open, Save As… and exports, Insert Mesh,
+        // a folder setting's Browse) shows the file window in this window until it is answered:
+        // opened where the window was closed, and put in front of the belt for the belt's own
+        // requests. Its Close dot cancels the request. Answered, the window is as it was before:
+        // closed, or open where it stood.
+        let mut asked = solidcraft_ui_egui::vr_files::asked(app);
+        let closed = asked.is_some() && self.files_for.is_some() && !belt.options;
+        if closed {
+            solidcraft_ui_egui::vr_files::cancel(app);
+            asked = None;
+        }
+        match (asked, self.files_for) {
+            (Some(serial), shown) if shown != Some(serial) => {
+                if shown.is_none() {
+                    self.before_files = Some((belt.options, self.place));
+                }
+                self.files_for = Some(serial);
+                self.pages.show_files();
+                let belts = belt.asked_files.is_some_and(|(asked, _)| asked == serial);
+                if belts || !belt.options {
+                    (belt.options, self.summon_files) = (true, true);
+                }
+                self.redraw();
+            }
+            (None, Some(_)) => {
+                (self.files_for, self.summon_files) = (None, false);
+                self.pages.close_files();
+                // Closed by its Close dot, the window stays closed.
+                let (open, place) = self.before_files.take().map_or((false, None), |(open, place)| (open && !closed, place));
+                belt.options = open || belt.summon_options;
+                if open && place.is_some() && !belt.summon_options {
+                    self.place = place;
+                }
+                self.redraw();
+            }
+            _ => {}
+        }
         if !belt.options {
             belt.summon_options = false;
             if self.place.take().is_some() {
@@ -356,12 +411,12 @@ impl Options {
             self.frame.stands = None;
             return;
         }
-        if (belt.summon_options || self.summon_context || self.place.is_none())
+        if (belt.summon_options || self.summon_context || self.summon_files || self.place.is_none())
             && let (Some(head), Some(back)) = (head, back)
             && let Some(place) = self.in_front(head, back, belt)
         {
             self.place = Some(place);
-            (belt.summon_options, self.summon_context) = (false, false);
+            (belt.summon_options, self.summon_context, self.summon_files) = (false, false, false);
         }
         self.frame.stands = self.place.map(Surface::Flat);
     }

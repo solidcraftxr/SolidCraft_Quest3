@@ -33,15 +33,27 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// The file window offers the designs first, then the exports and the pictures, in the shared
+/// folder where there is one (and then the designs the app kept among its own files before);
+/// without one, all among the app's own files.
 #[test]
-fn a_saved_design_stays_in_the_designs_folder() {
-    let designs = Path::new("/app/designs");
-    let at = |name: &str| storage::save_path(designs, name).map(PathBuf::from);
-    assert_eq!(at("Sample Plate.sc"), Some(designs.join("Sample Plate.sc")));
-    assert_eq!(at("../x.sc"), Some(designs.join("x.sc")), "a name with folders keeps only its file name");
-    assert_eq!(at("/elsewhere/y.sc"), Some(designs.join("y.sc")));
-    assert_eq!(at(""), None);
-    assert_eq!(at(".."), None);
+fn the_file_window_offers_the_designs_first_then_the_exports_and_pictures() {
+    use solidcraft_ui_egui::vr_files::Kind;
+    let files = Path::new("/data/user/0/io.tangencylabs.solidcraft.headset/files");
+    let external = Path::new("/sdcard/Android/data/io.tangencylabs.solidcraft.headset/files");
+    let shared = Dirs::under(files).sharing(external);
+    let places = shared.file_places();
+    let kinds: Vec<Kind> = places.iter().map(|p| p.kind).collect();
+    assert_eq!(kinds, [Kind::Designs, Kind::Exports, Kind::Pictures, Kind::Other]);
+    assert_eq!(places[0].path, storage::shared_designs(external));
+    assert_eq!(places[1].path, storage::shared_exports(external));
+    assert_eq!(places[2].path, storage::shared_pictures(external));
+    assert_eq!(places[3].path, shared.own_designs());
+    let own = Dirs::under(files);
+    let places = own.file_places();
+    assert_eq!(places.len(), 3);
+    assert!(places.iter().all(|p| p.path.starts_with(&own.data)), "{places:?}");
+    assert!(places.iter().all(|p| p.label.starts_with("vr.files_place_")));
 }
 
 #[test]

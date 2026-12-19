@@ -155,6 +155,11 @@ impl Panel {
         }
     }
 
+    /// Draw it again at the next paint, due or not: what it shows changed.
+    pub fn again(&mut self) {
+        self.redraw = true;
+    }
+
     /// Whether its number fields offer to be changed by moving the hand (the setting).
     pub fn offer_fields(&mut self, on: bool) {
         if self.offer != on {

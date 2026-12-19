@@ -21,11 +21,17 @@ pub enum Act {
     Switch(usize),
     NewDesign,
     Save,
+    /// Asks where to save the design and under what name, in the file window
+    /// (`solidcraft_ui_egui::vr_files`).
+    SaveAs,
+    /// Shows the kinds of file the design is exported as ([`EXPORTS`]) in place of File's items.
+    Export,
+    /// Exports the design as the kind of file at this place of [`EXPORTS`], asking where in the
+    /// file window.
+    ExportAs(usize),
     Close,
-    /// Shows the design files there are to open ([`design_files`]) in place of File's items.
+    /// Opens the file window on the designs, to open one (`vr_files::open_design`).
     Open,
-    /// Opens the design file at this place of the list Open shows ([`Belt::files`]).
-    OpenFile(usize),
     /// Shows the picture files there are to place ([`picture_files`]) in place of File's items.
     Picture,
     /// Places the picture file at this place of the list Picture shows ([`Belt::files`]) in the
@@ -84,6 +90,13 @@ pub const GROUPS: [Group; 6] = [Group::Browser, Group::Designs, Group::File, Gro
 /// The most items a group opens (the open designs past it are left out).
 pub const MAX_ITEMS: usize = 8;
 
+/// The kinds of file File › Export… offers, as the desktop's File › Export names them (the
+/// formats' own names, not translated): the extension each is exported as and its name. Each is
+/// exported by the desktop's own File › Export (`toolbar::FileAction::Export`), STL and 3MF at
+/// the standard quality, with no mesh dialog.
+pub const EXPORTS: [(&str, &str); 8] =
+    [("step", "STEP"), ("stl", "STL"), ("3mf", "3MF"), ("obj", "OBJ"), ("glb", "GLB"), ("igs", "IGES"), ("3dm", "Rhino"), ("usd", "OpenUSD")];
+
 /// One bubble: what it does, its words (already in the user's language: design names are not in
 /// the catalogue), its pictogram, and whether it can be taken now (and is shown lit).
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +122,8 @@ pub struct State {
     pub files: Option<Vec<String>>,
     /// That list is File › Picture's: picture files to place ([`Belt::pictures`]).
     pub pictures: bool,
+    /// File lists the kinds of file to export as ([`EXPORTS`]) in place of its items.
+    pub exports: bool,
     /// The design has a reference picture: File offers the reference view.
     pub reference: bool,
 }
@@ -143,19 +158,28 @@ pub fn items(group: Group, state: &State) -> Vec<Item> {
             out.push(item(Act::NewDesign, "vr.belt_new", Some("new"), true));
             out
         }
-        // Open lists the design files in place of File's own items, newest first.
+        // Picture lists the picture files in place of File's own items, newest first; Export…
+        // the kinds of file.
+        Group::File if state.exports => EXPORTS
+            .iter()
+            .take(MAX_ITEMS)
+            .enumerate()
+            .map(|(k, (_, name))| Item { act: Act::ExportAs(k), words: (*name).to_string(), icon: None, on: true, current: false })
+            .collect(),
         Group::File => match &state.files {
             Some(files) => files
                 .iter()
                 .take(MAX_ITEMS)
                 .enumerate()
-                .map(|(k, name)| {
-                    let act = if state.pictures { Act::PictureFile(k) } else { Act::OpenFile(k) };
-                    Item { act, words: name.clone(), icon: None, on: true, current: false }
-                })
+                .map(|(k, name)| Item { act: Act::PictureFile(k), words: name.clone(), icon: None, on: true, current: false })
                 .collect(),
             None => {
-                let mut out = vec![item(Act::Save, "vr.belt_save", Some("save"), true), item(Act::Close, "vr.belt_close", Some("close"), true)];
+                let mut out = vec![
+                    item(Act::Save, "vr.belt_save", Some("save"), true),
+                    item(Act::SaveAs, "vr.belt_save_as", Some("save"), true),
+                    item(Act::Export, "vr.belt_export", Some("export"), true),
+                    item(Act::Close, "vr.belt_close", Some("close"), true),
+                ];
                 // With a picture in the design, the view that shows the model's outline on it.
                 if state.reference {
                     out.push(item(Act::Reference, "vr.belt_reference", None, true));
@@ -218,13 +242,19 @@ pub struct Belt {
     /// Each hand's Select went down on the lock and is still held (left first): let go there,
     /// it turns the lock.
     lock_down: [bool; 2],
-    /// The design files File › Open lists in place of File's items (newest first, at most
-    /// [`MAX_ITEMS`]): read from the folders when Open is taken, dropped when a group opens or
+    /// The picture files File › Picture lists in place of File's items (newest first, at most
+    /// [`MAX_ITEMS`]): read from the folders when Picture is taken, dropped when a group opens or
     /// closes.
     pub files: Option<Vec<DesignFile>>,
-    /// What [`Belt::files`] lists is File › Picture's (picture files to place in the design), not
-    /// File › Open's.
+    /// What [`Belt::files`] lists is File › Picture's (always, now that Open has its window).
     pub pictures: bool,
+    /// File › Export… lists the kinds of file ([`EXPORTS`]) in place of File's items, until a
+    /// group opens or closes.
+    pub exports: bool,
+    /// A request of the file window an item of the belt made (Open, Save As…, an export), by its
+    /// number, and the hand that took the item: the window stands in front of the belt for it,
+    /// and that hand says what came of it.
+    pub asked_files: Option<(u64, usize)>,
     /// The design File › Open is opening, until it is in or fails.
     pub opening: Option<Opening>,
     /// How far the belt has opened from its resting circle into the bar (0 to 1, not eased:
@@ -277,7 +307,8 @@ pub const MORPH_SECONDS: f64 = 0.15;
 const STRIP_GAP: f64 = 0.25;
 pub const STRIP_HEIGHT: f64 = 0.45;
 
-/// A design file File › Open offers: its name (the file's, without the extension) and where it is.
+/// A picture file File › Picture offers: its name (the file's, without the extension) and where it
+/// is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DesignFile {
     pub name: String,
@@ -294,8 +325,8 @@ pub struct Opening {
     pub reply: std::sync::mpsc::Receiver<serde_json::Value>,
 }
 
-/// The most entries of one folder [`design_files`] looks at: a folder of thousands of files is not
-/// read whole while a group opens.
+/// The most entries of one folder [`picture_files`] looks at: a folder of thousands of files is
+/// not read whole while a group opens.
 pub const SCAN_MOST: usize = 500;
 
 /// The most characters of a file's name a bubble shows.
@@ -340,23 +371,16 @@ pub fn picture_folders() -> Vec<std::path::PathBuf> {
     PICTURE_FOLDERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
-/// The design files (every extension a design may have: `.sc`, a part's `.scprt`, an assembly's
-/// `.scasm`, the earlier `.solidcraft`) in `folders`, newest first, at most `most`: only
-/// regular files (no folders, links or devices), at most [`SCAN_MOST`] entries of each folder
-/// looked at, names that are not text or are empty passed over. A folder that is not there or
-/// cannot be read gives nothing.
-pub fn design_files(folders: &[std::path::PathBuf], most: usize) -> Vec<DesignFile> {
-    files_of(folders, most, &solidcraft_engine::io::DESIGN_EXTS)
-}
-
 /// The picture files a reference picture can be made of (`.png`, `.jpg`, `.jpeg`: what
-/// SolidCraft's Canvas reads as it is) in `folders`, chosen and ordered as [`design_files`].
+/// SolidCraft's Canvas reads as it is) in `folders`, chosen and ordered as [`files_of`] says.
 pub fn picture_files(folders: &[std::path::PathBuf], most: usize) -> Vec<DesignFile> {
     files_of(folders, most, &["png", "jpg", "jpeg"])
 }
 
-/// The files of `folders` whose name ends in one of `kinds` (whatever its case), as
-/// [`design_files`] says.
+/// The files of `folders` whose name ends in one of `kinds` (whatever its case), newest first, at
+/// most `most`: only regular files (no folders, links or devices), at most [`SCAN_MOST`] entries
+/// of each folder looked at, names that are not text or are empty passed over. A folder that is
+/// not there or cannot be read gives nothing.
 fn files_of(folders: &[std::path::PathBuf], most: usize, kinds: &[&str]) -> Vec<DesignFile> {
     let mut out: Vec<DesignFile> = Vec::new();
     for folder in folders {
@@ -623,6 +647,11 @@ impl Bend {
 }
 
 impl Belt {
+    /// Where its middle stands, once it was put.
+    pub fn middle(&self) -> Option<[f64; 3]> {
+        self.place.map(|(middle, _, _)| middle)
+    }
+
     /// Put the belt back in front of the user (the next [`Belt::place`]).
     pub fn put_back(&mut self) {
         self.place = None;
@@ -1571,11 +1600,12 @@ mod tests {
         dir
     }
 
-    /// File › Open lists the design files of both folders by name (no extension), newest first,
-    /// as many as asked: not other files, folders named like designs, or a file given twice
-    /// (its folder given twice); a folder that is not there gives nothing, not an error.
+    /// The files of a kind in both folders are listed by name (no extension), newest first, as
+    /// many as asked: not other files, folders named like them, or a file given twice (its
+    /// folder given twice); a folder that is not there gives nothing, not an error. File's own
+    /// items, and Picture's and Export…'s lists in their place.
     #[test]
-    fn open_lists_the_design_files_of_both_folders_newest_first() {
+    fn files_of_a_kind_are_listed_from_both_folders_newest_first() {
         let (shared, saved) = (scratch("shared"), scratch("saved"));
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         let write = |dir: &std::path::Path, name: &str, age: u64| {
@@ -1592,19 +1622,28 @@ mod tests {
         std::fs::create_dir_all(shared.join("folder.solidcraft")).expect("a folder");
         let missing = shared.join("not-there");
         let folders = [shared.clone(), saved.clone(), missing.clone(), shared.clone()];
-        let files = design_files(&folders, MAX_ITEMS);
+        let designs = |folders: &[std::path::PathBuf], most| files_of(folders, most, &solidcraft_engine::io::DESIGN_EXTS);
+        let files = designs(&folders, MAX_ITEMS);
         let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["Bracket", "Rover-v7", "Old"], "newest first, designs only, each once");
         assert_eq!(std::path::Path::new(&files[1].path), shared.join("Rover-v7.solidcraft"));
-        assert_eq!(design_files(&folders, 2).len(), 2, "capped: the newest");
-        assert!(design_files(&[missing], MAX_ITEMS).is_empty(), "a folder that is not there: nothing");
-        // Listed on the belt in place of File's items, each opening its own file.
-        let state = State { files: Some(files.iter().map(|f| f.name.clone()).collect()), ..State::default() };
+        assert_eq!(designs(&folders, 2).len(), 2, "capped: the newest");
+        assert!(designs(&[missing], MAX_ITEMS).is_empty(), "a folder that is not there: nothing");
+        // File's own items: Save, Save As…, Export…, Close, Picture, then Open (Open's window
+        // lists the designs).
+        let own: Vec<Act> = items(Group::File, &State::default()).iter().map(|i| i.act).collect();
+        assert_eq!(own, [Act::Save, Act::SaveAs, Act::Export, Act::Close, Act::Picture, Act::Open]);
+        // Picture's files listed in place of File's items, each placing its own.
+        let state = State { files: Some(files.iter().map(|f| f.name.clone()).collect()), pictures: true, ..State::default() };
         let listed = items(Group::File, &state);
-        assert_eq!(listed.iter().map(|i| i.act).collect::<Vec<_>>(), [Act::OpenFile(0), Act::OpenFile(1), Act::OpenFile(2)]);
-        assert_eq!(items(Group::File, &State::default()).last().map(|i| i.act), Some(Act::Open), "File's own items end with Open");
+        assert_eq!(listed.iter().map(|i| i.act).collect::<Vec<_>>(), [Act::PictureFile(0), Act::PictureFile(1), Act::PictureFile(2)]);
         let many = State { files: Some((0..20).map(|i| format!("D{i}")).collect()), ..State::default() };
         assert_eq!(items(Group::File, &many).len(), MAX_ITEMS);
+        // Export…'s kinds of file, each exporting as its own.
+        let kinds = items(Group::File, &State { exports: true, ..State::default() });
+        assert_eq!(kinds.len(), EXPORTS.len().min(MAX_ITEMS));
+        assert_eq!(kinds.first().map(|i| (i.act, i.words.as_str())), Some((Act::ExportAs(0), "STEP")));
+        assert!(kinds.iter().any(|i| i.words == "STL") && kinds.iter().any(|i| i.words == "3MF"));
         let _ = std::fs::remove_dir_all(&shared);
         let _ = std::fs::remove_dir_all(&saved);
     }

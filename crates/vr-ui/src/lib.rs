@@ -500,6 +500,9 @@ pub struct Vr {
     question_way: i8,
     question_x_was: bool,
     save_wait: Option<(usize, u64, Option<(String, f64, bool)>, String, f64, bool)>,
+    /// A file the file window chose to save, other than the design's own save (which `save_wait`
+    /// watches): watched until it is written, to say so (`FileWait`).
+    file_wait: Option<FileWait>,
     /// The belt's group button a ray rests on (the group, since when, the ray's way then), whether
     /// the list open was opened so, and when a ray was last on it or its button.
     belt_dwell: Option<(usize, f64, [f64; 3])>,
@@ -1715,6 +1718,7 @@ impl Vr {
             question_way: 0,
             question_x_was: false,
             save_wait: None,
+            file_wait: None,
             belt_dwell: None,
             belt_dwell_opened: false,
             belt_list_seen: 0.0,
@@ -1807,6 +1811,12 @@ impl Vr {
             session.request_exit();
         }
         app.services.vr_connected = self.session.is_some();
+        // The file window answers the app's file pickers while a session runs (`vr_files`); a
+        // request it can no longer show is cancelled.
+        solidcraft_ui_egui::vr_files::set_active(app, self.session.is_some());
+        if self.session.is_none() {
+            solidcraft_ui_egui::vr_files::cancel(app);
+        }
         if self.session.is_some() {
             if let Err(error) = self.step(app, ctx, rs, ui_ran) {
                 log::warn!("VR: {error}");
@@ -2736,7 +2746,7 @@ impl Vr {
                     }
                     None => {
                         let name = unused_design_name(&app.session.save_as_name());
-                        solidcraft_ui_egui::toolbar::save_named(app, &name);
+                        solidcraft_ui_egui::vr_files::save_quick(app, &name);
                         name
                     }
                 };
@@ -3216,8 +3226,59 @@ impl Vr {
             passthrough_offered: session.passthrough() || app.services.vr_passthrough == Some(true),
             files: self.belt.files.as_ref().map(|files| files.iter().map(|f| f.name.clone()).collect()),
             pictures: self.belt.pictures,
+            exports: self.belt.exports,
             reference: solidcraft_ui_egui::vr_pictures::any(app),
         };
+        // The file window (`vr_files`) answered: the design the belt's Open chose starts opening;
+        // a file it chose to save is watched until it is written, the design's own save as the
+        // question's is (`save_wait`), anything else until the file is there (`file_wait`).
+        if let Some((hand, words)) = belt_opened(app, &mut self.belt) {
+            self.pointer.say(hand, words);
+        }
+        if let Some(picked) = solidcraft_ui_egui::vr_files::take_picked(app) {
+            let asker = self.belt.asked_files.filter(|(serial, _)| *serial == picked.serial).map(|(_, hand)| hand);
+            if asker.is_some() {
+                self.belt.asked_files = None;
+            }
+            let hand = asker.unwrap_or(grab_sphere::HAND);
+            if let Some(path) = picked.paths.first().filter(|_| picked.mode == solidcraft_ui_egui::vr_files::Mode::Save) {
+                let file = std::path::Path::new(path);
+                let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let design = file
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| solidcraft_engine::io::SAVED_DESIGN_EXTS.iter().any(|d| d.eq_ignore_ascii_case(e)));
+                if design && self.save_wait.is_none() {
+                    let stem = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.save_wait = Some((app.docs.active, app.session.uid, picked.status.clone(), stem, now, false));
+                    self.pointer.say(hand, solidcraft_ui_text::format("vr.save_saving", &[("name", &name)]));
+                } else if !design {
+                    self.file_wait = Some(FileWait { hand, path: path.clone(), status: picked.status.clone(), started: now, since: std::time::SystemTime::now(), looked: now });
+                    self.pointer.say(hand, solidcraft_ui_text::format("vr.files_writing", &[("name", &name)]));
+                }
+            }
+        }
+        if let Some(wait) = self.file_wait.as_mut()
+            && now - wait.looked >= FILE_LOOK_SECONDS
+        {
+            wait.looked = now;
+            let busy = app.file_load.busy() || solidcraft_ui_egui::toolbar::saving(app);
+            match file_news(wait, busy, app.status.as_ref(), now) {
+                Some(Ok(words)) => {
+                    self.pointer.say(wait.hand, words);
+                    self.file_wait = None;
+                }
+                Some(Err(why)) => {
+                    let hand = wait.hand;
+                    self.file_wait = None;
+                    if !why.is_empty() {
+                        self.pointer.say(hand, why);
+                        buzz(session, Hand::BOTH[hand.min(1)], confirm::REFUSED);
+                    }
+                }
+                None => {}
+            }
+        }
         // A design File › Open is opening: the hand that picked it says how it goes, every frame
         // while it loads (beside the frames), and once whether it is in.
         if let Some((hand, words)) = belt::opening_news(&mut self.belt, app.file_load.features()) {
@@ -6414,6 +6475,50 @@ const BELT_LIST_SHUT_SECONDS: f64 = 0.6;
 /// parts' capture) before the question's Save is given up (seconds).
 const SAVE_WAIT_SECONDS: f64 = 10.0;
 
+/// A file the file window chose to save, other than the design's own save: watched until it is
+/// written ([`file_news`]). The hand that says what came of it, the file, the status line as it
+/// was when it was chosen, when it was chosen (the frame's clock, and the system's: a file
+/// written since is newer), and when it was last looked for.
+#[derive(Clone, Debug)]
+struct FileWait {
+    hand: usize,
+    path: String,
+    status: Option<(String, f64, bool)>,
+    started: f64,
+    since: std::time::SystemTime,
+    looked: f64,
+}
+
+/// How long a file chosen in the file window is watched for (seconds): an export of a large
+/// assembly takes a while; one that asks something first and is never written is let go of
+/// silently.
+const FILE_WAIT_SECONDS: f64 = 300.0;
+
+/// How often a file being written is looked for (seconds): a look at the file system, not every
+/// frame.
+const FILE_LOOK_SECONDS: f64 = 0.25;
+
+/// What came of a file the file window chose to save ([`FileWait`]) at `now`, the app being still
+/// at work on files (`busy`) or not, the status line being `status`: written (what the hand
+/// says), refused (the status line's reason; empty: let go of it silently, after
+/// [`FILE_WAIT_SECONDS`]), or not known yet (`None`).
+fn file_news(wait: &FileWait, busy: bool, status: Option<&(String, f64, bool)>, now: f64) -> Option<Result<String, String>> {
+    let path = std::path::Path::new(&wait.path);
+    if !busy {
+        // Written since it was chosen (a second's slack for the file system's clock).
+        let slack = wait.since.checked_sub(std::time::Duration::from_secs(2)).unwrap_or(std::time::UNIX_EPOCH);
+        if std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|m| m >= slack) {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let folder = path.parent().and_then(std::path::Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            return Some(Ok(solidcraft_ui_text::format("vr.files_written", &[("name", &name), ("folder", &folder)])));
+        }
+        if let Some((why, _, true)) = status.filter(|s| wait.status.as_ref() != Some(*s)) {
+            return Some(Err(why.clone()));
+        }
+    }
+    (now - wait.started > FILE_WAIT_SECONDS).then(|| Err(String::new()))
+}
+
 /// A file name for a design never saved, saved from the headset with no keyboard: its own name
 /// (`base`; "Design" where it has none), else that name and the first number from 2 up that no
 /// design file in the designs folders (`belt::design_folders`) has yet.
@@ -7784,9 +7889,10 @@ fn belt_act(
     from: Option<[f64; 3]>,
     put_back: &mut bool,
 ) -> String {
-    // A group opening or closing shows File's own items again; Open reads the folders anew.
+    // A group opening or closing shows File's own items again; Picture reads the folders anew.
     if matches!(spot, belt::Spot::Group(_)) {
         belt.files = None;
+        belt.exports = false;
     }
     let act = match spot {
         // The lock turns when Select is let go on it (`Belt::lock_select`), not as it goes down.
@@ -7805,6 +7911,8 @@ fn belt_act(
             // its own close button closes it. On the Preferences pages, always: the context
             // menu, which shows in the same window, is put away (`Options::stand`).
             app.services.vr_context.shown = false;
+            // So is the file window: its request is cancelled.
+            solidcraft_ui_egui::vr_files::cancel(app);
             belt.options = true;
             belt.summon_options = true;
             belt.open = None;
@@ -7841,11 +7949,33 @@ fn belt_act(
         }
     };
     match act {
-        belt::Act::Open => return belt_list_designs(belt, &belt::design_folders()),
-        belt::Act::OpenFile(k) => {
-            belt.open = None;
-            let file = belt.files.take().and_then(|files| files.into_iter().nth(k));
-            return file.map(|file| belt_open_file(app, belt, hand, file)).unwrap_or_default();
+        // Open, Save As… and an export ask the file window, in front of the belt.
+        belt::Act::Open => {
+            (belt.open, belt.files) = (None, None);
+            if let Some(opening) = &belt.opening {
+                return solidcraft_ui_text::format("vr.belt_open_busy", &[("name", &opening.name)]);
+            }
+            return belt_ask_files(app, belt, hand, |app| {
+                if solidcraft_ui_egui::vr_files::open_design(app) { String::new() } else { solidcraft_ui_text::tr("vr.files_busy").to_string() }
+            });
+        }
+        belt::Act::SaveAs => {
+            (belt.open, belt.files) = (None, None);
+            let moved = solidcraft_ui_egui::browser::needs_capture(app, solidcraft_ui_egui::browser::SAVE);
+            if let Some(why) = belt_refusal(act, moved) {
+                return solidcraft_ui_text::tr(why).to_string();
+            }
+            return belt_ask_files(app, belt, hand, belt_save_as);
+        }
+        belt::Act::Export => {
+            // The kinds of file listed in place of File's items, the group staying open.
+            (belt.exports, belt.files) = (true, None);
+            return String::new();
+        }
+        belt::Act::ExportAs(k) => {
+            (belt.open, belt.files, belt.exports) = (None, None, false);
+            let Some((extension, _)) = belt::EXPORTS.get(k).copied() else { return String::new() };
+            return belt_ask_files(app, belt, hand, |app| belt_export(app, extension));
         }
         belt::Act::Picture => return belt_list_pictures(belt, &belt::picture_folders()),
         belt::Act::PictureFile(k) => {
@@ -7866,22 +7996,53 @@ fn belt_act(
     belt_do(app, act, state, put_back)
 }
 
-/// File › Open: the design files in `folders` (newest first, as many as a group shows) are listed
-/// in place of File's items, the group staying open; none, the hand says so. Read here, once for
-/// each Open taken, never every frame.
-fn belt_list_designs(belt: &mut belt::Belt, folders: &[std::path::PathBuf]) -> String {
-    let files = belt::design_files(folders, belt::MAX_ITEMS);
-    if files.is_empty() {
-        belt.files = None;
-        return solidcraft_ui_text::tr("vr.belt_no_designs").to_string();
+/// Do `ask`, which may ask the file window for a file (`vr_files`): a request it made is the
+/// belt's, taken by hand `hand` ([`belt::Belt::asked_files`]): the window stands in front of the
+/// belt for it, and that hand says what came of it. What the hand says now (why nothing was
+/// asked, where nothing was).
+fn belt_ask_files(app: &mut SolveApp, belt: &mut belt::Belt, hand: usize, ask: impl FnOnce(&mut SolveApp) -> String) -> String {
+    let before = solidcraft_ui_egui::vr_files::asked(app);
+    let said = ask(app);
+    if let Some(serial) = solidcraft_ui_egui::vr_files::asked(app).filter(|serial| Some(*serial) != before) {
+        belt.asked_files = Some((serial, hand));
     }
-    belt.files = Some(files);
-    belt.pictures = false;
+    said
+}
+
+/// File › Save As…: the desktop's Save As, which asks the file window where and under what name
+/// (a design never saved: the name the belt's Save would give it, [`unused_design_name`]). What
+/// the hand says: why not, where it cannot be done now.
+fn belt_save_as(app: &mut SolveApp) -> String {
+    use solidcraft_ui_egui::toolbar::FileAction;
+    if !FileAction::SaveAs.enabled(app) {
+        return solidcraft_ui_text::tr("vr.files_busy").to_string();
+    }
+    if app.session.path.is_none() {
+        let name = unused_design_name(&app.session.save_as_name());
+        solidcraft_ui_egui::toolbar::save_named(app, &name);
+    } else {
+        FileAction::SaveAs.run(app);
+    }
     String::new()
 }
 
-/// File › Picture: the picture files in `folders` are listed in place of File's items, as File ›
-/// Open lists the designs ([`belt_list_designs`]); none, the hand says so.
+/// File › Export… › a kind of file: the desktop's File › Export of it (`toolbar::FileAction::Export`),
+/// which asks the file window where and under what name and writes the file beside the frames.
+/// What the hand says: why not, where it cannot be done now.
+fn belt_export(app: &mut SolveApp, extension: &'static str) -> String {
+    use solidcraft_ui_egui::toolbar::FileAction;
+    let action = FileAction::Export(extension);
+    if action.enabled(app) {
+        action.run(app);
+        return String::new();
+    }
+    let busy = app.file_picker_busy() || app.file_load_holds();
+    solidcraft_ui_text::tr(if busy { "vr.files_busy" } else { "vr.files_nothing" }).to_string()
+}
+
+/// File › Picture: the picture files in `folders` are listed in place of File's items, the group
+/// staying open; none, the hand says so. Read here, once for each Picture taken, never every
+/// frame.
 fn belt_list_pictures(belt: &mut belt::Belt, folders: &[std::path::PathBuf]) -> String {
     let files = belt::picture_files(folders, belt::MAX_ITEMS);
     if files.is_empty() {
@@ -7912,19 +8073,17 @@ fn belt_place_picture(app: &mut SolveApp, file: &belt::DesignFile, from: Option<
     }
 }
 
-/// Open the design `file` File › Open listed, as the desktop's Open does (`file_load`: read and
-/// rebuilt beside the frames, in a tab of its own unless the design shown is an empty one, the
-/// tab it is in already shown when it is open), hand `hand` saying how it goes
-/// ([`belt::opening_news`]). One at a time: while one opens, the hand says so.
-fn belt_open_file(app: &mut SolveApp, belt: &mut belt::Belt, hand: usize, file: belt::DesignFile) -> String {
-    use solidcraft_ui_text::format;
-    if let Some(opening) = &belt.opening {
-        return format("vr.belt_open_busy", &[("name", &opening.name)]);
-    }
-    let reply = app.open_path_answered(&file.path);
-    let said = format("vr.belt_opening", &[("name", &file.name)]);
-    belt.opening = Some(belt::Opening { hand, name: file.name, path: file.path, reply });
-    said
+/// The design the belt's Open chose in the file window is being opened (`vr_files::open_design`:
+/// as the desktop's Open, read and rebuilt beside the frames, in a tab of its own unless the
+/// design shown is an empty one): the hand that took Open says how it goes
+/// ([`belt::opening_news`]). That hand and what it says now, once, on the frame after the choice.
+fn belt_opened(app: &SolveApp, belt: &mut belt::Belt) -> Option<(usize, String)> {
+    let (path, reply) = solidcraft_ui_egui::vr_files::take_opened(app)?;
+    let hand = belt.asked_files.map_or(grab_sphere::HAND, |(_, hand)| hand);
+    let name = std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+    let said = solidcraft_ui_text::format("vr.belt_opening", &[("name", &name)]);
+    belt.opening = Some(belt::Opening { hand, name, path, reply });
+    Some((hand, said))
 }
 
 /// Why the belt's `act` is refused in the headset, where it would only ask something on the
@@ -7934,7 +8093,7 @@ fn belt_open_file(app: &mut SolveApp, belt: &mut belt::Belt, hand: usize, file: 
 fn belt_refusal(act: belt::Act, moved: bool) -> Option<&'static str> {
     match act {
         // Save with no file yet saves under an automatic name (`belt_do`).
-        belt::Act::Save if moved => Some("vr.belt_save_moved"),
+        belt::Act::Save | belt::Act::SaveAs if moved => Some("vr.belt_save_moved"),
         // Close with changes asks in the headset (`SaveQuestion`).
         _ => None,
     }
@@ -7961,7 +8120,7 @@ fn belt_do(app: &mut SolveApp, act: belt::Act, state: &belt::State, put_back: &m
         // first free numbered one (`unused_design_name`); the frame says when it has landed.
         belt::Act::Save if app.session.path.is_none() => {
             let name = unused_design_name(&app.session.save_as_name());
-            solidcraft_ui_egui::toolbar::save_named(app, &name);
+            solidcraft_ui_egui::vr_files::save_quick(app, &name);
             solidcraft_ui_text::format("vr.save_saving", &[("name", &name)])
         }
         belt::Act::Save => {
@@ -7983,7 +8142,14 @@ fn belt_do(app: &mut SolveApp, act: belt::Act, state: &belt::State, put_back: &m
             tr("vr.did_put_back").to_string()
         }
         // Done by `belt_act`, which has the belt.
-        belt::Act::Group(_) | belt::Act::Open | belt::Act::OpenFile(_) | belt::Act::Picture | belt::Act::PictureFile(_) | belt::Act::Reference => String::new(),
+        belt::Act::Group(_)
+        | belt::Act::Open
+        | belt::Act::SaveAs
+        | belt::Act::Export
+        | belt::Act::ExportAs(_)
+        | belt::Act::Picture
+        | belt::Act::PictureFile(_)
+        | belt::Act::Reference => String::new(),
     }
 }
 
@@ -10469,6 +10635,7 @@ mod tests {
             passthrough_offered: false,
             files: None,
             pictures: false,
+            exports: false,
             reference: false,
         };
         let (uid, revision) = (h.app.session.uid, h.app.session.revision);
@@ -10751,47 +10918,91 @@ mod tests {
         assert!((options::below(belt::BeltPlace::Bottom) - options::BELOW).abs() < 1e-12);
     }
 
-    /// File › Open lists the design files of its folders on the belt (none: the hand says so and
-    /// File keeps its items); picking one asks the app's own Open (`file_load`, beside the frames)
-    /// for that file, the hand that picked it saying so, and a second pick while it opens is
-    /// refused. Any group opening or closing shows File's own items again.
+    /// File › Open asks the file window (`vr_files`) for a design, the request the belt's, of the
+    /// hand that took Open; the design chosen there opens through the app's own Open
+    /// (`file_load`, beside the frames), that hand saying so, and Open again while it opens is
+    /// refused. Export… lists the kinds of file in place of File's items until a group is taken;
+    /// cancelled, the window's request is let go of and nothing opens.
     #[test]
-    fn belt_open_lists_the_designs_and_a_pick_opens_that_file() {
+    fn belt_open_asks_the_file_window_and_the_design_chosen_there_opens() {
+        use solidcraft_ui_egui::vr_files;
         let mut h = solidcraft_ui_egui::scenario::Harness::new();
         let mut vr = Vr::blank(Status::Running);
         let dir = std::env::temp_dir().join(format!("solidcraft-belt-open-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a folder");
+        std::fs::write(dir.join("Bracket.sc"), "{}").expect("written");
+        let place = vr_files::Place { kind: vr_files::Kind::Designs, label: "vr.files_place_designs", path: dir.clone() };
+        h.app.services.vr_files = vr_files::Shared::new(vec![place], true);
+        vr_files::install(&mut h.app.services);
+        vr_files::set_active(&h.app, true);
         let file = belt::GROUPS.iter().position(|g| *g == belt::Group::File).expect("File");
-        vr.belt.open = Some(file);
-        let empty = belt_list_designs(&mut vr.belt, std::slice::from_ref(&dir));
-        assert_eq!(empty, solidcraft_ui_text::tr("vr.belt_no_designs"));
-        assert!(vr.belt.files.is_none() && vr.belt.open == Some(file), "File's own items stay");
-        for name in ["Bracket.sc", "Rover-v7.solidcraft"] {
-            std::fs::write(dir.join(name), "{}").expect("written");
-        }
-        assert_eq!(belt_list_designs(&mut vr.belt, std::slice::from_ref(&dir)), "");
-        let listed = vr.belt.files.clone().expect("listed");
-        assert_eq!(listed.len(), 2);
-        assert_eq!(vr.belt.open, Some(file), "the group stays open, listing them");
-        let state = belt::State { files: Some(listed.iter().map(|f| f.name.clone()).collect()), ..belt::State::default() };
+        let state = belt::State::default();
+        let item = |act| belt::items(belt::Group::File, &state).iter().position(|i| i.act == act).expect("an item of File's");
         let mut put_back = false;
-        let said = belt_act(&mut h.app, &mut vr.belt, belt::Spot::Item(1), 1, &state, None, &mut put_back);
-        let opening = vr.belt.opening.as_ref().expect("opening");
-        assert_eq!((opening.hand, opening.path.as_str(), opening.name.as_str()), (1, listed[1].path.as_str(), listed[1].name.as_str()));
-        assert!(said.contains(&listed[1].name), "{said}");
-        assert!(!h.app.file_load.idle(), "the app's Open has the file");
-        assert!(vr.belt.files.is_none() && vr.belt.open.is_none(), "the list closes");
-        // A second pick while it opens is refused.
+        // Cancelled: nothing opens.
         vr.belt.open = Some(file);
-        vr.belt.files = Some(listed.clone());
-        let busy = belt_act(&mut h.app, &mut vr.belt, belt::Spot::Item(0), 0, &state, None, &mut put_back);
-        assert!(busy.contains(&listed[1].name) && vr.belt.opening.as_ref().is_some_and(|o| o.path == listed[1].path), "{busy}");
-        // A group taken shows File's own items again.
-        vr.belt.files = Some(listed);
+        assert_eq!(belt_act(&mut h.app, &mut vr.belt, belt::Spot::Item(item(belt::Act::Open)), 0, &state, None, &mut put_back), "");
+        let serial = vr_files::asked(&h.app).expect("the window is asked");
+        assert_eq!(vr.belt.asked_files, Some((serial, 0)));
+        vr_files::cancel(&h.app);
+        h.frame();
+        assert!(belt_opened(&h.app, &mut vr.belt).is_none() && vr.belt.opening.is_none());
+        assert!(vr_files::take_picked(&h.app).is_some_and(|p| p.serial == serial && p.paths.is_empty()));
+        // Chosen: it opens, the hand that took Open saying so.
+        vr.belt.open = Some(file);
+        let said = belt_act(&mut h.app, &mut vr.belt, belt::Spot::Item(item(belt::Act::Open)), 1, &state, None, &mut put_back);
+        assert_eq!(said, "");
+        assert!(vr.belt.open.is_none(), "the group closes");
+        let serial = vr_files::asked(&h.app).expect("the window is asked");
+        assert_eq!(vr.belt.asked_files, Some((serial, 1)));
+        let path = dir.join("Bracket.sc").to_string_lossy().into_owned();
+        h.app.services.vr_files.answer(serial, vec![path.clone()], None);
+        h.frame();
+        let (hand, said) = belt_opened(&h.app, &mut vr.belt).expect("opening");
+        assert_eq!(hand, 1);
+        assert!(said.contains("Bracket"), "{said}");
+        let opening = vr.belt.opening.as_ref().expect("opening");
+        assert_eq!((opening.hand, opening.path.as_str(), opening.name.as_str()), (1, path.as_str(), "Bracket"));
+        assert!(!h.app.file_load.idle(), "the app's Open has the file");
+        // Open again while it opens is refused, and asks nothing.
+        vr.belt.open = Some(file);
+        let busy = belt_act(&mut h.app, &mut vr.belt, belt::Spot::Item(item(belt::Act::Open)), 0, &state, None, &mut put_back);
+        assert!(busy.contains("Bracket") && vr_files::asked(&h.app).is_none(), "{busy}");
+        // Export… lists the kinds of file; a group taken shows File's own items again.
+        vr.belt.open = Some(file);
+        belt_act(&mut h.app, &mut vr.belt, belt::Spot::Item(item(belt::Act::Export)), 0, &state, None, &mut put_back);
+        assert!(vr.belt.exports && vr.belt.open == Some(file), "the group stays open on the kinds of file");
         belt_act(&mut h.app, &mut vr.belt, belt::Spot::Group(file), 0, &state, None, &mut put_back);
-        assert!(vr.belt.files.is_none());
+        assert!(!vr.belt.exports);
         h.app.file_load.cancel();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file the file window chose to save is news once it is written since it was chosen (its
+    /// name and folder said), or once the app refused it (the status line's reason, a status that
+    /// was there before not counting), and is let go of silently after a while; while the app is
+    /// still at work on files nothing is said.
+    #[test]
+    fn a_file_chosen_to_save_is_news_once_written_or_refused() {
+        solidcraft_ui_egui::i18n::install();
+        let dir = std::env::temp_dir().join(format!("solidcraft-file-wait-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let path = dir.join("Bracket.stl");
+        let before = Some(("Saved".to_string(), 1.0, false));
+        let wait = FileWait { hand: 1, path: path.to_string_lossy().into_owned(), status: before.clone(), started: 10.0, since: std::time::SystemTime::now(), looked: 10.0 };
+        assert_eq!(file_news(&wait, false, before.as_ref(), 11.0), None, "not there yet");
+        std::fs::write(&path, "solid").expect("written");
+        assert_eq!(file_news(&wait, true, before.as_ref(), 11.0), None, "the app still at it");
+        let written = file_news(&wait, false, before.as_ref(), 11.0).expect("news");
+        assert!(written.as_ref().is_ok_and(|w| w.contains("Bracket.stl")), "{written:?}");
+        let _ = std::fs::remove_file(&path);
+        let refused = Some(("The design has no bodies to export".to_string(), 2.0, true));
+        assert_eq!(file_news(&wait, false, refused.as_ref(), 11.0), Some(Err("The design has no bodies to export".to_string())));
+        let error_before = FileWait { status: refused.clone(), ..wait.clone() };
+        assert_eq!(file_news(&error_before, false, refused.as_ref(), 11.0), None, "a refusal from before is not this file's");
+        assert_eq!(file_news(&wait, true, before.as_ref(), 10.0 + FILE_WAIT_SECONDS + 1.0), Some(Err(String::new())), "let go of");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
