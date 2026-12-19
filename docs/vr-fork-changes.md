@@ -108,9 +108,22 @@ The fork's own work is everything in `vr/base..e35f64f253` that is not upstream'
 |---|---|---:|---|---|---|
 | 0.53.0 (`2c1495dd3`) | `973ef86de` | 12,233 since base | 24 files, 47 hunks (merge message) | 25, as reported by the agent that ran the merge; fixed in `1f612bca5` | `c2f99b3d6`, the fixes merged in `08d2bb639` |
 | 0.54.1 (`c8cf30aaf`) | `2f7392721` | 959 since 0.53.0 | 2 files: `crates/ui-kit/src/fields.rs`, `xtask/src/layers.rs` (merge message); 32 files changed on both sides | none, as reported | one behaviour fix: `follow_designs` (`e35f64f253`) |
+| 0.68.0 dev (`047d0dcb7f`, 2026-12-19) | `e80f457da9` | 25,029 since 0.54.0 | 41 files, 62 hunks (merge message) | the VR code followed upstream's interfaces in `50c712ee02` (libraries), `6780102b58` (tests) and `559116479e` (the desktop app, which had not compiled on `vr/work` either) | the Android build, in the commit after them: the headset turns on the kernel we ship (upstream's workspace now leaves it to the app roots), the VR code reads a body's record as every kernel build does (`try_record`), and QuickJS is left out (`crates/script`) |
 
 The 0.54.1 merge message records that upstream did not touch any function the fork rewrites in
 place, apart from the split of `editor_reserving` described in Section 2.6.
+
+The 0.68 merge (branch `vr/update-0.67`) is not yet worked into Sections 1 to 5: its merge
+message says where each conflict went. Upstream still has no VR viewer of its own (no
+`crates/xr`, `crates/vr` or `docs/vr.md`; PR #18712 is not merged). Upstream's files it changes
+beyond the conflicts: `crates/script` (QuickJS has no bindings for Android, so the headset gets
+the TypeScript runtime that refuses every run, as 32-bit Windows and FreeBSD do),
+`crates/engine/src/cmd/sketch_selection.rs` (`kinds_allow` is the lookup tests' only),
+`crates/ui-egui/src/browser.rs` and `ref_images.rs` (the fork's functions in them follow
+upstream's new signatures), and `apps/solidcraft/src/lib.rs` and `startup.rs` (the VR services
+and fields). The headset app's `solidcore`, `mesh-convert` and `cadir` features (on by default)
+and `crates/vr-ui`'s test dependency on `solidcraft-ui-egui/solidcore` turn on the kernel the
+fork used to get unconditionally.
 
 ### How big the difference is
 

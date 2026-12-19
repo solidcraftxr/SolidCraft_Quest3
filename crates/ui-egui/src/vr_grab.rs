@@ -55,7 +55,7 @@ fn vec3(p: [f64; 3]) -> Vec3 {
 /// triangles are its geometry). `None` when it could not be measured: the box then rules nothing
 /// out.
 pub fn exact_box(body: &ModelBody) -> Option<([f64; 3], [f64; 3])> {
-    let bb = body.body.exact_bounds().ok()?.inflated(2.0 * body.body.record().tolerance);
+    let bb = body.body.exact_bounds().ok()?.inflated(2.0 * body.body.try_record().ok()?.tolerance);
     let (lo, hi) = ([bb.min.x, bb.min.y, bb.min.z], [bb.max.x, bb.max.y, bb.max.z]);
     lo.iter().chain(&hi).all(|v| v.is_finite()).then_some((lo, hi))
 }
@@ -238,7 +238,7 @@ pub fn touched(
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
         return (faces && nearest.1 <= radius).then(|| (Touched::Face { body: name(), index: 0, at: place(nearest.0) }, nearest.1));
     }
-    let record = body.body.record();
+    let record = body.body.try_record().ok()?;
     let flags = body.mesh_in_place().0;
     let pickable: Vec<usize> = (0..record.edges.len()).filter(|e| flags.edge_pickable(*e)).collect();
     if corners {
@@ -370,7 +370,7 @@ pub fn rounding_of(body: &ModelBody, touched: &Touched) -> Option<Rounding> {
     if body.body.is_mesh() || touched.body() != body.name {
         return None;
     }
-    let record = body.body.record();
+    let record = body.body.try_record().ok()?;
     let (edges, at) = match touched {
         Touched::Edge { index, at, .. } => (vec![*index], *at),
         Touched::Corner { edge, at, .. } => {
@@ -389,7 +389,7 @@ pub fn rounding_of(body: &ModelBody, touched: &Touched) -> Option<Rounding> {
 
 /// The vertex of `body`'s record a corner at `at` is: the end of its edge `edge` nearer `at`.
 fn corner_vertex(body: &ModelBody, edge: usize, at: [f64; 3]) -> Option<usize> {
-    let record = body.body.record();
+    let record = body.body.try_record().ok()?;
     let ends = record.edges.get(edge)?.vertices;
     ends.iter()
         .filter_map(|v| {
@@ -405,7 +405,7 @@ fn corner_vertex(body: &ModelBody, edge: usize, at: [f64; 3]) -> Option<usize> {
 /// offers its edges (a seam is none), by their index in the record: which edges meet at a corner
 /// is the record's topology.
 pub fn corner_edges(body: &ModelBody, vertex: usize) -> Vec<usize> {
-    let record = body.body.record();
+    let Ok(record) = body.body.try_record() else { return Vec::new() };
     let flags = body.mesh_in_place().0;
     let Ok(vertex) = u32::try_from(vertex) else { return Vec::new() };
     (0..record.edges.len()).filter(|e| flags.edge_pickable(*e) && record.edges.get(*e).is_some_and(|edge| edge.vertices.contains(&vertex))).collect()
@@ -477,7 +477,7 @@ pub fn hit(app: &SolveApp, touched: &Touched) -> Option<crate::viewport::Hit> {
             let exact = vec3(*at);
             let line = mesh.edges.get(*edge)?;
             let end = [line.first(), line.last()].into_iter().flatten().map(|q| stands(*q)).min_by(|a, b| a.dist(exact).total_cmp(&b.dist(exact)));
-            let near = mesh.bounds().diagonal().max(1.0) * 1e-6 + b.body.record().tolerance;
+            let near = mesh.bounds().diagonal().max(1.0) * 1e-6 + b.body.try_record().ok()?.tolerance;
             Hit::Vertex { body, point: end.filter(|q| q.dist(exact) <= near).unwrap_or(exact) }
         }
         Touched::Profile { .. } => return None,

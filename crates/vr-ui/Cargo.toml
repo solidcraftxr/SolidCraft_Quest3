@@ -23,3 +23,8 @@ solidcraft-viewport-gpu = { workspace = true }
 # The room's maths, the grab and the controllers' marks; the OpenXR session under them.
 solidcraft-vr = { workspace = true }
 solidcraft-xr = { workspace = true }
+
+# Its tests model with the kernel we ship, as the headset app does: the workspace takes the app
+# crate without its defaults, which would leave them on the kernel stub.
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))'.dev-dependencies]
+solidcraft-ui-egui = { workspace = true, features = ["solidcore"] }

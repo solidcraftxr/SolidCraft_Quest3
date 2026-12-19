@@ -667,7 +667,7 @@ fn the_grab_sphere_rounds_an_edge_or_the_edges_that_meet_at_a_corner() {
     edges.dedup();
     assert_eq!(edges.len(), 3, "{round:?}");
     let block = world.body("Block").unwrap();
-    let record = block.body.record();
+    let record = block.body.try_record().unwrap();
     for e in &round.edges {
         let ends = record.edges[*e].vertices.map(|v| record.vertices[v as usize].point);
         assert!(ends.iter().any(|p| near(*p, [10.0, 5.0, 5.0])), "edge {e} ends at the corner: {ends:?}");

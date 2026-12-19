@@ -31,6 +31,13 @@ neg_cmp_op_on_partial_ord = "allow"
 print_stderr = "deny"
 
 [features]
+default = ["solidcore", "mesh-convert", "cadir"]
+# solidcore, the kernel we ship, and what still needs it outside the kernel router, as the desktop
+# app turns them on: the workspace takes the engine and the app crate without their defaults, so
+# without these the headset would build on the kernel stub, which models nothing.
+solidcore = ["solidcraft-engine/solidcore", "solidcraft-ui-egui/solidcore"]
+mesh-convert = ["solidcraft-engine/mesh-convert", "solidcraft-ui-egui/mesh-convert"]
+cadir = ["solidcraft-engine/cadir", "solidcraft-ui-egui/cadir"]
 # The store package (`cargo xtask headset build --store`): no control channel, whatever asks for it.
 store = []
 # Sizes said aloud (src/speech.rs): the microphone and the speech recogniser, on Android. The

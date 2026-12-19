@@ -1448,7 +1448,10 @@ impl ModelSnaps {
         let (world, shown) = crate::vr_grab::touchable(app);
         let bodies = shown
             .iter()
-            .filter_map(|i| world.bodies.get(*i).filter(|b| !b.body.is_mesh()).map(|b| (std::ptr::from_ref(b.body.record()).addr(), *i)))
+            .filter_map(|i| {
+                let record = world.bodies.get(*i).filter(|b| !b.body.is_mesh())?.body.try_record().ok()?;
+                Some((std::ptr::from_ref(record).addr(), *i))
+            })
             .collect();
         let (o, x, y) = (plane.origin, plane.x, plane.y);
         let key = ModelKey {
@@ -1471,7 +1474,7 @@ impl ModelSnaps {
             if body.body.is_mesh() {
                 continue;
             }
-            let record = body.body.record();
+            let Ok(record) = body.body.try_record() else { continue };
             let tol = (body.body.size() * 1e-7).max(1e-9) * 100.0;
             let mut edges = Vec::new();
             for (index, face) in record.faces.iter().enumerate() {
