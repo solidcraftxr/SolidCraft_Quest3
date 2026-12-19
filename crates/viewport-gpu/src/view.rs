@@ -10356,7 +10356,7 @@ mod glass_tests {
             let scene_target = GpuTarget { format, depth: Some(depth), samples: 1, tess: false, oit: false, edges: false };
             let window_target = GpuTarget { format, depth: None, samples: 1, tess: false, oit: false, edges: false };
             let mut r = Renderer::with_window_target(&device, scene_target, window_target, None);
-            let mesh = solidcore_tess::Mesh {
+            let mesh = cad_mesh::Mesh {
                 positions: vec![Vec3::new(-3.0, -3.0, 0.0), Vec3::new(3.0, -3.0, 0.0), Vec3::new(0.0, 3.0, 0.0)],
                 normals: vec![Vec3::Z; 3],
                 triangles: vec![[0, 1, 2]],

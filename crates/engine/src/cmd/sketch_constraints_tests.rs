@@ -2861,7 +2861,7 @@ fn constraints_take_the_selection_from_their_own_specs() {
 #[test]
 fn a_selection_with_a_body_edge_or_vertex_takes_the_relations_it_fits() {
     use crate::Sel;
-    use solidcore_record::Vec3;
+    use cad_values::Vec3;
     let start = || {
         let mut s = Session::default();
         run(&mut s, "parameters.add", json!({"name": "L", "expression": "40"}));

@@ -31,7 +31,7 @@ deletion: it lists the names and files in `crates/vr-ui/AGENTS.md` that are no l
   start (other work on the machine may be building).
 - One target folder per working tree: do not point two trees at the same `CARGO_TARGET_DIR`.
 - The check must end with exit 0 and no new warning. Known old warnings: a deprecated `EPSILON`
-  in vendored egui, `egui::Id::new` in `vr_context_menu.rs`.
+  in vendored egui.
 - The install replaces the app at once and starts it again only if it was running.
 - With speech set up, the package must hold two speech libraries (the build script counts them
   and says so). Zero means `SOLIDCRAFT_HEADSET_SPEECH_LIBS` was not set: the app still runs, but

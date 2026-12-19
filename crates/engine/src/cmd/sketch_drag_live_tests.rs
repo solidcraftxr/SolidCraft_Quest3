@@ -438,7 +438,7 @@ fn a_drag_with_the_rest_of_a_selection_moves_it_as_one() {
 /// or in a selection, and still moves; a point alone does not turn.
 #[test]
 fn a_drag_turns_what_it_moves_about_the_grab_as_far_as_the_constraints_let_it() {
-    let v = solidcore_record::Vec2::new;
+    let v = cad_values::Vec2::new;
     // A slanted open polyline, an arc and a circle, free of any direction.
     let start = || {
         let mut s = Session::default();
@@ -448,7 +448,7 @@ fn a_drag_turns_what_it_moves_about_the_grab_as_far_as_the_constraints_let_it() 
         run(&mut s, "sketch.circle.center", json!({"center": [30, 60], "radius": 4, "id": "c1"}));
         s
     };
-    let turned = |p: solidcore_record::Vec2, o: solidcore_record::Vec2, degrees: f64| {
+    let turned = |p: cad_values::Vec2, o: cad_values::Vec2, degrees: f64| {
         let (s, c) = degrees.to_radians().sin_cos();
         let r = p - o;
         o + v(r.x * c - r.y * s, r.x * s + r.y * c)
