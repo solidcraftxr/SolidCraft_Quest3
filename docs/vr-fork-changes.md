@@ -304,6 +304,12 @@ Each entry gives the following:
   the fork's lines sit inside or next to them.
 - To stop colliding: gather the PR's and the fork's `Services` VR fields into one struct the fork
   owns.
+- Since the file window (2026-12-19, Section 3.62; the file is `apps/solidcraft/src/lib.rs` since
+  upstream moved `main.rs` there): `services()` fills the new `vr_files` field with its default,
+  and the app's start gives it the places of this computer (`vr_file_places`: Documents, Desktop,
+  Downloads, the home folder) and wraps the computer's file pickers with it
+  (`vr_files::install`). **Desktop effect:** none without a VR session; with one open in the
+  desktop's VR view, the app's file pickers are answered in the headset, not on the monitor.
 
 **`xtask/src/main.rs`** (fork only). +15. Upstream activity: 20 + 1.
 - What: `mod headset;`, the help text for `headset [build | install | run | log | control]`
@@ -472,6 +478,10 @@ activity: not counted.
   - **Desktop effect:** `vr_connected` is set by any VR session, the desktop app's VR view
     included. While one is open, the desktop's Section Analysis dialog does not open; the plane
     goes into the right hand. With no session, nothing changes.
+- Since the file window (2026-12-19, Section 3.62; +6 lines, not in the count above): one more
+  module line, `vr_files`, with its `#[cfg(test)]` module, and one more `Services` field,
+  `vr_files` (the file pickers' requests while a VR session shows them, and the places the
+  window offers). Empty by default: a host that gives it no places changes nothing.
 
 **`crates/ui-egui/src/browser.rs`** (shared). Fork's lines: +179. Upstream activity: 47 + 2.
 - What: a new section at the end of the file:
@@ -2679,6 +2689,88 @@ itself is compiled (the VR crates' check) and not yet tried on a headset. What w
 headset before it: with the history full, one drag took more than 160 undos to take back; with 35 to 38
 steps in the history, each drag was one step.
 
+### 3.62 A file window in the room: Open, Save As…, Export… (2026-12-19)
+
+The headset had no file picker: Save wrote into the designs folder under an automatic name, the
+belt's Open listed the newest designs as bubbles, and every other command that asks for a file
+(Insert Mesh, an export, a folder setting's Browse, a plugin field's Browse) did nothing in the
+headset. Now SolidCraft's own file pickers are answered in a window in the room.
+
+- **The window** (`crates/ui-egui/src/vr_files.rs`, drawn in the Options window as a page of its
+  own, `Pages::files`): the places on the left (the designs, the exports, the pictures and, on a
+  headset, the designs the app kept among its own files before the shared folder took them; on a
+  computer Documents, Desktop, Downloads and the home folder), the folder shown with Up and
+  Refresh, its folders and then its files, newest first with their size and age, only the kinds
+  of file the command asked for (chips at the foot switch to the others it offers, then All
+  files). Open: a file pressed is chosen, pressed again (or Open) it is opened; several files are
+  chosen one by one where the command takes several (Insert Mesh). A folder: Choose this folder.
+  Save: the name, prefilled with the name the command offers (a design never saved: the name the
+  belt's Save would give it), the extension or a chip for each where it may be saved as several,
+  a keyboard of digits, letters, `-`, `_`, space, a case key, a backspace and Clear (each key
+  grows under the ray in 0.1 s), and Save (Replace where the name is there already). A name no
+  file may have is refused with the reason. Cancel and the window's Close dot answer that nothing
+  was chosen.
+- **How it answers** (`vr_files::install`): the host gives `Services::vr_files` its places and
+  the window wraps the app's pickers (`pick_open`, `pick_open_many`, `pick_file`, `pick_files`,
+  `pick_folder`, `pick_folders`, `pick_save`). While a VR session runs, each returns a future
+  that waits for the window (`Waiting`); otherwise the host's own picker, where it has one, is
+  used (`Shared::set_active`, called by `Vr::frame`). One request at a time, as the desktop's
+  dialogs: a new one cancels one still waiting, and one the app drops is let go of. The app's
+  code waits for the answer as it waits for a native dialog (`file_picker`), so every command
+  that asks for a file works unchanged.
+- **Where it stands** (`Options::stand`): a request opens the window where it was closed, and a
+  request made by the belt (Open, Save As…, an export, `Belt::asked_files`) puts it in front of
+  the belt, toward the belt from the head. Answered, the window is what it was before: closed, or
+  open where it stood. The context menu still shows over it.
+- **Browsing is confined** to the places' folders on a headset (an app reaches its own files and
+  its shared folder; the rest of the storage is not tried). On a computer it goes anywhere, as
+  the computer's own dialogs do. A folder is read when the window opens on it, moves to another
+  folder or kind of file, and on Refresh, never on a frame of its own, at most 2,000 entries.
+- **The belt's File group** (`belt.rs`): Save (unchanged: a design never saved is saved at once
+  into the designs folder under an automatic name, now through `vr_files::save_quick`), Save
+  As… (the window; refused while moved parts are not captured, as Save is), Export… (lists STEP,
+  STL, 3MF, OBJ, GLB, IGES, Rhino and OpenUSD in place of File's items; each runs the desktop's
+  own File › Export of it, `toolbar::FileAction::Export`, the window then asking where, starting
+  in the shared `exports` folder, made at the first start as `designs` and `pictures` are), Close,
+  Picture (unchanged), Reference view, and Open, which opens the window on the designs in place
+  of the bubble list of the newest designs (`belt_list_designs`, `belt::design_files`,
+  `Act::OpenFile` and the string `vr.belt_no_designs` are gone: the window lists the same designs,
+  newest first, with every other place and folder). The design chosen opens as before
+  (`open_path_answered`), the hand that took Open saying how it goes.
+- **What the hand says:** a design saved through the window is watched as the question's save is
+  (`save_wait`): saved, or why not. Any other file (an export) is watched until it is written
+  (`FileWait`, `file_news`: the file is there and newer than the choice, looked for every 0.25 s
+  once the app has finished with files), then "{name} is saved in {folder}", or the status line's
+  reason with the refusal buzz; given up silently after five minutes.
+- **STL and 3MF from the belt** are written at the standard mesh quality, without the desktop's
+  mesh dialog (which would open in the hidden window). STL and 3MF asked for elsewhere (the
+  command search's `file.export_stl`) still open that dialog.
+- **A spoken name later:** `vr_files::set_name` sets the name typed in a Save that shows; nothing
+  calls it yet.
+
+**Files:** `crates/ui-egui/src/vr_files.rs` (new), `vr_files_tests.rs` (new),
+`crates/ui-egui/src/vr_options.rs` (`Pages::files`, `show_files`, `close_files`),
+`crates/vr-ui/src/options.rs` (`files_for`, `before_files`, `summon_files`),
+`crates/vr-ui/src/panel.rs` (`Panel::again`), `crates/vr-ui/src/belt.rs` (`Act::SaveAs`,
+`Act::Export`, `Act::ExportAs`, `EXPORTS`, `Belt::exports`, `Belt::asked_files`,
+`Belt::middle`), `crates/vr-ui/src/lib.rs` (`belt_ask_files`, `belt_save_as`, `belt_export`,
+`belt_opened`, `FileWait`, `file_news`, the file window's news in the belt state stage),
+`apps/solidcraft-headset/src/storage.rs` (`Dirs::exports`, `Dirs::file_places`,
+`shared_exports`; `save_path` gone), `apps/solidcraft-headset/src/host.rs` (`services`), the
+desktop app (Section 2.1), `crates/ui-egui/src/lib.rs` (Section 2.5), strings in
+`assets/locales/pending/vr-files.json` (English only: the other languages are owed).
+
+**Tested:** `crates/ui-egui/src/vr_files_tests.rs` (listing, kinds, names, confinement, where a
+request starts, a request answered, cancelled, replaced and dropped, the pickers routed by the
+session, the quick save, the keyboard typing a name and saving, Open by a second press and
+Cancel); `belt_open_asks_the_file_window_and_the_design_chosen_there_opens` and
+`a_file_chosen_to_save_is_news_once_written_or_refused` in `crates/vr-ui/src/lib.rs`;
+`files_of_a_kind_are_listed_from_both_folders_newest_first` in `belt.rs`;
+`the_file_window_offers_the_designs_first_then_the_exports_and_pictures` in the headset's
+`host_tests.rs`. All compiled (`cargo check --tests` of `solidcraft-vr`, `solidcraft-vr-ui`,
+`solidcraft-ui-egui`, `solidcraft-headset` and `solidcraft`); none run yet (the run was stopped
+at the end of the session). No headset build yet; not tried on a headset.
+
 ---
 
 ## 4. Behaviour that deliberately differs from desktop SolidCraft
@@ -2694,6 +2786,7 @@ desktop app's VR view, which share `crates/vr-ui`.
 | Render resolution 100 % means the headset's physical panel (a table by device: Quest 3, 3S, Pro, 2), not the runtime's recommended size, and nothing above 100 % is offered | VR; `crates/xr/src/plan.rs` `native_eye`, `vr_settings.rs` | `492304868` message. Reason: the owner asked for 100 % to mean the panel's own pixel count and for the choices above it to go; the runtime's recommended size is shown on the same scale (about 81 % on a Quest 3). Drawing more pixels than the panel has only costs frame time |
 | Indirect draws turned off on Qualcomm GPUs | headset; `headset_device` in `crates/vr-ui/src/lib.rs` | instanced copies drew wrongly on the Quest's Adreno GPU (Section 3.10) |
 | Save and Close work without the desktop: an automatic name in the designs folder, and an unsaved-changes question in VR. Since the next commit the designs folder is the one in the app's external files folder, which a computer on the cable can reach (Section 3.30) | headset; `toolbar::save_named`, `crates/vr-ui/src/lib.rs`, `storage.rs` | the desktop's file dialog and prompt are never seen in the headset |
+| With a VR session open, the app's file pickers (Open, Save As, exports, Insert Mesh, a folder's Browse) are answered in the headset's file window, not the computer's dialogs; the belt's Export… writes STL and 3MF at the standard quality with no mesh dialog | VR, the desktop app's VR view included; `vr_files.rs`, `vr_files::install` in both hosts | the computer's dialogs open on its monitor, out of sight; the headset has none (Section 3.62) |
 | With a VR session open, starting Section Analysis (or Edit on one of its planes) puts the plane in the right hand and opens no dialog; the trigger places it as a plane of the design's own section | VR, the desktop app's VR view included (`vr_connected`); `vr_section.rs`, hooks in `lib.rs` and `dialogs.rs` | since the next commit; the dialog cannot be used from the headset, and the plane is placed by hand (Section 3.26) |
 | The design Origin is drawn by the headset's own corner widget; the view leaves its planes and axes out and picks only open planes | headset with Options › Corner widget; `viewport.headset_origin*` | Section 3.6 |
 | No legends, placement notes, ribbon, panels, status bar, Home or desktop windows in the hidden window | headset; `chrome_hidden` | frame cost; nobody sees them |
