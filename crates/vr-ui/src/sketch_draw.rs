@@ -1263,6 +1263,14 @@ impl SketchDraw {
         }
     }
 
+    /// The trigger's press outside a sketch is the microphone's (`trigger_call`): what was only
+    /// watched for a drag or a pull becomes neither.
+    pub(crate) fn drop_press(&mut self) {
+        if self.gesture.as_ref().is_some_and(|g| !g.owns()) {
+            self.gesture = None;
+        }
+    }
+
     /// The point drawn snaps onto nothing of the sketch or the model while `on` (control mode B's
     /// left trigger held, `control_mode::SketchKeys`): neither the headset's own snap nor the
     /// tool's inference holds it.
@@ -2764,10 +2772,11 @@ pub(crate) fn carousel_models(
             continue;
         }
         let across = if outer { item.across * spread } else { item.across };
-        // A command's icon; an item that is no command names its icon itself (the Select other
-        // ring's sketch, face and body).
+        // A command's own model, or its icon's; an item that is no command names its icon itself
+        // (the Select other ring's sketch, face and body).
         let named = bridge::icon(item.cmd).unwrap_or(item.cmd);
-        let (Some((spot, axes)), Some(icon)) = (maths::ring_spot(ring, shape, across, item.down), icons.and_then(|i| i.of(named))) else {
+        let model = icons.and_then(|i| i.tool(item.cmd, Some(named)));
+        let (Some((spot, axes)), Some(icon)) = (maths::ring_spot(ring, shape, across, item.down), model) else {
             continue;
         };
         // Drawn back in, it shrinks with the way it goes, as big as its own place has it out.
@@ -3748,6 +3757,30 @@ mod tests {
         let drawn: Vec<_> = ends.iter().filter(|(a, b)| (close(*a, from) && close(*b, to)) || (close(*b, from) && close(*a, to))).collect();
         assert_eq!(drawn.len(), 1, "{ends:?}");
         assert!(rig.h.app.tool.is_none() && rig.h.app.session.active_sketch.is_some(), "the sketch stays open");
+    }
+
+    /// The press on a face pulled on all the way is the microphone's (`trigger_call`): dragged after
+    /// that it opens no sketch, and the next press does as ever.
+    #[test]
+    fn a_press_the_microphone_took_opens_no_sketch() {
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length":20,"width":10,"height":5,"corner":[-10,-5,0],"operation":"new_body","body_name":"Block"})).unwrap();
+        h.settle();
+        h.app.set_origin_shown(false);
+        let mut rig = Rig::new(h);
+        let (from, to) = ([4.0, 2.0, 5.0], [-4.0, -2.0, 5.0]);
+        rig.frame(at(from[0], from[1], from[2]));
+        rig.frame(at(from[0], from[1], from[2]).pressed());
+        assert!(rig.draw.commits() && !rig.draw.holding(), "watched for a drag");
+        rig.draw.drop_press();
+        assert!(!rig.draw.commits());
+        rig.frame(at(0.0, 0.0, 5.0).pressed());
+        rig.frame(at(to[0], to[1], to[2]).pressed());
+        rig.frame(at(to[0], to[1], to[2]));
+        assert!(rig.h.app.session.active_sketch.is_none(), "no sketch");
+        assert!(matches!(rig.h.app.session.selection.as_slice(), [Sel::Face { .. }]), "{:?}", rig.h.app.session.selection);
+        rig.drag(from, to);
+        assert!(rig.h.app.session.active_sketch.is_some(), "a press of its own");
     }
 
     /// The readout says the tool and the shape's sizes: a rectangle's width and height.

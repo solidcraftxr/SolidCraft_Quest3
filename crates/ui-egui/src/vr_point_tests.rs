@@ -703,3 +703,54 @@ fn the_grab_sphere_rounds_an_edge_or_the_edges_that_meet_at_a_corner() {
     assert!(vr_grab::select_rounding(&mut h.app, &pressed, &round), "in already: left as they are");
     assert_eq!(h.app.session.selection.len(), 3);
 }
+
+/// A tool called from a press starts with what the press was on (`select_pressed`): put back where the
+/// press took it out, left the others out or took the whole body, with all that was selected before;
+/// new, it joins that where the press added, and is alone where it did not.
+#[test]
+fn a_tool_called_from_a_press_starts_with_what_it_was_on() {
+    let (mut h, mut picker) = idle_block();
+    let other: [f64; 3] = [-4.0, -4.5, 5.0];
+    // `before` a press at `at` (`adding` or not, `after` seconds after one there): what it was on, the
+    // selection before it, and what it left.
+    let mut now = 0.0;
+    let mut press = |h: &mut Harness, picker: &mut RayPicker, at: [f64; 3], adding: bool, after: f64| {
+        now += after;
+        let before = h.app.session.selection.clone();
+        let (origin, direction) = down(at);
+        vr_point::select(&mut h.app, picker, origin, direction, now, adding);
+        (before, picker.pressed_on().unwrap())
+    };
+    press(&mut h, &mut picker, EDGE, false, 5.0);
+    press(&mut h, &mut picker, other, true, 5.0);
+    let both = h.app.session.selection.clone();
+    assert!(matches!(both.as_slice(), [Sel::Edge { .. }, Sel::Edge { .. }]), "{both:?}");
+    // Pressed again: plain it is selected alone, adding it is taken out, and twice it is the body's.
+    for (adding, after) in [(false, 5.0), (true, 5.0), (true, 0.2)] {
+        let (before, on) = press(&mut h, &mut picker, other, adding, after);
+        assert!(matches!(on, Sel::Edge { .. }), "{on:?}");
+        assert_ne!(h.app.session.selection, both);
+        if after > 1.0 {
+            assert_eq!(before, both);
+            vr_point::select_pressed(&mut h.app, &before, &on, adding);
+            assert_eq!(h.app.session.selection, both, "adding {adding}");
+        }
+    }
+    // One selected, pressed twice straight after each other: the edge, not the body.
+    press(&mut h, &mut picker, EDGE, false, 5.0);
+    let (before, on) = press(&mut h, &mut picker, EDGE, false, 0.2);
+    assert!(matches!(h.app.session.selection.as_slice(), [Sel::Body { .. }]), "{:?}", h.app.session.selection);
+    vr_point::select_pressed(&mut h.app, &before, &on, false);
+    assert_eq!(h.app.session.selection, before);
+    // New: alone, or with what was there.
+    let (before, on) = press(&mut h, &mut picker, FACE, false, 5.0);
+    vr_point::select_pressed(&mut h.app, &before, &on, false);
+    assert!(matches!(h.app.session.selection.as_slice(), [Sel::Face { .. }]), "{:?}", h.app.session.selection);
+    let (before, on) = press(&mut h, &mut picker, CORNER, true, 5.0);
+    vr_point::select_pressed(&mut h.app, &before, &on, true);
+    assert!(matches!(h.app.session.selection.as_slice(), [Sel::Face { .. }, Sel::Vertex { .. }]), "{:?}", h.app.session.selection);
+    // On nothing it was on nothing.
+    let (origin, direction) = down(NOTHING);
+    vr_point::select(&mut h.app, &mut picker, origin, direction, 100.0, false);
+    assert_eq!(picker.pressed_on(), None);
+}

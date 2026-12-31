@@ -257,7 +257,7 @@ fn the_outline_leans_the_walls_and_writes_the_taper() {
     let handles = vr_handles::describe(&h.app);
     let (_, axis, _) = arrow(handle(&handles, Field::Primary));
     let outline = handle(&handles, Field::Taper);
-    assert_eq!((outline.label, outline.unit, outline.text.as_str()), ("Taper Angle", Unit::Angle { degrees: 1.0 }, "0 deg"));
+    assert_eq!((outline.label, outline.unit, outline.text.as_str()), ("Taper Angle", Unit::Angle { degrees: 1.0 }, "0°"));
     let Shape::Outline { loops, normal, height } = &outline.shape else { panic!("an outline") };
     assert!((*height - 10.0).abs() < 1e-9 && normal[2].abs() > 1.0 - 1e-9);
     assert_eq!(loops.len(), 1);
@@ -283,15 +283,15 @@ fn the_outline_leans_the_walls_and_writes_the_taper() {
 
     assert!(vr_handles::drive(&mut h.app, Field::Taper, 5.0, 0.1));
     let (_, taper, present) = extrude_fields(&h);
-    assert_eq!((taper.as_str(), present), ("5.0 deg", true));
+    assert_eq!((taper.as_str(), present), ("5.0°", true));
     h.frames(2);
     let commands = crate::dialogs::preview_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
-    assert_eq!(commands[0].1["taper"], "5.0 deg", "{commands:?}");
+    assert_eq!(commands[0].1["taper"], "5.0°", "{commands:?}");
     let handles = vr_handles::describe(&h.app);
     let Shape::Outline { loops, .. } = &handle(&handles, Field::Taper).shape else { panic!("an outline") };
     let lean = 10.0 * 5.0_f64.to_radians().tan();
     assert!((span(loops).0 + lean).abs() < 1e-6 && (span(loops).1 - 50.0 - lean).abs() < 1e-6, "{:?} for {lean}", span(loops));
-    assert_eq!(handle(&handles, Field::Taper).text, "5.0 deg");
+    assert_eq!(handle(&handles, Field::Taper).text, "5.0°");
 }
 
 /// A field holding a formula is shown where it comes to, and never rewritten: its handle is
@@ -351,6 +351,43 @@ fn two_sides_have_two_arrows_and_through_all_has_none() {
         *all = true;
     }
     assert!(vr_handles::describe(&h.app).is_empty(), "through everything");
+}
+
+/// A size said for a handle goes into its field as typing it would: in the field's own unit, in
+/// degrees for an angle, past a pull's limits, again when it is said again; a length said to an
+/// angle and the reverse are refused, and a formula is never rewritten.
+#[test]
+fn a_size_said_goes_into_the_field_in_the_fields_unit() {
+    use crate::vr_handles::{Unsaid, say};
+    let (mut h, sketch) = one_profile();
+    assert_eq!(say(&mut h.app, Field::Primary, 5.0, None), Err(Unsaid::Gone), "no dialog");
+    h.app.session.selection = vec![Sel::Profile { sketch, index: 0 }];
+    h.app.start("solid.extrude");
+    type_distance(&mut h, "10 mm");
+    assert_eq!(say(&mut h.app, Field::Primary, 35.0, None).as_deref(), Ok("35 mm"));
+    assert_eq!(extrude_fields(&h).0, "35 mm");
+    assert_eq!(say(&mut h.app, Field::Primary, 1.5, Some("in")).as_deref(), Ok("38.1 mm"), "said again, in inches");
+    assert_eq!(say(&mut h.app, Field::Primary, -0.125, Some("mm")).as_deref(), Ok("-0.125 mm"));
+    assert_eq!(say(&mut h.app, Field::Primary, 0.1 + 0.2, None).as_deref(), Ok("0.3 mm"));
+    assert_eq!(say(&mut h.app, Field::Primary, 30.0, Some("deg")), Err(Unsaid::WantsLength));
+    assert_eq!(say(&mut h.app, Field::Primary, f64::NAN, None), Err(Unsaid::Gone));
+    assert_eq!(extrude_fields(&h).0, "0.3 mm", "refused: as it was");
+    // The taper: an angle, its unit written as the field has it, and typing one switches the taper on.
+    assert_eq!(say(&mut h.app, Field::Taper, -1.0, Some("deg")).as_deref(), Ok("-1°"));
+    assert_eq!(extrude_fields(&h), ("0.3 mm".to_string(), "-1°".to_string(), true));
+    assert_eq!(say(&mut h.app, Field::Taper, 5.0, Some("mm")), Err(Unsaid::WantsAngle));
+    // A field in centimetres keeps them; a formula is left alone.
+    type_distance(&mut h, "2 cm");
+    assert_eq!(say(&mut h.app, Field::Primary, 35.0, Some("mm")).as_deref(), Ok("3.5 cm"));
+    type_distance(&mut h, "2 * 5 mm");
+    assert_eq!(say(&mut h.app, Field::Primary, 35.0, None), Err(Unsaid::Formula));
+    assert_eq!(extrude_fields(&h).0, "2 * 5 mm");
+    // Every number of decimals is written as it is, on any system's logarithm.
+    let mm = crate::ui_kit::Literal { number: 0.0, unit: String::new(), comma: false };
+    for text in ["7", "0.5", "0.25", "0.125", "12.0625", "0.03125", "0.015625", "1200"] {
+        let value: f64 = text.parse().unwrap();
+        assert_eq!(crate::ui_kit::scrub_text(value, vr_handles::said_precision(value), &mm), text);
+    }
 }
 
 /// An extrude started by pulling its profile out has its arrow where the hand took hold, taken
@@ -585,4 +622,20 @@ fn a_fillet_switched_to_a_chamfer_keeps_its_edges_and_size_and_back() {
     assert_eq!(d.extra.get("fit"), Some(&json!("reduce")), "the fillet's own options back");
     h.app.dialog = None;
     assert_eq!(handles.switch_blend(&mut h.app), None);
+}
+
+/// Which of a radius and a diameter a field holds is told by its label's last word, English or a
+/// text's key; nothing is guessed from any other.
+#[test]
+fn a_label_says_whether_its_field_holds_a_radius_or_a_diameter() {
+    use crate::vr_handles::Round;
+    for label in ["Radius", "End Radius", "Bend Radius", "Radius 2", "ui.radius", "ui.minor_radius"] {
+        assert_eq!(Round::of_label(label), Some(Round::Radius), "{label}");
+    }
+    for label in ["Diameter", "Hole Diameter", "Counterbore Ø", "ui.top_diameter", "shaft_spline.major_diameter"] {
+        assert_eq!(Round::of_label(label), Some(Round::Diameter), "{label}");
+    }
+    for label in ["", "Distance", "Chord length", "ui.radius_gauge", "Diameters", "Radius tolerance", "12", "Rayon"] {
+        assert_eq!(Round::of_label(label), None, "{label}");
+    }
 }

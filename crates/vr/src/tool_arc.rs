@@ -26,6 +26,10 @@
 //!   where the row has turned to.
 //! - Letting go ([`ToolArc::close`]) takes the hovered entry: its card flies to where the host
 //!   asks (the drawing cursor) and shrinks, and the others shrink away.
+//! - Opened on its microphone ([`ToolArc::open_on_mic`]), the arc shows that alone, where its
+//!   middle is, for a host that listens for a tool's name. The hand moving left or right off it
+//!   ([`MIC_STEP`]) brings the row up round it, the hand on the item beside it; it stays among
+//!   them as a place of the row that is no tool.
 //! - Pinned ([`ToolArc::pin`]), the open arc stays open without its button and is arranged: a
 //!   "+" at each end of the row, and a smaller one at the far end of each column, offers the
 //!   tools not there yet (the palette) in a column of their own; Reset puts the tab's own layout
@@ -245,6 +249,15 @@ pub const LEAVE_AT: f64 = 0.07;
 /// Browser menu's `CLOSE_SMALL`.
 pub const LEAVE_SMALL: f64 = 0.5;
 
+/// The arc opened on its microphone alone ([`ToolArc::open_on_mic`]): how far left or right of
+/// it, as it is drawn, the hand points before the row comes up round it (in [`SPACING`]s: 1 is
+/// where the item beside it stands). Held to [`MIC_STEPS`], within which that item is the nearest.
+/// The row slides the other way, so with the stock slide of 2 it is a third as far for the hand.
+pub const MIC_STEP: f64 = 0.8;
+
+/// What [`MIC_STEP`] is held to.
+pub const MIC_STEPS: [f64; 2] = [0.55, 1.45];
+
 /// While the arc is arranged, two presses of its own button within this long of each other
 /// (seconds) make the tool the hand is on the one the arc opens on (its home). A press let go
 /// within this long moves nothing: what it picked up goes back where it was.
@@ -391,6 +404,8 @@ pub enum Entry {
     /// While the arc is arranged: Reset, past the right end of the row, which puts the tab's own
     /// layout back.
     Reset,
+    /// The microphone the arc opened on ([`ToolArc::open_on_mic`]): a place of the row, no tool.
+    Mic,
 }
 
 /// Where a "+" adds the tool taken from its palette.
@@ -648,6 +663,8 @@ enum Slot {
     Add(bool),
     /// While arranged: Reset.
     Reset,
+    /// The microphone the arc opened on.
+    Mic,
 }
 
 /// What stands at a place of a column.
@@ -665,6 +682,7 @@ fn slot_entry(slot: Slot) -> Entry {
         Slot::Tool(i) => Entry::Item(i),
         Slot::Add(right) => Entry::Add { right },
         Slot::Reset => Entry::Reset,
+        Slot::Mic => Entry::Mic,
     }
 }
 
@@ -753,6 +771,16 @@ struct Editor {
     home_set: bool,
 }
 
+/// The microphone the arc opened on ([`ToolArc::open_on_mic`]).
+#[derive(Clone, Debug, PartialEq)]
+struct Mic {
+    /// Its place in the row, the tools from there on one further along.
+    place: usize,
+    motion: Motion,
+    /// The row has come up round it; until then only it shows.
+    up: bool,
+}
+
 /// Where the row is and what the hand has picked on it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Row {
@@ -765,6 +793,9 @@ struct Row {
     /// The row's forward as it opened, and its middle from the hand then.
     base_forward: [f64; 3],
     base_offset: [f64; 3],
+    /// How far the row still has to climb (metres, the room's up) to where the hand pointed as it
+    /// came up round its microphone, eased into `base_offset`.
+    climb: f64,
     /// The row's forward, right and middle now: as it opened, turned about the opening hand by
     /// `yaw`.
     forward: [f64; 3],
@@ -836,6 +867,7 @@ impl Row {
         open_pitch: 0.0,
         base_forward: WORLD_FORWARD,
         base_offset: [0.0; 3],
+        climb: 0.0,
         forward: WORLD_FORWARD,
         right: [1.0, 0.0, 0.0],
         origin: [0.0; 3],
@@ -917,14 +949,25 @@ pub struct ToolArc {
     clock: f64,
     /// While the arc is pinned open to be arranged.
     edit: Option<Editor>,
+    /// The microphone it opened on; `None` while it opened without one, and while it is arranged.
+    mic: Option<Mic>,
 }
 
 impl ToolArc {
     /// A closed arc of `items` that opens on the one at `focus` (the last one when `focus` is past
     /// the end).
     pub fn new(items: Vec<Item>, focus: usize, settings: Settings) -> ToolArc {
-        let mut arc =
-            ToolArc { items: Vec::new(), focus: 0, settings, motion: Vec::new(), phase: Phase::Closed, row: Row::START, clock: 0.0, edit: None };
+        let mut arc = ToolArc {
+            items: Vec::new(),
+            focus: 0,
+            settings,
+            motion: Vec::new(),
+            phase: Phase::Closed,
+            row: Row::START,
+            clock: 0.0,
+            edit: None,
+            mic: None,
+        };
         arc.set_items(items, focus);
         arc
     }
@@ -948,6 +991,7 @@ impl ToolArc {
         self.items = items;
         self.phase = Phase::Closed;
         self.edit = None;
+        self.mic = None;
     }
 
     /// The settings in use.
@@ -970,6 +1014,27 @@ impl ToolArc {
     /// `None`, leaving the arc as it was, when there is nothing to open: no items, or poses that
     /// are not tracked or not numbers.
     pub fn open(&mut self, grip: &Pose, aim: &Pose, head_forward: Option<[f64; 3]>) -> Option<Pulse> {
+        self.open_about(grip, aim, head_forward, None)
+    }
+
+    /// As [`ToolArc::open`], but on a microphone alone, where the focus item would stand: the row
+    /// comes up round it once the hand points [`MIC_STEP`] left or right of it, the hand on the
+    /// item beside it on that side, and the arc goes on from there as ever, the microphone a place
+    /// of the row that is no tool. Up or down off it does nothing, and let go on it takes nothing.
+    ///
+    /// The focus item stands to its left, a step away whatever the row holds, and what follows it
+    /// there to the right (the tool most often wanted next: Extrude after New Sketch). Only
+    /// where the focus is the last of several it stands to the right, so there is a tool on
+    /// either side.
+    pub fn open_on_mic(&mut self, grip: &Pose, aim: &Pose, head_forward: Option<[f64; 3]>) -> Option<Pulse> {
+        let last = self.items.len() > 1 && self.focus + 1 == self.items.len();
+        let place = self.focus + usize::from(!last);
+        self.open_about(grip, aim, head_forward, Some(place))
+    }
+
+    /// [`ToolArc::open`], or, with the place `mic` of the row for its microphone,
+    /// [`ToolArc::open_on_mic`].
+    fn open_about(&mut self, grip: &Pose, aim: &Pose, head_forward: Option<[f64; 3]>, mic: Option<usize>) -> Option<Pulse> {
         let hand = grip.position;
         let direction = pointing(aim)?;
         if self.items.is_empty() || !in_room(hand) {
@@ -983,6 +1048,7 @@ impl ToolArc {
         // angle turns only the row's facing about it.
         let on_ray = add(hand, scale(direction, tuned.forward));
         let origin = add(on_ray, scale(UP, tuned.up));
+        let middle = mic.unwrap_or(self.focus);
         self.row = Row {
             open_hand: hand,
             open_level: level_forward,
@@ -992,8 +1058,8 @@ impl ToolArc {
             forward,
             right,
             origin,
-            centre: self.focus as f64,
-            hovered: self.focus,
+            centre: middle as f64,
+            hovered: middle,
             hand,
             aim: direction,
             way: direction,
@@ -1007,9 +1073,13 @@ impl ToolArc {
         let (_, distance) = crossing(&self.row, hand, tuned.angle.max(-steepest).min(steepest).tan(), tuned.radius);
         self.row.distance = distance;
         self.row.ray_height = hand[1] + distance * pitch(direction).max(-steepest).min(steepest).tan();
-        self.motion = self.items.iter().enumerate().map(|(i, item)| Motion::new(i, item)).collect();
-        self.phase = Phase::Open;
         self.edit = None;
+        self.mic = mic.map(|place| Mic { place, motion: Motion::born(place as f64, 0.0), up: false });
+        // With the microphone alone the tools are not there yet: they pop in as the row comes up
+        // ([`ToolArc::come_up`]).
+        let born = if mic.is_some() { LONGEST_OPEN } else { 0.0 };
+        self.motion = self.items.iter().enumerate().map(|(i, item)| Motion { born, ..Motion::new(self.tool_place(i), item) }).collect();
+        self.phase = Phase::Open;
         self.clock = 0.0;
         OPEN_PULSE.bounded()
     }
@@ -1083,11 +1153,13 @@ impl ToolArc {
     /// there only once it has come back within [`LEAVE_FROM`] of the row's ends), and not while
     /// the arc is arranged, whose "+"s stand at its ends.
     fn leave(&mut self, tuned: &Tuned) {
-        let Some(last) = self.items.len().checked_sub(1) else { return };
+        let Some(last) = self.places().checked_sub(1) else { return };
+        // The microphone alone has no ends to go past.
+        let alone = self.mic_alone();
         let r = &mut self.row;
         let raised = r.side.is_some() || r.pick.is_some();
         let end = [r.hovered == 0, r.hovered == last];
-        if self.edit.is_some() || (raised && !end[0] && !end[1]) || !r.crossing.is_finite() {
+        if alone || self.edit.is_some() || (raised && !end[0] && !end[1]) || !r.crossing.is_finite() {
             (r.leaving, r.leave_armed) = (0.0, false);
             return;
         }
@@ -1118,12 +1190,13 @@ impl ToolArc {
     /// hand points far enough past an end of the row that the arc is shrinking away:
     /// [`ToolArc::leaving`]) and starts closing, the chosen card flying to `fly_to` (the drawing
     /// cursor, in the room; it shrinks where it is when `fly_to` is not a place). Returns the pick
-    /// with its pulse. An arc being arranged is not let go so: [`ToolArc::unpin`] ends it.
+    /// with its pulse. Let go on its microphone it takes nothing, and gives no pulse. An arc being
+    /// arranged is not let go so: [`ToolArc::unpin`] ends it.
     pub fn close(&mut self, fly_to: [f64; 3]) -> (Option<Entry>, Option<Pulse>) {
         if !self.is_open() || self.edit.is_some() {
             return (None, None);
         }
-        let chosen = self.hovered().filter(|_| self.row.leaving <= 0.0);
+        let chosen = self.hovered().filter(|entry| self.row.leaving <= 0.0 && *entry != Entry::Mic);
         let from = chosen.and_then(|entry| self.all_cards().into_iter().find(|c| c.entry == entry)).filter(card_finite);
         let flight = from.map(|c| Flight { from: c.at, axes: c.axes, scale: c.scale, spin: c.spin, to: if in_room(fly_to) { fly_to } else { c.at } });
         let pulse = match chosen {
@@ -1161,6 +1234,38 @@ impl ToolArc {
         self.edit.is_some()
     }
 
+    /// Whether the arc opened on a microphone ([`ToolArc::open_on_mic`]) and still has it.
+    pub fn has_mic(&self) -> bool {
+        self.mic.is_some()
+    }
+
+    /// Whether the hand is on the open arc's microphone, where the host listens.
+    pub fn on_mic(&self) -> bool {
+        self.hovered() == Some(Entry::Mic)
+    }
+
+    /// Whether the microphone shows alone, the row not yet come up round it.
+    pub fn mic_alone(&self) -> bool {
+        self.mic.as_ref().is_some_and(|m| !m.up)
+    }
+
+    /// The entry the arc opened on: its microphone, or its focus item.
+    pub fn opened_on(&self) -> Entry {
+        if self.has_mic() { Entry::Mic } else { Entry::Item(self.focus) }
+    }
+
+    /// Where the row's place under the hand stands on the row's own line (its item's middle at
+    /// rest, without the hover's rise or an open column's slide), and its right, up and out: for a
+    /// sign the host stands beside the item, column or no. `None` unless open.
+    pub fn stand(&self) -> Option<([f64; 3], [[f64; 3]; 3])> {
+        if !self.is_open() {
+            return None;
+        }
+        let m = self.motion_of(self.slot(self.row.hovered)?)?;
+        let (at, axes) = self.spot(self.along(m), self.settings.tuned().radius);
+        (finite(at) && axes.iter().all(|a| finite(*a))).then_some((at, axes))
+    }
+
     /// The entry the hand is on, the one letting go would take: for the host's name label and
     /// border. `None` unless open, and while the hand carries a tool ([`ToolArc::carried`]).
     pub fn hovered(&self) -> Option<Entry> {
@@ -1195,14 +1300,14 @@ impl ToolArc {
     }
 
     /// The command `entry` shows: a row item's or an entry's of its columns. `None` for a "+",
-    /// Reset, or a place the arc does not have.
+    /// Reset, the microphone, or a place the arc does not have.
     pub fn tool_of(&self, entry: Entry) -> Option<&str> {
         match entry {
             Entry::Item(i) => self.items.get(i).map(|item| item.id.as_str()),
             Entry::Column { item, up, index } => {
                 self.items.get(item).and_then(|item| if up { &item.up } else { &item.down }.get(index)).map(String::as_str)
             }
-            Entry::Add { .. } | Entry::ColumnAdd { .. } | Entry::Reset => None,
+            Entry::Add { .. } | Entry::ColumnAdd { .. } | Entry::Reset | Entry::Mic => None,
         }
     }
 
@@ -1211,13 +1316,15 @@ impl ToolArc {
     /// offer those not there yet), `stock` and `stock_focus` the tab's own layout, which Reset
     /// puts back. A "+" comes at each end of the row and Reset past its right end; the row's
     /// places move one on for the "+" at its left end and the row with them, so nothing moves
-    /// under the hand. Whether it was pinned (not when closed or pinned already).
+    /// under the hand. A microphone it opened on goes, the row coming up where it was not yet
+    /// ([`ToolArc::drop_mic`]). Whether it was pinned (not when closed or pinned already).
     pub fn pin(&mut self, palette: Vec<String>, stock: Vec<Item>, stock_focus: usize) -> bool {
         if !self.is_open() || self.edit.is_some() {
             return false;
         }
         let mut tools = palette;
         tools.truncate(MAX_TOOLS);
+        self.drop_mic();
         self.renumber(1.0);
         let (n, born) = (self.items.len(), self.row.open_time);
         let stock_focus = stock_focus.min(stock.len().saturating_sub(1));
@@ -1240,6 +1347,26 @@ impl ToolArc {
             home_set: false,
         });
         true
+    }
+
+    /// The microphone taken out of the row, its places counted again without it: the tools close
+    /// up toward the one the hand is on, which stays under it; with the hand on the microphone the
+    /// focus item comes there. A row not yet up comes up.
+    fn drop_mic(&mut self) {
+        let Some(mic) = self.mic.take() else { return };
+        let was = self.row.hovered;
+        let now = match was.cmp(&mic.place) {
+            std::cmp::Ordering::Less => was,
+            std::cmp::Ordering::Equal => self.focus,
+            std::cmp::Ordering::Greater => was - 1,
+        };
+        self.renumber(now as f64 - was as f64);
+        if !mic.up {
+            let born = self.row.open_time;
+            for m in &mut self.motion {
+                m.born = born;
+            }
+        }
     }
 
     /// Arranging ends: what the hand carries is dropped where it is, and the arc closes, taking
@@ -1551,16 +1678,21 @@ impl ToolArc {
         (self.hovered(), carried)
     }
 
-    /// How many places the row has: its tools and, while arranged, the "+"s and Reset.
+    /// How many places the row has: its tools and, while arranged, the "+"s and Reset, or the
+    /// microphone it opened on.
     fn places(&self) -> usize {
-        self.items.len() + if self.edit.is_some() { 3 } else { 0 }
+        self.items.len() + if self.edit.is_some() { 3 } else { usize::from(self.mic.is_some()) }
     }
 
     /// What stands at place `k` of the row.
     fn slot(&self, k: usize) -> Option<Slot> {
         let n = self.items.len();
         if self.edit.is_none() {
-            return (k < n).then_some(Slot::Tool(k));
+            return match self.mic.as_ref().map(|m| m.place) {
+                Some(mic) if k == mic => Some(Slot::Mic),
+                Some(mic) if k > mic => (k <= n).then(|| Slot::Tool(k - 1)),
+                _ => (k < n).then_some(Slot::Tool(k)),
+            };
         }
         match k {
             0 => Some(Slot::Add(false)),
@@ -1573,7 +1705,7 @@ impl ToolArc {
 
     /// The place of the row's tool `i`.
     fn tool_place(&self, i: usize) -> usize {
-        i + usize::from(self.edit.is_some())
+        i + usize::from(self.edit.is_some() || self.mic.as_ref().is_some_and(|m| i >= m.place))
     }
 
     /// The motion of what stands at `slot`.
@@ -1582,6 +1714,7 @@ impl ToolArc {
             Slot::Tool(i) => self.motion.get(i),
             Slot::Add(right) => self.edit.as_ref().and_then(|e| e.extras.get(usize::from(right))),
             Slot::Reset => self.edit.as_ref().and_then(|e| e.extras.get(2)),
+            Slot::Mic => self.mic.as_ref().map(|m| &m.motion),
         }
     }
 
@@ -1590,6 +1723,7 @@ impl ToolArc {
             Slot::Tool(i) => self.motion.get_mut(i),
             Slot::Add(right) => self.edit.as_mut().and_then(|e| e.extras.get_mut(usize::from(right))),
             Slot::Reset => self.edit.as_mut().and_then(|e| e.extras.get_mut(2)),
+            Slot::Mic => self.mic.as_mut().map(|m| &mut m.motion),
         }
     }
 
@@ -1600,7 +1734,7 @@ impl ToolArc {
 
     /// What [`ToolArc::cells`] gives. A tool's column holds its entries and, while arranged and not
     /// full, its "+". A "+" offers its tools in a picker window of the host's ([`ToolArc::take_ask`]), not in
-    /// columns, so the row's "+"s have none.
+    /// columns, so the row's "+"s have none; nor has the microphone.
     fn cells_with(&self, slot: Slot, up: bool) -> Vec<Cell> {
         match slot {
             Slot::Tool(i) => {
@@ -1612,7 +1746,7 @@ impl ToolArc {
                 }
                 cells
             }
-            Slot::Add(_) | Slot::Reset => Vec::new(),
+            Slot::Add(_) | Slot::Reset | Slot::Mic => Vec::new(),
         }
     }
 
@@ -1667,6 +1801,10 @@ impl ToolArc {
         if rise.is_finite() && crossing.is_finite() {
             (self.row.rise, self.row.crossing) = (rise, crossing);
         }
+        if self.mic_alone() {
+            self.come_up(rise, crossing);
+            return;
+        }
         // The place under the crossing on the evenly spaced row, for a tool carried along it.
         let at = self.row.centre + (crossing - self.row.shift) / SPACING;
         let carried = self.edit.as_ref().and_then(|e| e.carried);
@@ -1706,6 +1844,36 @@ impl ToolArc {
         }
     }
 
+    /// With the microphone alone shown: the hand pointing `rise` high and at `crossing` along the
+    /// row. Once that is [`MIC_STEP`] left or right of the microphone, as it is drawn, the row
+    /// comes up round it, its cards popping in from the microphone outwards, with the hand on
+    /// the item beside it on that side (on the microphone still where there is none). How high the
+    /// hand points by then is the row's new level: the row climbs there, so a hand that drifted up
+    /// or down is on the item, not in its column.
+    fn come_up(&mut self, rise: f64, crossing: f64) {
+        let Some(mic) = self.mic.as_ref() else { return };
+        let off = crossing - self.along(&mic.motion);
+        let far = held(crate::tune!(MIC_STEP), MIC_STEP, MIC_STEPS[0], MIC_STEPS[1]) * SPACING;
+        if !off.is_finite() || off.abs() < far {
+            return;
+        }
+        let place = mic.place;
+        let beside = if off > 0.0 { Some(place + 1).filter(|p| *p < self.places()) } else { place.checked_sub(1) };
+        self.row.hovered = beside.unwrap_or(place);
+        let born = self.row.open_time;
+        for m in &mut self.motion {
+            m.born = born;
+        }
+        if let Some(mic) = self.mic.as_mut() {
+            mic.up = true;
+        }
+        if rise.is_finite() {
+            self.row.ray_height += rise;
+            self.row.climb = rise;
+            self.row.rise = 0.0;
+        }
+    }
+
     /// How the hand moves and points this frame: the nudges and the row's slide. Returns the rise
     /// (how high its pointer passes the row, from where the controller's ray passed it as the arc
     /// opened: its lift and its tilt) and where it points along the row: the crossing
@@ -1741,6 +1909,9 @@ impl ToolArc {
         if let Some(right) = unit(cross(row.forward, UP)) {
             row.right = right;
         }
+        let climbed = row.climb * k;
+        row.climb -= climbed;
+        row.base_offset[1] += climbed;
         row.origin = add(row.open_hand, about_up(row.base_offset, row.yaw));
         if nudge {
             let reach = dot(sub(hand, row.open_hand), row.forward) * FOLLOW_GAIN;
@@ -2147,7 +2318,10 @@ impl ToolArc {
                     column_turn,
                     Place::Column { up, index },
                 ),
-                Entry::Item(i) => self.motion.get(i).map_or((1.0, flight.spin, Place::Row(i)), |m| (m.hover, m.spin, Place::Row(i))),
+                Entry::Item(i) => {
+                    let place = Place::Row(self.tool_place(i));
+                    self.motion.get(i).map_or((1.0, flight.spin, place), |m| (m.hover, m.spin, place))
+                }
                 _ => (1.0, flight.spin, Place::Row(0)),
             };
             let at = mix3(flight.from, flight.to, smoothstep(t));
@@ -2166,6 +2340,8 @@ impl ToolArc {
             Entry::Item(from) => Carried::Row { from, to: from },
             Entry::Column { item, up, index } => Carried::Column { item, from_up: up, from: index, up, to: index, level: index as f64 },
             Entry::Reset => return self.reset(),
+            // An arc being arranged has none.
+            Entry::Mic => return false,
             // A "+" with room opens its tool picker.
             Entry::Add { right } => return self.ask(AddTo::End { right }),
             Entry::ColumnAdd { item, up } => return self.ask(AddTo::Column { item, up }),
@@ -4561,6 +4737,160 @@ mod tests {
                 let layout = arc.unpin().expect("a layout");
                 assert_eq!(layout.items, arc.items());
             }
+        }
+    }
+
+    /// `n` items, three entries in each column, opened on the microphone at [`HAND`] with the
+    /// focus at `focus`, and the microphone popped in.
+    fn on_the_mic(n: usize, focus: usize) -> ToolArc {
+        let mut arc = ToolArc::new(items(n, 3, 3), focus, across());
+        assert_eq!(arc.open_on_mic(&grip(HAND), &aim(HAND, 0.0, 0.0), None), Some(OPEN_PULSE));
+        assert!(still(&mut arc, HAND, 0.6).is_empty(), "no tick while the hand stays put");
+        arc
+    }
+
+    /// What the arc's cards show.
+    fn shown(arc: &ToolArc) -> Vec<Entry> {
+        arc.cards().iter().map(|c| c.entry).collect()
+    }
+
+    /// One item's step of the hand to the right with the stock slide.
+    const STEP: f64 = SPACING / 3.0;
+
+    /// Opened on its microphone, the arc shows that alone, where the focus item would stand;
+    /// the hand up, down, in and out, or a little to the side, changes nothing; and let go there
+    /// it takes nothing, without a pulse.
+    #[test]
+    fn it_opens_on_the_microphone_alone_and_let_go_there_takes_nothing() {
+        let mut arc = on_the_mic(5, 2);
+        assert!(arc.has_mic() && arc.on_mic() && arc.mic_alone());
+        assert_eq!((arc.opened_on(), arc.tool_of(Entry::Mic)), (Entry::Mic, None));
+        assert_eq!(shown(&arc), [Entry::Mic]);
+        let mic = card(&arc, Entry::Mic);
+        assert!((mic.at[0] - HAND[0]).abs() < 1e-9 && (mic.at[2] - (HAND[2] - 0.11)).abs() < 1e-9, "{mic:?}");
+        for d in [[0.0, 0.06, 0.0], [0.0, -0.06, 0.0], [0.0, 0.0, 0.03], [0.015, 0.0, 0.0], [-0.015, 0.0, 0.0]] {
+            assert!(glide(&mut arc, HAND, hand(d), 0.3).is_empty(), "{d:?}");
+            assert!(arc.on_mic() && arc.mic_alone() && arc.leaving() == 0.0, "{d:?}");
+            assert_eq!(shown(&arc), [Entry::Mic], "{d:?}");
+            assert!(glide(&mut arc, hand(d), HAND, 0.3).is_empty(), "back from {d:?}");
+        }
+        assert_eq!(arc.close(HAND), (None, None));
+        assert!(!arc.is_open() && arc.visible());
+        for _ in 0..30 {
+            arc.update(FRAME, &grip(HAND), &aim(HAND, 0.0, 0.0));
+            assert!(shown(&arc).iter().all(|e| *e == Entry::Mic), "the row does not come up as it closes");
+        }
+        assert!(!arc.visible());
+        // Opened the other way, it has none.
+        assert!(arc.open(&grip(HAND), &aim(HAND, 0.0, 0.0), None).is_some());
+        assert!(!arc.has_mic() && !arc.mic_alone() && arc.opened_on() == Entry::Item(2) && arc.hovered() == Some(Entry::Item(2)));
+    }
+
+    /// The hand moving a step off the microphone brings the row up round it, with the hand on the
+    /// item beside it: the focus item to its left and the next one to its right, or the other way
+    /// about where the focus is the last of several. The microphone stays a place among them, the
+    /// hand goes back onto it, and let go beside it takes that item.
+    #[test]
+    fn a_step_off_the_microphone_brings_the_row_up_on_the_item_beside_it() {
+        for (n, focus, left, right) in [(5, 2, 2, Some(3)), (5, 0, 0, Some(1)), (5, 4, 3, Some(4)), (1, 0, 0, None), (2, 1, 0, Some(1))] {
+            for (dir, beside) in [(-1.0, Some(left)), (1.0, right)] {
+                let mut arc = on_the_mic(n, focus);
+                let aside = hand([dir * STEP, 0.0, 0.0]);
+                let wanted: Vec<Entry> = beside.map(Entry::Item).into_iter().collect();
+                assert_eq!(glide(&mut arc, HAND, aside, 0.3), wanted, "{n} items on {focus}, {dir}");
+                assert!(arc.has_mic() && !arc.mic_alone() && arc.on_mic() == beside.is_none());
+                assert_eq!(arc.leaving(), 0.0, "one step is not past the row's end");
+                let mut cards = shown(&arc);
+                cards.sort_by_key(|e| format!("{e:?}"));
+                let mut all: Vec<Entry> = (0..n).map(Entry::Item).chain([Entry::Mic]).collect();
+                all.sort_by_key(|e| format!("{e:?}"));
+                assert_eq!(cards, all, "{n} items on {focus}, {dir}");
+                // They stand evenly, the microphone among them.
+                let mut along: Vec<f64> = arc.cards().iter().map(|c| c.at[0]).collect();
+                along.sort_by(f64::total_cmp);
+                assert!(along.windows(2).all(|w| (w[1] - w[0]) > 0.8 * SPACING && (w[1] - w[0]) < 1.01 * SPACING), "{along:?}");
+                let Some(beside) = beside else { continue };
+                assert_eq!(glide(&mut arc, aside, HAND, 0.3), [Entry::Mic], "back on it");
+                assert!(arc.on_mic() && !arc.mic_alone(), "the row stays");
+                assert_eq!(glide(&mut arc, HAND, aside, 0.3), [Entry::Item(beside)]);
+                assert_eq!(arc.close(HAND), (Some(Entry::Item(beside)), ITEM_PULSE.bounded()));
+                let place = card(&arc, Entry::Item(beside)).place;
+                assert_eq!(place, Place::Row(arc.tool_place(beside)), "the card that flies keeps its place");
+            }
+        }
+    }
+
+    /// Past the row's ends the arc closes as ever, the microphone counted among its places.
+    #[test]
+    fn the_row_that_came_up_closes_past_its_ends_only() {
+        let mut arc = on_the_mic(3, 0);
+        let last = hand([2.0 * STEP, 0.0, 0.0]);
+        assert_eq!(glide(&mut arc, HAND, last, 0.4), [Entry::Item(1), Entry::Item(2)]);
+        assert_eq!(arc.leaving(), 0.0);
+        let out = hand([2.0 * STEP + LEAVE_AT + 0.01, 0.0, 0.0]);
+        let mut at = last;
+        for f in 0..90 {
+            at = mix3(last, out, (f as f64 / 60.0).min(1.0));
+            arc.update(FRAME, &grip(at), &aim(at, 0.0, 0.0));
+        }
+        assert!(!arc.is_open(), "{at:?}");
+    }
+
+    /// A hand that drifted up while it was on the microphone is on the item as the row comes up,
+    /// not in its column: the row climbs to where the hand points, and the raise that opens a
+    /// column counts from there.
+    #[test]
+    fn a_hand_that_drifted_up_is_on_the_item_as_the_row_comes_up() {
+        for drift in [0.05, -0.05] {
+            let mut arc = on_the_mic(5, 2);
+            let up = hand([0.0, drift, 0.0]);
+            assert!(glide(&mut arc, HAND, up, 0.3).is_empty());
+            let aside = hand([-STEP, drift, 0.0]);
+            assert_eq!(glide(&mut arc, up, aside, 0.3), [Entry::Item(2)], "no column's entry");
+            let item = card(&arc, Entry::Item(2));
+            assert!((item.at[1] - aside[1]).abs() < HOVER_RISE + BOB + 2e-3, "level with the hand: {item:?}");
+            let raised = add(aside, [0.0, level_with(0), 0.0]);
+            assert_eq!(glide(&mut arc, aside, raised, 0.3), [Column { item: 2, up: true, index: 0 }]);
+        }
+    }
+
+    /// Where a sign beside the item under the hand stands: on the row's line, whatever the item's
+    /// hover or its open column does.
+    #[test]
+    fn the_stand_is_on_the_rows_line_whatever_the_column_does() {
+        let mut arc = on_the_mic(5, 2);
+        let aside = hand([-STEP, 0.0, 0.0]);
+        glide(&mut arc, HAND, aside, 0.3);
+        let (at, axes) = arc.stand().expect("a place");
+        let item = card(&arc, Entry::Item(2));
+        assert!((at[0] - item.at[0]).abs() < 1e-9 && (at[1] - HAND[1]).abs() < 1e-3 && axes == item.axes, "{at:?} for {item:?}");
+        glide(&mut arc, aside, add(aside, [0.0, level_with(2), 0.0]), 0.4);
+        let raised = arc.stand().expect("a place").0;
+        assert!((raised[1] - HAND[1]).abs() < 1e-3, "{raised:?}");
+        arc.close(HAND);
+        assert!(arc.stand().is_none());
+    }
+
+    /// Arranged, the arc has no microphone: with the hand on it alone the row comes up on the
+    /// focus item, and with the row up the hand keeps the item it is on.
+    #[test]
+    fn arranging_puts_the_microphone_away() {
+        let mut arc = on_the_mic(5, 2);
+        assert!(arc.pin(palette(), items(5, 3, 3), 2));
+        assert!(!arc.has_mic() && arc.hovered() == Some(Entry::Item(2)));
+        assert!(still(&mut arc, HAND, 0.6).is_empty(), "nothing moves under the hand");
+        let cards = shown(&arc);
+        assert!((0..5).all(|i| cards.contains(&Entry::Item(i))) && !cards.contains(&Entry::Mic), "{cards:?}");
+        assert!((card(&arc, Entry::Item(2)).at[0] - HAND[0]).abs() < 1e-3);
+        for (dir, item) in [(-1.0, 2), (1.0, 3)] {
+            let mut arc = on_the_mic(5, 2);
+            let aside = hand([dir * STEP, 0.0, 0.0]);
+            glide(&mut arc, HAND, aside, 0.3);
+            assert!(arc.pin(palette(), items(5, 3, 3), 2));
+            assert!(still(&mut arc, aside, 0.6).is_empty(), "nothing moves under the hand");
+            assert_eq!(arc.hovered(), Some(Entry::Item(item)));
+            let layout = arc.unpin().expect("a layout");
+            assert_eq!(layout.items, items(5, 3, 3), "the layout knows no microphone");
         }
     }
 

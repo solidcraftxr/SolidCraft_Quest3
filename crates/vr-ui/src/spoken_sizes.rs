@@ -31,6 +31,18 @@
 //!   or a number alone where they are not parallel) the angle between two lines, a length the
 //!   distance between them; the one they have, else a new one ([`aim_at`]).
 //!
+//! - **A tool's value.** Opened by A held with the ray on a handle of the running tool, or on a
+//!   number of its window ([`Aim::Handle`], [`Aim::Number`]), the size is that value, in the
+//!   field's own unit whatever unit was said; "radius five" for a field that says it holds a
+//!   diameter is ten there, and the other way round ([`round_factor`]).
+//! - **The last one said.** A dimension and a tool's value take one size: the last in all that was
+//!   said while the microphone was open (`spoken::last_size`), so "make this one fifty" is fifty,
+//!   and what is said again changes it again.
+//! - **A tool's name.** With the tool arc held open, or the trigger pulled all the way on the model
+//!   outside a sketch (`trigger_call`), the words call a tool by its name instead
+//!   ([`SpokenSizes::for_tools`]): no size is read in them, the frame takes them as they come
+//!   ([`SpokenSizes::take_called`], `tool_call`).
+//!
 //! The words come from the recogniser's thread through a channel ([`SpokenSizes::listen`]), read
 //! every frame; nothing here listens or recognises. That thread is asked to open the microphone
 //! ([`SpokenSizes::hold`]) while the right trigger draws: in control mode A once the trigger is
@@ -48,8 +60,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 
 use solidcraft_ui_egui::SolveApp;
+use solidcraft_ui_egui::ui_kit::hand_scrub::ScrubField;
+use solidcraft_ui_egui::vr_handles::{self, Field, Round};
 use solidcraft_ui_egui::vr_sketch_draw::{self as bridge, SizeKind};
-use solidcraft_vr::spoken::{self, Role, Spoken};
+use solidcraft_vr::spoken::{self, Role, Spoken, Trust};
 
 /// Sizes said with no shape under way wait this long (seconds) for one to begin.
 const SPOKEN_WAIT_SECONDS: f64 = 20.0;
@@ -144,13 +158,19 @@ fn named(role: Role, label: &str) -> Option<f64> {
     }
 }
 
-/// What of the open sketch a size said is for ([`SpokenSizes::aim`]).
+/// What a size said is for ([`SpokenSizes::aim`]).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Aim {
     /// A dimension, by its constraint's id: the size is its value.
     Dimension(String),
     /// One curve, or two, with no dimension of their own yet (their ids): the size makes it.
     Curves(Vec<String>),
+    /// A handle of the running tool on the model: the field it changes, and its label in the
+    /// dialog. The size is that field's value.
+    Handle { field: Field, label: &'static str },
+    /// A number of the running tool's window: the size is its value, put there by the frame
+    /// ([`SpokenSizes::take_number`]).
+    Number(ScrubField),
 }
 
 /// What a size said now is for, with the sphere or the laser on the dimension `on_dimension` or
@@ -207,7 +227,8 @@ fn make_dimension(app: &mut SolveApp, curves: &[String], size: &Spoken) -> (Stri
             Err(why) => refused = Some(why),
         }
     }
-    let words = refused.unwrap_or_else(|| solidcraft_ui_text::tr(if size.is_angle() { "vr.spoken_wants_length" } else { "vr.spoken_wants_angle" }).to_string());
+    let words = refused
+        .unwrap_or_else(|| solidcraft_ui_text::tr(if size.is_angle() { "vr.spoken_wants_length" } else { "vr.spoken_wants_angle" }).to_string());
     (words, None)
 }
 
@@ -227,6 +248,36 @@ fn say_dimension(app: &mut SolveApp, id: &str, size: &Spoken) -> String {
         Ok(()) => text,
         Err(why) => why,
     }
+}
+
+/// The size said for the running tool's handle on `field`, called `label` in the dialog: what the
+/// right controller says of it, the field's name and the value it took ("Distance 35 mm"), or why
+/// not. `None` where the tool has no such value any more.
+fn say_handle(app: &mut SolveApp, field: Field, label: &str, size: &Spoken) -> Option<String> {
+    // The words come a moment after they are said: another tool may run by then.
+    if !vr_handles::describe(app).iter().any(|handle| handle.field == field && handle.label == label) {
+        return None;
+    }
+    let factor = round_factor(size, Round::of_handle(app, field));
+    match vr_handles::say(app, field, size.value * factor, unit_said(size)) {
+        Ok(value) => Some(format!("{} {value}", solidcraft_ui_text::tr_label(label))),
+        Err(why) => why.words().map(str::to_string),
+    }
+}
+
+/// What a size said as a radius or as a diameter is multiplied by for a value that holds `held`: one
+/// where nothing was said of it, or where what the value holds is not known.
+pub(crate) fn round_factor(size: &Spoken, held: Option<Round>) -> f64 {
+    match size.role {
+        Some(Role::Radius) => Round::Radius.factor(held),
+        Some(Role::Diameter) => Round::Diameter.factor(held),
+        _ => 1.0,
+    }
+}
+
+/// The unit a size was said in, as an expression writes it: degrees too for one named an angle.
+pub(crate) fn unit_said(size: &Spoken) -> Option<&'static str> {
+    size.unit.map(spoken::Unit::suffix).or(size.is_angle().then_some("deg"))
 }
 
 /// Whether an unnamed size fits a box of `kind`.
@@ -292,8 +343,12 @@ fn stage(app: &SolveApp) -> Option<(&'static str, usize)> {
 #[derive(Default)]
 pub(crate) struct SpokenSizes {
     /// What of the open sketch the microphone was opened on ([`SpokenSizes::aim`]): the sizes
-    /// said are its dimension's value.
+    /// said are its dimension's value. It is the aim of the openings from `aim_from` on; the
+    /// ones before were opened on `aim_before`, and their last words may come only after the
+    /// microphone has opened again on something else.
     aim: Option<Aim>,
+    aim_from: u32,
+    aim_before: Option<Aim>,
     /// Sizes heard that no box had a place for yet.
     waiting: Vec<Spoken>,
     /// When they were heard (the frame's time).
@@ -303,11 +358,11 @@ pub(crate) struct SpokenSizes {
     /// Some of the sizes heard went into the shape under way: what is left goes with that shape.
     used: bool,
     /// The recogniser's words: all that was said since the microphone opened, and whether that is
-    /// settled (read at a pause or at the end; else it is only shown, speech still going on),
-    /// and which opening of the microphone it was said in (the recogniser's thread counts them
+    /// settled (read at a pause or at the end; else it is only shown, speech still going on) or
+    /// doubted ([`Trust`]), and which opening of the microphone it was said in (the recogniser's thread counts them
     /// as this does: `opens`). The words of the openings up to `dropped` are not taken
     /// ([`SpokenSizes::cancel`]).
-    words: Option<Receiver<(String, bool, u32)>>,
+    words: Option<Receiver<Words>>,
     opens: u32,
     dropped: u32,
     /// The words being said, as last read, and when they came (the frame's time).
@@ -344,7 +399,28 @@ pub(crate) struct SpokenSizes {
     /// has heard one since it opened ([`SpokenSizes::spoke`]).
     voiced: f64,
     spoke: bool,
+    /// The openings of the microphone whose words call a tool by its name
+    /// ([`SpokenSizes::for_tools`]), the last few; and those words, not yet taken
+    /// ([`SpokenSizes::take_called`]).
+    calls: Vec<u32>,
+    called: Vec<Words>,
+    /// The opening of the microphone that shows nowhere ([`SpokenSizes::unseen`]), and the last one
+    /// whose words are not taken at all ([`SpokenSizes::give_up`]).
+    unseen: Option<u32>,
+    given_up: Option<u32>,
+    /// The size said for a number of the tool's window, not yet taken
+    /// ([`SpokenSizes::take_number`]).
+    number: Option<(ScrubField, Spoken)>,
 }
+
+/// Words heard: all that was said since the microphone opened, how far that is to be taken, and in
+/// which opening of the microphone it was said. Doubted ones ([`Trust::Doubted`]) come by
+/// themselves, without what was said before them.
+pub(crate) type Words = (String, Trust, u32);
+
+/// The most openings kept whose words call a tool (the last words of one come a moment after it, and
+/// each firm click on the model is one, `trigger_call`).
+const CALLS_KEPT: usize = 16;
 
 /// A voice heard this long without a break (seconds) counts as something said
 /// ([`SpokenSizes::spoke`]): a button's click is shorter.
@@ -374,8 +450,11 @@ impl SpokenSizes {
     /// The recogniser's words come through `words` from now on, its thread is told through `ask`
     /// when to open the microphone and when to close it and read what was said, and `level` is
     /// the microphone's level as that thread hears it.
-    pub(crate) fn listen(&mut self, words: Receiver<(String, bool, u32)>, ask: Sender<bool>, level: Arc<AtomicU32>) {
+    pub(crate) fn listen(&mut self, words: Receiver<Words>, ask: Sender<bool>, level: Arc<AtomicU32>) {
         (self.opens, self.dropped) = (0, 0);
+        (self.aim_from, self.aim_before) = (0, None);
+        (self.calls, self.called) = (Vec::new(), Vec::new());
+        (self.number, self.unseen, self.given_up) = (None, None, None);
         self.words = Some(words);
         self.ask = Some(ask);
         self.level = Some(level);
@@ -437,7 +516,7 @@ impl SpokenSizes {
     /// otherwise, in [`SPOKEN_MORPH_SECONDS`].
     pub(crate) fn turned(&mut self, now: f64) -> f64 {
         // The thumb's rest shows it at once; a press only once it has held a moment.
-        let open = self.listening && (!self.drawn || self.opened.is_some_and(|at| now - at >= solidcraft_vr::tune!(SPOKEN_SHOW_AFTER)));
+        let open = self.listening && !self.is_unseen() && (!self.drawn || self.opened.is_some_and(|at| now - at >= solidcraft_vr::tune!(SPOKEN_SHOW_AFTER)));
         let wanted = open || self.live(now).is_some();
         let (was, then) = self.turned;
         let step = (now - then).clamp(0.0, 0.1) / solidcraft_vr::tune!(SPOKEN_MORPH_SECONDS).max(0.01);
@@ -543,17 +622,32 @@ impl SpokenSizes {
     /// ([`SpokenSizes::heard`]), then the sizes that wait ([`SpokenSizes::settle`]). What the
     /// right controller says of it, when something was heard or went in.
     pub(crate) fn step(&mut self, app: &mut SolveApp, now: f64) -> Option<String> {
-        let texts: Vec<(String, bool, u32)> = self.words.as_ref().map(|words| words.try_iter().take(PER_FRAME).collect()).unwrap_or_default();
+        let texts: Vec<Words> = self.words.as_ref().map(|words| words.try_iter().take(PER_FRAME).collect()).unwrap_or_default();
         let mut said = None;
         // A shape under way takes the sizes said: no dimension does.
         if stage(app).is_some_and(|(_, points)| points > 0) {
-            self.aim = None;
+            (self.aim, self.aim_before) = (None, None);
         }
-        for (text, settled, opening) in texts {
+        for (text, trust, opening) in texts {
             // Said in an opening that was given up ([`SpokenSizes::cancel`]): nothing said.
-            if opening <= self.dropped {
+            if opening <= self.dropped || self.given_up == Some(opening) {
                 continue;
             }
+            // Said with the tool arc held open: a tool's name, no size. One word alone shows only
+            // once it is known for one ([`SpokenSizes::show`]).
+            if self.calls.contains(&opening) {
+                if trust != Trust::Doubted && self.unseen != Some(opening) && text.split_whitespace().count() > 1 {
+                    self.live = Some((text.clone(), now));
+                }
+                self.called.push((text, trust, opening));
+                continue;
+            }
+            // Doubted words hold no size and no relation's name (`system_speech::meant`): with
+            // only those listened for they are nothing said.
+            if trust == Trust::Doubted {
+                continue;
+            }
+            let settled = trust == Trust::Settled;
             // A relation the selection fits, named in the words: applied by the frame
             // ([`SpokenSizes::take_related`]), once. One heard as it is written is taken while
             // speech still goes on; one only near enough waits for the words to settle.
@@ -579,20 +673,24 @@ impl SpokenSizes {
             if !settled || (named && !sized) {
                 continue;
             }
-            // The microphone was opened on a dimension, or on what one can size: the first size
-            // said is its value. A dimension made now is the one changed by what is said next.
-            if let Some(aim) = self.aim.clone() {
-                if let Some(size) = spoken::sizes(&text).first() {
-                    said = Some(match aim {
-                        Aim::Dimension(id) => say_dimension(app, &id, size),
-                        Aim::Curves(ids) => {
-                            let (words, made) = make_dimension(app, &ids, size);
-                            if let Some(id) = made {
-                                self.aim = Some(Aim::Dimension(id));
-                            }
-                            words
+            // The microphone was opened on a dimension, on what one can size, or on a tool's value:
+            // the last size said is its value. A dimension made now is the one changed by what is
+            // said next.
+            // Words of an opening before the one the aim is for are that opening's own aim's.
+            let earlier = opening < self.aim_from;
+            if let Some(aim) = if earlier { self.aim_before.clone() } else { self.aim.clone() } {
+                let Some(size) = spoken::last_size(&text) else { continue };
+                match aim {
+                    Aim::Dimension(id) => said = Some(say_dimension(app, &id, &size)),
+                    Aim::Curves(ids) => {
+                        let (words, made) = make_dimension(app, &ids, &size);
+                        if let Some(id) = made {
+                            *(if earlier { &mut self.aim_before } else { &mut self.aim }) = Some(Aim::Dimension(id));
                         }
-                    });
+                        said = Some(words);
+                    }
+                    Aim::Handle { field, label } => said = say_handle(app, field, label, &size).or(said),
+                    Aim::Number(field) => self.number = Some((field, size)),
                 }
                 continue;
             }
@@ -613,13 +711,89 @@ impl SpokenSizes {
         said
     }
 
-    /// The microphone opened on `aim` of the open sketch ([`aim_at`]; `None`: on nothing of
-    /// it): the sizes said from now are its dimension's value, until it opens again. The
-    /// relations named before count no longer.
+    /// The size said for a number of the running tool's window since it was last taken, and that
+    /// number's field ([`Aim::Number`]).
+    pub(crate) fn take_number(&mut self) -> Option<(ScrubField, Spoken)> {
+        self.number.take()
+    }
+
+    /// The microphone opened on `aim` ([`aim_at`]; `None`: on nothing): the sizes said from now
+    /// are its value, until it opens again. The relations named before count no longer.
     pub(crate) fn aim(&mut self, aim: Option<Aim>) {
+        // Told as the microphone opens (the frame asks for the next opening after this), or
+        // while it is open.
+        let from = if self.listening { self.opens } else { self.opens.wrapping_add(1) };
+        if from != self.aim_from {
+            self.aim_before = self.aim.take();
+            self.aim_from = from;
+        }
         self.aim = aim;
         self.tried.clear();
         self.related.clear();
+    }
+
+    /// What is said while the microphone is open now calls a tool by its name (the right hand
+    /// holds the tool arc open, `tool_call`): no size is read in it. Which opening of the
+    /// microphone it is; `None` while it is closed.
+    pub(crate) fn for_tools(&mut self) -> Option<u32> {
+        if !self.listening {
+            return None;
+        }
+        if !self.calls.contains(&self.opens) {
+            if self.calls.len() >= CALLS_KEPT {
+                self.calls.remove(0);
+            }
+            self.calls.push(self.opens);
+        }
+        Some(self.opens)
+    }
+
+    /// The words said for a tool's name since they were last taken. Those of an opening not seen yet
+    /// ([`SpokenSizes::unseen`]) are kept while the microphone is open.
+    pub(crate) fn take_called(&mut self) -> Vec<Words> {
+        let keeps = (self.listening && self.is_unseen()).then_some(self.opens);
+        let (kept, taken) = std::mem::take(&mut self.called).into_iter().partition(|(_, _, opening)| keeps == Some(*opening));
+        self.called = kept;
+        taken
+    }
+
+    /// This opening of the microphone (the one now, else the last) shows nowhere while `on`: neither
+    /// at the belt nor by its words, which are not taken yet either. It may be only a firm click
+    /// (`trigger_call`).
+    pub(crate) fn unseen(&mut self, on: bool) {
+        self.unseen = on.then_some(self.opens);
+        if on {
+            self.live = None;
+        }
+    }
+
+    /// The microphone closes and nothing of this opening is read (a firm click, `trigger_call`). After
+    /// [`SpokenSizes::hold`] closed it the recogniser first reads the end of what it heard, and the
+    /// next opening waits for that, up to 0.6 s in which a word is lost; after this it waits for
+    /// nothing. Asked to open and to close again at once, the recogniser's thread drops what it was
+    /// hearing, and has counted one opening more.
+    pub(crate) fn give_up(&mut self) {
+        if std::mem::take(&mut self.listening) {
+            if let Some(ask) = &self.ask
+                && (ask.send(true).is_err() || ask.send(false).is_err())
+            {
+                self.ask = None;
+            }
+            self.given_up = Some(self.opens);
+            self.opens = self.opens.wrapping_add(1);
+            self.rested = None;
+        }
+        self.unseen(true);
+    }
+
+    /// Whether that is so.
+    pub(crate) fn is_unseen(&self) -> bool {
+        self.unseen == Some(self.opens)
+    }
+
+    /// The words `text`, heard at the frame's time `now`, are shown at the microphone on the belt.
+    pub(crate) fn show(&mut self, text: String, now: f64) {
+        self.live = Some((text, now));
     }
 
     /// Whether a voice was heard since the microphone last opened (the microphone's level, not
@@ -645,6 +819,22 @@ impl SpokenSizes {
         self.tried.clear();
         self.related.clear();
         (self.voiced, self.spoke) = (0.0, false);
+    }
+
+    /// The microphone is closed now, whoever holds it open (the headset was taken off, the session
+    /// ended, no frames come), and what was said to it, or is still to come of this opening,
+    /// counts for nothing. Nothing but the next [`SpokenSizes::hold`] opens it again.
+    pub(crate) fn close(&mut self) {
+        if std::mem::take(&mut self.listening)
+            && let Some(ask) = &self.ask
+            && ask.send(false).is_err()
+        {
+            self.ask = None;
+        }
+        self.cancel();
+        self.called.clear();
+        self.offered.clear();
+        (self.rested, self.pulled, self.number) = (None, false, None);
     }
 
     /// The relations the selection fits now, where one of them named in the words is to be
@@ -718,5 +908,203 @@ mod tests {
         assert_eq!(say_dimension(&mut h.app, &angle, &said("30 degrees")), "30");
         h.settle();
         assert!((value(&h, &angle).abs().to_degrees() - 30.0).abs() < 1e-6, "{}", value(&h, &angle).to_degrees());
+    }
+
+    /// Opened on a handle of the running tool, the size said is that field's value, in the field's
+    /// unit; said again in the same opening it is changed again, though the words hold all that
+    /// was said; what is no size changes nothing; and with the tool gone nothing is said of it.
+    #[test]
+    fn a_size_said_on_a_tools_handle_is_its_value_and_again_changes_it() {
+        solidcraft_ui_text::pin_system_language();
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.app.run("sketch.rectangle.two_point", json!({"p0":[0,0],"p1":[50,30]})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        h.settle();
+        let sketch = h
+            .app
+            .session
+            .doc
+            .features
+            .iter()
+            .find(|f| matches!(f.kind, solidcraft_engine::doc::FeatureKind::Sketch { .. }))
+            .map(|f| f.id)
+            .unwrap();
+        h.app.session.selection = vec![Sel::Profile { sketch, index: 0 }];
+        h.app.start("solid.extrude");
+        assert!(vr_handles::drive(&mut h.app, Field::Primary, 10.0, 1.0));
+        h.frames(2);
+        let label = vr_handles::describe(&h.app).iter().find(|x| x.field == Field::Primary).map(|x| x.label).expect("the arrow");
+        let (to_frames, words) = std::sync::mpsc::channel();
+        let (ask, _asked) = std::sync::mpsc::channel();
+        let mut spoken = SpokenSizes::default();
+        spoken.listen(words, ask, Arc::new(AtomicU32::new(0)));
+        spoken.aim(Some(Aim::Handle { field: Field::Primary, label }));
+        assert_eq!(spoken.hold(false, true, false, 0.0), Some(true));
+        let mut say = |h: &mut Harness, text: &str, settled: bool| {
+            to_frames.send((text.to_string(), Trust::of(settled), 1)).unwrap();
+            spoken.step(&mut h.app, 1.0)
+        };
+        assert_eq!(say(&mut h, "thirty", false), None, "speech still goes on");
+        assert_eq!(say(&mut h, "thirty five", true).as_deref(), Some("Distance 35 mm"));
+        assert_eq!(say(&mut h, "thirty five please", true).as_deref(), Some("Distance 35 mm"));
+        assert_eq!(say(&mut h, "thirty five please forty two", true).as_deref(), Some("Distance 42 mm"), "said again");
+        assert_eq!(say(&mut h, "make this one fifty", true).as_deref(), Some("Distance 50 mm"), "the last number, not the \"one\"");
+        assert_eq!(say(&mut h, "radius forty two", true).as_deref(), Some("Distance 42 mm"), "a distance is no diameter");
+        assert_eq!(say(&mut h, "a bit more", true), None);
+        assert_eq!(say(&mut h, "thirty degrees", true).as_deref(), Some(solidcraft_ui_text::tr("vr.spoken_wants_length")));
+        let text = |h: &Harness| vr_handles::describe(&h.app).into_iter().find(|x| x.field == Field::Primary).map(|x| x.text);
+        assert_eq!(text(&h).as_deref(), Some("42 mm"), "refused: as it was");
+        h.app.dialog = None;
+        assert_eq!(say(&mut h, "fifty", true), None);
+    }
+
+    /// A size said as a radius or a diameter for a handle that holds the other goes in as that: a
+    /// Fillet's holds a radius, but not one by its chord's length.
+    #[test]
+    fn a_diameter_said_on_a_radius_is_halved() {
+        solidcraft_ui_text::pin_system_language();
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length": 60, "width": 40, "height": 20})).unwrap();
+        h.settle();
+        h.app.start("solid.fillet");
+        h.settle();
+        assert_eq!(Round::of_handle(&mut h.app, Field::Primary), Some(Round::Radius));
+        assert_eq!(round_factor(&spoken::last_size("diameter ten").unwrap(), Some(Round::Radius)), 0.5);
+        assert_eq!(round_factor(&spoken::last_size("radius five").unwrap(), Some(Round::Radius)), 1.0);
+        assert_eq!(round_factor(&spoken::last_size("ten").unwrap(), Some(Round::Diameter)), 1.0);
+        h.app.dialog.as_mut().unwrap().extra.insert("type".into(), json!("chord"));
+        assert_eq!(Round::of_handle(&mut h.app, Field::Primary), None, "the length of a chord");
+    }
+
+    /// The microphone held open is closed when the headset comes off, whoever holds it: its thread is
+    /// told so at once and only once, what was said in that opening counts for nothing however late
+    /// it comes, and the next hold opens it as ever.
+    #[test]
+    fn the_microphone_closes_when_the_headset_comes_off() {
+        let mut h = Harness::new();
+        h.settle();
+        let (to_frames, words) = std::sync::mpsc::channel();
+        let (ask, asked) = std::sync::mpsc::channel();
+        let mut spoken = SpokenSizes::default();
+        spoken.close();
+        spoken.listen(words, ask, Arc::new(AtomicU32::new(0)));
+        spoken.close();
+        assert!(asked.try_recv().is_err(), "it was not open");
+        assert_eq!(spoken.hold(false, true, false, 0.0), Some(true));
+        assert_eq!(spoken.for_tools(), Some(1));
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), [true]);
+        to_frames.send(("extrude".to_string(), Trust::Live, 1)).unwrap();
+        spoken.step(&mut h.app, 0.5);
+        spoken.close();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), [false], "closed at once");
+        spoken.close();
+        assert!(asked.try_recv().is_err(), "once");
+        to_frames.send(("extrude 25 mm".to_string(), Trust::Settled, 1)).unwrap();
+        assert_eq!((spoken.step(&mut h.app, 0.7), spoken.live(0.7)), (None, None));
+        assert!(spoken.take_called().is_empty() && spoken.for_tools().is_none() && spoken.waiting() == 0);
+        assert_eq!(spoken.hold(false, true, false, 1.0), Some(true), "held again");
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), [true]);
+    }
+
+    /// Words that were never shown while they were said ([`Trust::Doubted`]) are nothing said where
+    /// sizes are listened for, and go to who listens for tools' names where the arc is held open.
+    #[test]
+    fn doubted_words_go_only_to_who_listens_for_names() {
+        let mut h = Harness::new();
+        h.settle();
+        let (to_frames, words) = std::sync::mpsc::channel();
+        let (ask, _asked) = std::sync::mpsc::channel();
+        let mut spoken = SpokenSizes::default();
+        spoken.listen(words, ask, Arc::new(AtomicU32::new(0)));
+        assert_eq!(spoken.hold(false, true, false, 0.0), Some(true));
+        to_frames.send(("Plane".to_string(), Trust::Doubted, 1)).unwrap();
+        assert_eq!((spoken.step(&mut h.app, 0.5), spoken.live(0.5)), (None, None), "only sizes are listened for");
+        assert!(spoken.take_called().is_empty() && spoken.take_related().is_empty());
+        assert_eq!(spoken.for_tools(), Some(1));
+        to_frames.send(("Plane".to_string(), Trust::Doubted, 1)).unwrap();
+        assert_eq!((spoken.step(&mut h.app, 1.0), spoken.live(1.0)), (None, None), "shown once it is known for a name");
+        assert_eq!(spoken.take_called(), [("Plane".to_string(), Trust::Doubted, 1)]);
+    }
+
+    /// The microphone opened by what may be a firm click (`trigger_call`) shows nothing, and keeps
+    /// its words until it is seen: then they are all there. Closed before that, they show nowhere, and
+    /// the next opening is seen as ever.
+    #[test]
+    fn an_opening_not_seen_yet_keeps_its_words() {
+        let mut h = Harness::new();
+        h.settle();
+        let (to_frames, words) = std::sync::mpsc::channel();
+        let (ask, asked) = std::sync::mpsc::channel();
+        let mut spoken = SpokenSizes::default();
+        spoken.listen(words, ask, Arc::new(AtomicU32::new(0)));
+        let mut say = |spoken: &mut SpokenSizes, opening: u32, now: f64| {
+            to_frames.send(("the fillet tool".to_string(), Trust::Live, opening)).unwrap();
+            assert_eq!(spoken.step(&mut h.app, now), None);
+        };
+        spoken.hold(false, true, false, 0.0);
+        assert_eq!(spoken.for_tools(), Some(1));
+        spoken.unseen(true);
+        say(&mut spoken, 1, 0.5);
+        assert!(spoken.is_unseen() && spoken.take_called().is_empty());
+        assert_eq!((spoken.live(0.5), spoken.turned(0.55)), (None, 0.0));
+        spoken.unseen(false);
+        assert_eq!(spoken.take_called(), [("the fillet tool".to_string(), Trust::Live, 1)]);
+        say(&mut spoken, 1, 0.6);
+        assert!(spoken.live(0.6).is_some() && spoken.turned(0.65) > 0.0);
+        assert_eq!(spoken.take_called().len(), 1);
+        // The next one a firm click: given up, its thread told to drop it, and nothing of it shows.
+        spoken.hold(false, false, false, 1.0);
+        spoken.hold(false, true, false, 2.0);
+        assert_eq!(spoken.for_tools(), Some(2));
+        spoken.unseen(true);
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), [true, false, true]);
+        spoken.give_up();
+        spoken.give_up();
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), [true, false], "once");
+        assert_eq!(spoken.hold(false, false, false, 2.1), None, "closed already");
+        say(&mut spoken, 2, 2.2);
+        assert_eq!((spoken.live(2.2), spoken.take_called().len()), (None, 0), "sent before the thread was told");
+        // The thread counted the one it dropped too: the next one's number is the thread's.
+        assert_eq!(spoken.hold(false, true, false, 3.0), Some(true));
+        assert_eq!((spoken.for_tools(), spoken.is_unseen()), (Some(4), false));
+    }
+
+    /// A size said on one line's dimension, whose words come only once the microphone has opened
+    /// again on another's (the headset's own recogniser gives its last words a moment after the
+    /// close), is the first one's value: the words are of the opening before.
+    #[test]
+    fn late_words_go_to_what_their_own_opening_was_on() {
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        let line = |h: &mut Harness, points: Value| h.app.run("sketch.line", json!({ "points": points })).unwrap()["curves"][0].as_str().unwrap().to_string();
+        let (a, b) = (line(&mut h, json!([[0, 0], [30, 0]])), line(&mut h, json!([[0, 10], [0, 30]])));
+        h.settle();
+        let said = |text: &str| spoken::sizes(text).into_iter().next().expect("a size");
+        let value = |h: &Harness, id: &str| {
+            let sk = h.app.session.doc.sketch(edit::open(&h.app).unwrap()).unwrap();
+            sk.constraints.iter().find(|c| c.id == id).and_then(|c| c.kind.value()).unwrap()
+        };
+        let of_a = make_dimension(&mut h.app, std::slice::from_ref(&a), &said("30")).1.expect("a's length");
+        let of_b = make_dimension(&mut h.app, std::slice::from_ref(&b), &said("20")).1.expect("b's length");
+        h.settle();
+        let (to_frames, words) = std::sync::mpsc::channel();
+        let (ask, _asked) = std::sync::mpsc::channel();
+        let mut spoken = SpokenSizes::default();
+        spoken.listen(words, ask, Arc::new(AtomicU32::new(0)));
+        // The first opening, on a's dimension; the second, on b's, before the first one's words.
+        spoken.aim(Some(Aim::Dimension(of_a.clone())));
+        assert_eq!(spoken.hold(false, true, false, 0.0), Some(true));
+        assert_eq!(spoken.hold(false, false, false, 1.0), Some(false));
+        spoken.aim(Some(Aim::Dimension(of_b.clone())));
+        assert_eq!(spoken.hold(false, true, false, 1.2), Some(true));
+        to_frames.send(("40".to_string(), Trust::Settled, 1)).unwrap();
+        spoken.step(&mut h.app, 1.3);
+        h.settle();
+        assert!((value(&h, &of_a) - 40.0).abs() < 1e-6 && (value(&h, &of_b) - 20.0).abs() < 1e-6, "{} {}", value(&h, &of_a), value(&h, &of_b));
+        to_frames.send(("25".to_string(), Trust::Settled, 2)).unwrap();
+        spoken.step(&mut h.app, 1.5);
+        h.settle();
+        assert!((value(&h, &of_a) - 40.0).abs() < 1e-6 && (value(&h, &of_b) - 25.0).abs() < 1e-6, "{} {}", value(&h, &of_a), value(&h, &of_b));
     }
 }

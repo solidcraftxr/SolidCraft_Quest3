@@ -11,6 +11,8 @@
 //! - [`drive`] writes a pulled value into its field as text, as typing it would (the number at
 //!   the pull's precision, the field's own unit and decimal mark kept), so the dialog's preview,
 //!   its checks, its OK and the one command it makes stay the dialog's own.
+//! - [`say`] writes a size said aloud into a handle's field the same way, in the field's own unit
+//!   and within no limits of a pull's.
 //! - A field holding a parameter or a formula is never rewritten: its handle is locked
 //!   ([`Handle::locked`]), shown but not moved.
 //!
@@ -674,6 +676,116 @@ pub fn drive(app: &mut SolveApp, field: Field, value: f64, precision: f64) -> bo
         }
     }
     true
+}
+
+/// Why a size said aloud did not go into a field ([`say`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsaid {
+    /// The field holds an angle and a length was said.
+    WantsAngle,
+    /// The field holds a length and an angle was said.
+    WantsLength,
+    /// The field holds a parameter or a formula: typed, never rewritten.
+    Formula,
+    /// The dialog has no such field now, or its OK computes.
+    Gone,
+}
+
+impl Unsaid {
+    /// What the user is told of it.
+    pub fn words(self) -> Option<&'static str> {
+        match self {
+            Unsaid::WantsAngle => Some(solidcraft_ui_text::tr("vr.spoken_wants_angle")),
+            Unsaid::WantsLength => Some(solidcraft_ui_text::tr("vr.spoken_wants_length")),
+            Unsaid::Formula => Some(solidcraft_ui_text::tr("vr.scrub_formula")),
+            Unsaid::Gone => None,
+        }
+    }
+}
+
+/// A `value` said in `said` (a unit as an expression writes it: "mm", "in", "deg") as a number of
+/// the field's own unit. With no unit said a length is in the field's unit already, and an angle
+/// is in degrees.
+pub fn in_unit(value: f64, said: Option<&str>, own: Unit) -> Result<f64, Unsaid> {
+    match (said.and_then(unit_info), own) {
+        (None, Unit::Length { .. }) => Ok(value),
+        (None, Unit::Angle { degrees }) => Ok(value / degrees),
+        (Some((ValueKind::Length, said)), Unit::Length { mm }) => Ok(value * said / mm),
+        (Some((ValueKind::Angle, radians)), Unit::Angle { degrees }) => Ok(value * radians.to_degrees() / degrees),
+        (Some(_), Unit::Length { .. }) => Err(Unsaid::WantsLength),
+        (Some(_), Unit::Angle { .. }) => Err(Unsaid::WantsAngle),
+    }
+}
+
+/// What `value` is kept to so that [`crate::ui_kit::scrub_text`] writes all of its decimals, six
+/// at most, and no zeros after them.
+pub fn said_precision(value: f64) -> f64 {
+    let places = (0..6).find(|places| {
+        let step = 10f64.powi(-places);
+        ((value / step).round() * step - value).abs() < 5e-7
+    });
+    // A little over the power of ten: its logarithm never rounds up to one decimal more.
+    1.000_1 * 10f64.powi(-places.unwrap_or(6))
+}
+
+/// Whether a round thing's size is given as its radius or as its diameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Round {
+    Radius,
+    Diameter,
+}
+
+impl Round {
+    /// Which of the two a field holds by its label, the row's own as the dialogs give it (English,
+    /// "End Radius", or a text's key, "ui.top_diameter"): its last word says it, a number after it
+    /// left out ("Radius 2"). `None` where that word is neither, or is translated already.
+    pub fn of_label(label: &str) -> Option<Round> {
+        let last = label.rsplit(|c: char| !c.is_alphabetic()).find(|word| !word.is_empty())?;
+        match last.to_lowercase().as_str() {
+            "radius" => Some(Round::Radius),
+            "diameter" | "ø" => Some(Round::Diameter),
+            _ => None,
+        }
+    }
+
+    /// Which of the two `field`'s handle holds, as the open dialog stands (a fillet by its chord's
+    /// length holds neither).
+    pub fn of_handle(app: &mut SolveApp, field: Field) -> Option<Round> {
+        match field {
+            Field::Primary => Round::of_label(app.dialog.as_mut()?.primary()?.0),
+            Field::Second | Field::Taper => None,
+        }
+    }
+
+    /// What a size said as `self` is multiplied by for a field that holds `held`; as said where
+    /// that is not known.
+    pub fn factor(self, held: Option<Round>) -> f64 {
+        match (self, held) {
+            (Round::Radius, Some(Round::Diameter)) => 2.0,
+            (Round::Diameter, Some(Round::Radius)) => 0.5,
+            _ => 1.0,
+        }
+    }
+}
+
+/// A size said aloud for `field`'s handle: `value` in the unit `unit` ([`in_unit`]; `None` where
+/// none was said) goes into the field as typing it would, in the field's own unit ([`drive`]), and
+/// is not held to what a pull is held to. What the field holds now, or why it does not take it.
+pub fn say(app: &mut SolveApp, field: Field, value: f64, unit: Option<&str>) -> Result<String, Unsaid> {
+    let doc = app.session.doc.clone();
+    let held = |app: &mut SolveApp| {
+        let (text, kind) = field_mut(app.dialog.as_mut()?, field)?;
+        Some((text.trim().to_string(), number_of(&doc, text, kind)))
+    };
+    let Some((_, (literal, own))) = held(app) else { return Err(Unsaid::Gone) };
+    if literal.is_none() {
+        return Err(Unsaid::Formula);
+    }
+    let value = in_unit(value, unit, own)?;
+    if !drive(app, field, value, said_precision(value)) {
+        return Err(Unsaid::Gone);
+    }
+    held(app).map(|(text, _)| text).ok_or(Unsaid::Gone)
 }
 
 /// What `picks` (a dialog's first input) give its handles: the middle of the profiles of one

@@ -1,0 +1,10 @@
+{
+  "en": {
+    "vr.context_system_free_form": "Headset's recogniser: write as dictation (off: as a search)",
+    "vr.context_system_microphone_gain": "Headset's recogniser: how loud it gets the microphone (times)",
+    "vr.context_system_need_live": "Headset's recogniser: words it never showed count only as a size or a name",
+    "vr.context_system_own_microphone": "Headset's recogniser: silent microphone (off: it opens it itself, with its sounds)",
+    "vr.context_system_own_words": "Headset's recogniser: tell it this app's words",
+    "vr.context_system_speech": "Speech: the headset's own recogniser first (off: the app's own)"
+  }
+}

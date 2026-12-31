@@ -64,6 +64,8 @@ pub struct RayPicker {
     section: Option<Vec<solidcraft_engine::SectionPlane>>,
     /// The last Select with nothing open that took something: what, and when (seconds).
     pressed: Option<(Hit, f64)>,
+    /// What the last Select with nothing open was on ([`RayPicker::pressed_on`]).
+    on: Option<Sel>,
     /// What the ray was over at its last hover, in the pick's order with the newer sketch's
     /// above an older one's ([`layered`]): for [`under_ray`].
     stack: Vec<Hit>,
@@ -71,7 +73,7 @@ pub struct RayPicker {
 
 impl Default for RayPicker {
     fn default() -> Self {
-        RayPicker { display: Default::default(), last: None, filter: SelectFilter::All, reach: 1.0, section: None, pressed: None, stack: Vec::new() }
+        RayPicker { display: Default::default(), last: None, filter: SelectFilter::All, reach: 1.0, section: None, pressed: None, on: None, stack: Vec::new() }
     }
 }
 
@@ -174,6 +176,12 @@ impl RayPicker {
         app.viewport.stereo.cut = None;
         std::mem::swap(&mut self.display, &mut app.viewport.display);
         r
+    }
+
+    /// What the last Select with nothing open that took something was on, as a selection: the
+    /// element, also where the press took it out of the selection or took its whole part.
+    pub fn pressed_on(&self) -> Option<Sel> {
+        self.on.clone()
     }
 
     /// The headset's own section from now on (`vr_pick::Cut`s: a point on each plane and the side
@@ -514,6 +522,7 @@ pub fn select_touched(app: &mut SolveApp, picker: &mut RayPicker, now: f64, add:
 ///   change is put back and the part joins the selection, or leaves it when it was in.
 fn take(app: &mut SolveApp, picker: &mut RayPicker, over: Option<(Hit, Sel)>, anything: bool, now: f64, add: bool) -> Selected {
     let before = picker.pressed.take();
+    picker.on = over.as_ref().map(|(_, sel)| sel.clone());
     let Some((hit, sel)) = over else {
         if anything || add {
             return Selected::Nothing;
@@ -555,6 +564,24 @@ pub fn keep_selected(app: &mut SolveApp, hit: &Hit) -> bool {
         crate::viewport::select(app, Some(sel), true, true);
     }
     is_in(app)
+}
+
+/// A tool called by its name from a Select press on `sel` is to start (the headset's trigger pulled
+/// all the way): it starts with `sel` selected. Was it selected before the press (`before`), all of
+/// that is again, whatever the press made of it (took it out, left it alone, or took its whole
+/// part). Else it joins `before` where the press was to add (`add`), and is selected alone where not,
+/// as any press does.
+pub fn select_pressed(app: &mut SolveApp, before: &[Sel], sel: &Sel, add: bool) {
+    let new = crate::viewport::picked_selection(&app.session, sel);
+    if new.is_empty() {
+        return;
+    }
+    let had = |x: &Sel| before.iter().any(|y| crate::selection::same_item(x, y));
+    let items: Vec<Sel> =
+        if add || new.iter().all(had) { before.iter().cloned().chain(new.into_iter().filter(|x| !had(x))).collect() } else { new };
+    if let Ok(items) = serde_json::to_value(&items) {
+        let _ = app.run("select.set", serde_json::json!({ "items": items }));
+    }
 }
 
 /// The headset's grab sphere is on `touched` this frame (`None`: on nothing, or something is open

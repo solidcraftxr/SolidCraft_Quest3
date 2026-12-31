@@ -174,6 +174,13 @@ impl Panel {
         (if self.offer { self.fields.as_slice() } else { &[] }, self.points)
     }
 
+    /// The number field its last pass drew at `uv` (across and down the window, 0 to 1); none
+    /// while they are not offered.
+    pub fn field_over(&self, [u, v]: [f64; 2]) -> Option<&ScrubField> {
+        let (fields, points) = self.fields();
+        field_at(fields, Some(egui::pos2(u as f32 * points.x, v as f32 * points.y)))
+    }
+
     /// The number field Select went down on and is still held on, before it is a click or a change
     /// ([`Held::Field`]).
     pub fn field_pressed(&self) -> Option<&ScrubField> {

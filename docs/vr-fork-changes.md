@@ -277,6 +277,8 @@ Each entry gives the following:
 - Why: the headset app (its Android logger) and the `vr-ui` crate.
 - To stop colliding: never resolve it by hand. Take upstream's file and let cargo regenerate it;
   both merges did this.
+- 2026-12-30 (Section 3.64): two more lines, `jni` and `solidcraft-vr` in the headset app's own
+  dependency list. No new package: both were in the file already.
 
 **`apps/solidcraft/Cargo.toml`** (shared). Fork's lines: +2. Upstream activity: 15 + 1.
 - What: `solidcraft-vr-ui` added to the PR's Windows/Linux dependency block.
@@ -482,6 +484,8 @@ activity: not counted.
   module line, `vr_files`, with its `#[cfg(test)]` module, and one more `Services` field,
   `vr_files` (the file pickers' requests while a VR session shows them, and the places the
   window offers). Empty by default: a host that gives it no places changes nothing.
+- Since tools are called by their names (2026-12-31, Section 3.66; +1 line, not in the count
+  above): one more module line, `vr_tool_call`.
 
 **`crates/ui-egui/src/browser.rs`** (shared). Fork's lines: +179. Upstream activity: 47 + 2.
 - What: a new section at the end of the file:
@@ -1125,7 +1129,8 @@ Since the next commit, `vr.state` reports the section as `held_by` and `moves` (
 ### 3.12 Other additions
 
 - **Passthrough by gesture**: close the grip beside the headset and pull it away
-  (`pull_off.rs` in both crates).
+  (`pull_off.rs` in both crates). Since Section 3.63 it arms in an area on the head that can be
+  seen and set.
 - **Head-jump correction**: the belt and model are placed again once tracking settles
   (`crates/vr/src/head_jump.rs`).
 - **Recovery card and Save question in VR** (`vr_tools.rs`, the `recovery_ui.rs` split, the
@@ -1164,6 +1169,14 @@ Since the next commit, `vr.state` reports the section as `held_by` and `moves` (
 - Since the 2026-12-05 commit, `SOLIDCRAFT_HEADSET_SPEECH_LIBS` names a folder of the speech
   recogniser's arm64 libraries: set, the app is built with its `speech` feature and the
   libraries are packed beside it (Section 3.18). Not set, the package is built as before.
+- Since 2026-12-30 (Section 3.64) the build compiles the app's one Java class
+  (`apps/solidcraft-headset/android/java`) with `javac --release 8` against the SDK's
+  `android.jar` and turns it into `classes.dex` with the build tools' `d8`, packs that, builds
+  the app with its `speech-system` feature and writes `android:hasCode="true"` into the packed
+  manifest (the manifest in the repository keeps "false"). It needs a JDK (`JAVA_HOME`, the one
+  `apksigner` uses), `lib/d8.jar` in the build tools and a platform of API 33 or later; with any
+  of them missing it says so in one line and builds the package without the class, as before.
+  Still no Gradle.
 
 ### 3.14 Experimental: simulated eye-tracking pointer
 
@@ -1320,6 +1333,11 @@ It does something only in a package built with the recogniser.
 
 **Not in the repository:** the recogniser's libraries, its model, and the owner's trials of
 recognisers and of understanding whole spoken commands.
+
+**Since 2026-12-30 (Section 3.64):** this recogniser is the second of two. The headset's own
+on-device recogniser is tried first where the headset has one; this one hears where there is
+none, where that one is switched off, and when it fails. Its code moved from `speech.rs` to
+`apps/solidcraft-headset/src/speech/own.rs`, and its model is loaded when it is first needed.
 
 **Since the 2026-12-07 commit**, in control mode A the drawing trigger opens the microphone only
 when it is pulled all the way (past 98 % of its travel, `SPOKEN_TRIGGER_FULL`, live-tunable)
@@ -1557,7 +1575,7 @@ choice row; the left stick is the menu's only while a ray is on its window; and 
 ### 3.24 Tool arc presets and the tool picker's window
 
 **Files:** `crates/ui-egui/src/vr_tools.rs` (`add_presets`, `choose_preset`, `save_preset`,
-`delete_preset`, `MODEL_ARC`, `SURFACE_ARC`, `ALL_ARC`, `icon_accent`), `arc_preset` in
+`delete_preset`, `LAID_ARCS`, `ALL_ARC`, `icon_accent`), `arc_preset` in
 `vr_settings.rs`, `MAX_ROW` in `crates/vr/src/tool_arc.rs`, `crates/vr/src/tool_picker.rs`,
 `picker_step` and `picker_home` in `crates/vr-ui/src/lib.rs`, the tint in
 `crates/vr-ui/src/arc_icons.rs`, and `assets/locales/pending/vr-arc-presets.json`.
@@ -1575,16 +1593,13 @@ choice row; the left stick is the menu's only while a ray is on its window; and 
   - A saved preset whose card is taken out while the arc is arranged (B on it) is dropped. Reset
     tool arc layouts resets the All preset's arrangement and keeps the saved presets.
   - To make room for the item, the row holds twelve tools and the presets item (`MAX_ROW` is 13).
-- **The All preset's arc**: seven items for the solid and surface tools by family (sketching,
-  features, holes and joints, edges and faces, moving and repeating, surfaces, Form and meshes),
-  then an item for each other tab while the row has room. Arranging a preset's arc offers every
-  tab's tools, grouped by tab in the tool picker.
-- **The MODEL and SURFACE tabs' arcs are laid out by use.** MODEL's row is what a part is mostly
-  built with, in the order it is built: sketch, the features from it, the shapes with no sketch,
-  the edges, the shell, bodies together, moved and repeated, and a plane to go on from. Under
-  each tool is what is used with it or in its place, the commoner nearer the row; above it the
-  rarer kin. A tool the tab offers that the layout does not name goes at the end of a column
-  with room, so nothing is out of reach. The other tabs keep their arcs in the ribbon's order.
+- **The All preset's arc**: the common tools of every tab in twelve kinds of work (Section 3.67).
+  Arranging a preset's arc offers every tab's tools, grouped by tab in the tool picker.
+- **The tabs' arcs are laid out by use.** Each item of the row is one kind of work: below it more
+  of the same, above it its close relative, the commoner nearer the row. A tool the tab offers
+  that the layout does not name goes at the end of a column with room, so nothing is out of
+  reach. At first only MODEL and SURFACE were laid out so, and in another order; since
+  Section 3.67 every tab of a design is.
 - **The tool picker is a room window.** It opens just in front of the arc (4 cm nearer than its
   nearest card, but no nearer the eyes than 25 cm), its bottom edge a little under the row's
   middle, facing the eyes. Before, it opened at eye level, 0.55 m from the head toward the arc.
@@ -1595,7 +1610,7 @@ choice row; the left stick is the menu's only while a ray is on its window; and 
   0.72).
 - **Icons in their tools' colours**: Section 3.4.
 
-**Tested:** `the_model_and_surface_arcs_are_laid_out_by_use_and_hold_every_tool` and
+**Tested:** `every_tabs_arc_is_laid_out_by_use_and_holds_every_tool` and
 `a_preset_taken_in_the_arc_is_the_arc_that_opens_from_then_on` (`vr_tools_tests.rs`),
 `letting_go_on_a_preset_chooses_it_and_starts_nothing` (`crates/vr-ui/src/lib.rs`), and two
 tests in `tool_picker.rs` (where the window opens, and the margin round its controls).
@@ -2771,6 +2786,846 @@ Cancel); `belt_open_asks_the_file_window_and_the_design_chosen_there_opens` and
 `solidcraft-ui-egui`, `solidcraft-headset` and `solidcraft`); none run yet (the run was stopped
 at the end of the session). No headset build yet; not tried on a headset.
 
+### 3.63 Passthrough by taking the glasses off: an area on the head, and a little headset that shows it (2026-12-21)
+
+Asked for: the real room turned on and off as glasses are taken off, by an area beside the head
+(a ball whose place and size can be changed) that a hand closes on and pulls out of, and a very
+simple headset model in front of the user, with that area on it and a dot for each controller,
+to see and try it with. It is meant for the user's other applications too, so the gesture itself
+knows nothing of this app.
+
+The gesture there was (Section 3.12) armed on the right grip anywhere within 0.30 m of the head
+and counted 0.12 m farther away: two constants nobody could see or change in the headset.
+
+- **The area** (`crates/vr/src/pull_off.rs`, `Zone`): a ball fixed to the head, its middle given
+  from the middle of the eyes in the head's own directions (`Head::of` makes the frame from the
+  two eyes; `Head::local`), 0.115 m to the hand's side, 0.015 m below, 0.055 m forward, 0.065 m in
+  radius (the numbers the user set on the headset, 2026-12-21; the first build had 0.14, 0, 0.03
+  and 0.10, with a pull of 0.06).
+  The left hand's is the right's mirrored (`BOTH_HANDS`, on).
+- **The gesture** (`PullOff::step`): the button going on with the hand inside its area arms it
+  (the hand holding and touching nothing, the other hand not grabbing something of its own); it
+  counts once the hand is more than the radius and `PULL` (0.015 m) from the area's middle; let
+  go before, or the other hand's grab, gives it up. Both hands may take hold, in one frame or
+  one after the other: the first to pull out counts, once, and the other is spent with it. The
+  button is the grip, the trigger or either (`BUTTON`, the grip; the trigger is the one the
+  control mode gives, so in mode B the lower button). A free hand coming into the area is felt,
+  very lightly (`FEEL_ZONE`, `ENTERED`), with 15 mm of give at the edge (`LEAVE`).
+- **In the frame** (`crates/vr-ui/src/pull_off.rs`): `step` runs it for both hands in the
+  stage it had (before anything else reads the controllers), `Gesture::read` is the part with
+  no session in it, `hand_holds` is `right_holds` for either hand. A button the gesture holds
+  reads let go to the rest of the frame.
+- **The little headset** (`crates/vr/src/headset_mini.rs`): the head's surroundings made small,
+  a point `p` of the room drawn at `stand + (p − head) × size` (0.35). It stands 0.45 m in front
+  of the head the way it faces, level, 0.14 m below the eyes, and eases back there as the head
+  turns (`Stand`). The model is made in code: a visor with three dark marks, a face pad, a strap
+  round the back and one over the top. Each hand's area and the ball its pull counts at are
+  glass balls (clear in the middle, darker toward the silhouette); a dot stands where each hand
+  is. The area is lit in the VR accent with a hand in it, more when held, and flashes for 0.45 s
+  as the room changes. At most 7,200 vertices, only while it shows.
+- **How it is drawn** (`crates/vr-ui/src/lib.rs`): its triangles go last into the marks' buffer
+  (`MARK_VERTICES` grew by `headset_mini::MAX_VERTICES`) and are drawn after everything but the
+  lasers, by two new pipelines on the marks' shader (`vs_mark_near`: the depth squeezed into the
+  nearest hundredth, so it is in front of the model and the windows while its own parts still
+  hide one another): `marks_near` for the solid triangles, writing depth, then
+  `marks_near_glass` for the see-through ones, writing none.
+- **Where it shows and is set** (`context_menu.rs`, `Context::Headset`, "Headset gesture"): the
+  little headset shows while the settings menu is on that page (`on_headset`), or always with
+  `MINI_STAYS`. The page opens from the menu's list, or by the menu button with the right hand
+  in its area (`Around::at_head`). Its rows: `solidcraft_vr::pull_off::ZONE_SIDE`, `ZONE_UP`,
+  `ZONE_FORWARD`, `ZONE_RADIUS`, `PULL`, `BUTTON`, `BOTH_HANDS`, `FEEL_ZONE`, and
+  `solidcraft_vr::headset_mini::MINI_SCALE`, `MINI_AHEAD`, `MINI_BELOW`, `MINI_STAYS`.
+- **Control layout** (`control_layout.rs`): "Beside the headset + grip (or trigger): pull out:
+  show or hide the room", for the hands that have an area (`State::headset_hands`,
+  `headset_grip`, `headset_trigger`), not for a hand whose ray is on a window.
+- **`vr.state`**: `pull_off` is now `button`, `both_hands`, `area` (`side_m`, `up_m`,
+  `forward_m`, `radius_m`, `pull_m`), `hands` (left first: `state`, `inside`, `away_m`,
+  `holds_button`) and `little_headset`. `armed_at_m`, `distance_m`, `holds_grip` and `reach_m`
+  are gone.
+
+**Changed for the user:** the grip no longer arms anywhere within 0.30 m of the head, only in
+the area; the left hand takes part; a tick is felt on coming into the area.
+
+**Files:** `crates/vr/src/pull_off.rs` (rewritten), `crates/vr/src/headset_mini.rs` (new),
+`crates/vr/src/lib.rs`, `crates/vr-ui/src/pull_off.rs` (rewritten),
+`crates/vr-ui/src/context_menu.rs`, `crates/vr-ui/src/control_layout.rs`,
+`crates/vr-ui/src/lib.rs`, strings in `assets/locales/pending/vr-pull-off.json` (English only:
+the other languages are owed), `docs/vr.md`. No file outside the fork's own.
+
+**Tested:** the compile check and the headset build (no warnings), installed on the headset
+2026-12-21. Run: the 17 tests of `solidcraft_vr::pull_off` and `solidcraft_vr::headset_mini`
+(the gesture's rules, the head's frame, the little headset's triangles, their winding and
+count, hostile numbers), and in `solidcraft-vr-ui` the 5 of `pull_off`, the 4 of
+`control_layout` (with the new `the_pull_the_headset_off_gestures_uses`),
+`every_row_names_a_tuned_number_once_and_starts_in_its_range` and
+`the_belt_and_the_windows_move_from_the_start_with_the_other_ray_on_the_model`: all pass. No
+other test was run. **On the headset:** the user tried it on 2026-12-21, set the area and the pull
+there, and asked for those numbers as the defaults; the tests above were run again with them.
+What else they found (the tracking beside the headset, how the little headset looks) is not
+written down yet.
+
+### 3.64 The headset's own speech recogniser first, the app's own behind it (2026-12-30)
+
+Asked for: Meta now has a speech-to-text of its own on the headset. Find how to bring it into
+the app's speech well, and where it cannot be used, fall back to the recogniser the app had
+(Section 3.18). The owner's other headset app uses it already and was the guide for how it
+behaves; this app's code is its own.
+
+**What Meta's recogniser is.** No Meta SDK and nothing in OpenXR: Android's standard
+`android.speech.SpeechRecognizer`, which Horizon OS implements from version 210. It has two
+doors. The ordinary one may send the sound to a server when the headset is online. The other,
+`createOnDeviceSpeechRecognizer`, is documented not to: this app uses that one only, after
+`isOnDeviceRecognitionAvailable` said yes. It is English only, gives live text while one
+speaks, and runs one session on the whole headset at a time. It takes the microphone itself
+unless it is handed the sound, which this app does (below).
+Android hands its events to a Java interface, so a native app needs one small Java class.
+
+- **Which recogniser hears** (`apps/solidcraft-headset/src/speech.rs`, `ears::run`): chosen anew
+  at each opening of the microphone. The headset's own where the headset has it, it is wanted
+  (`SYSTEM_SPEECH`, on) and it did not give up lately; else the app's own. When the headset's
+  gives up while the microphone is still held, the app's own opens for the rest of that hold.
+  After a give-up the app's own stands in for `SYSTEM_RETRY_SECONDS` (60 s), twice as long with
+  each give-up in a row, an hour at most (`LONGEST_WAIT`); one opening that ends well resets it.
+  Where no recogniser of the app's own can hear (no model on the headset, the usual case off a
+  development headset), there is no such wait: the headset's is tried again at the next
+  opening. The frames see no difference: the same `Speech` (the words so far, whether they are
+  settled, which opening, the level).
+- **The microphone is the app's** (`apps/solidcraft-headset/src/speech/microphone.rs`, the
+  capture that was in `own.rs`, now for both recognisers). Left to open the microphone itself,
+  the service plays a sound of its own each time it takes the microphone and each time it lets
+  go (the owner, on the first try: "i dont like the open and close noise"; the log of that try
+  shows the service adding a sound source of its own twice per opening, and none in any
+  session that was fed a file). Android's interface has no switch for it. So the app opens the
+  microphone as it always did, brings its sound to the one rate the service takes
+  (`system_speech::ToRate`: a low-pass, then 16 kHz, piece by piece) and hands it over through
+  the service's own way in for sound that is not the microphone's (`System::hand_over`, the
+  Java class's `feed`, a pipe). What comes while a session starts, or between two, is kept
+  (1.5 s at most) and handed to the next, so the first word is not cut. The microphone closes
+  when the service is told to stop; silence is handed over until the last words are there.
+  `SYSTEM_OWN_MICROPHONE` (on) switches it; off, or where the app's microphone does not open,
+  the service opens the microphone itself, sounds and all. `SYSTEM_MICROPHONE_GAIN` (1) hands
+  the sound over louder or quieter.
+- **Openings in a row.** The headset's recogniser hears only once a session
+  starts, and its last words come a moment after the close. So an opening that was closed again
+  before the thread got to it is passed over (nobody heard it: the pointer swept over several
+  values), and with the microphone wanted again the last words of the opening before are waited
+  for 0.6 s after its close at most (`HURRY`), then what was shown is settled.
+- **The rules** (`crates/vr/src/system_speech.rs`, no Android in it): `parse` reads the Java
+  class's lines as events; `Talk` carries one opening over as many of the service's sessions as
+  it takes. What the service does, as the other app measured it on Horizon OS 210 and as this
+  one did with recordings (below), and what `Talk` does about it:
+  - over a pause (0.2 to 0.5 s after the last word) the session goes on but the service forgets
+    the words (its text empties, and its final text is only what came after): the words are
+    settled when the text empties;
+  - a session ends by itself (after 60 s, or in silence): the next follows while the microphone
+    is held; "no match" and "speech timeout" are silence, no failure;
+  - a session that ends after such a pause, or in silence, mostly ends with words nobody said
+    ("Hey, Meta.", "N.", "Hi."), never shown as live words before: a final text counts only
+    after live words of its own piece (`Guard`, `SYSTEM_NEED_LIVE`, on);
+  - the live words come about a second behind the voice, so a size said and let go at once has
+    none: its final text (what was said, some 0.1 s after the stop) looks like a made-up one.
+    A final text that holds what the app acts on counts without live words (`meant`: a size as
+    `spoken::sizes` reads one, in digits or words, or a relation's name as it is written). The
+    cost that is left: another short word in a hold of under about a second may be left out
+    with the made-up ones (since Section 3.66 it counts as a tool's name while the tool arc
+    listens for one). `SYSTEM_VOICE_DB` lets any such text count when the service's own
+    level reached a set loudness; it is off (100 dB), the service having given no level;
+  - the end of the last word is still on its way when the button comes up: the service is told
+    to stop 0.15 s after (`TAIL`); with no final text 5 s after, what was shown last is kept;
+  - three failures in a row, a missing permission, a missing language, or no event of the
+    service 4 s after a session's start (`SIGN_WITHIN`): it gives up (`Talk::is_hopeless`). An
+    error that comes after the microphone was asked to close is not counted (a click stops a
+    session before the service is ready);
+  - the events carry no session's number: the Java class writes "started" as it starts a
+    session, and what comes before that is dropped as the session before's. A session that
+    failed is cancelled before the next one starts, so the service does not refuse that as busy.
+  `tidy` takes the full stop and the like off a text's end and keeps a decimal point. The words
+  are read as sizes by the rules there were (`spoken.rs`), which read digits and number words.
+- **The Java class** (`apps/solidcraft-headset/android/java/…/OnDeviceSpeech.java`, the app's
+  only one): makes the on-device recogniser, posts every call to the main thread as Android
+  asks, and queues the listener's events as lines the speech thread takes (`poll`). It asks for
+  dictation or search style (`SYSTEM_FREE_FORM`, dictation) and can tell the service the app's
+  own words (`SYSTEM_OWN_WORDS`, off: untried). It never asks for the ordinary recogniser.
+- **Its native end** (`apps/solidcraft-headset/src/speech/system.rs`): finds the class through
+  the activity's class loader, calls it over JNI (the crate `jni`, which the activity crate
+  brings anyway), steps `Talk` every 20 ms while the headset's recogniser has the microphone,
+  and writes one line for each opening to the log (the words in a development build, only
+  their length in the store's). A Java exception is caught there and is a failed call, no
+  crash.
+- **The app's own recogniser** (`apps/solidcraft-headset/src/speech/own.rs`): the code of
+  Section 3.18, moved, behaving as before. Its model is loaded at the start only where it is
+  the only one; else while the thread idles, once it is the one that will hear next (the
+  headset's switched off, or given up); else when it is first needed (some seconds, during
+  which the microphone's sound gathers and nothing is lost).
+- **The level** the belt's microphone shows: with the app's microphone it is that
+  microphone's own, as it was before this entry (the loudness of the voice, at once). Only
+  where the service has the microphone is it the service's: Android lets it give a level in
+  decibels on its own scale; `system_speech::level` puts that between the frames' "none" and
+  "full" (`SYSTEM_LEVEL_QUIET_DB` 0.5, `SYSTEM_LEVEL_LOUD_DB` 8: on the owner's first try a
+  quiet room read 0.0 and a voice up to 5.7), and gives no level at all at the quiet end and
+  below, since the frames take any level over their least as a voice (`SpokenSizes::spoke`,
+  which keeps a held trigger from dragging). Fed a test file the service gives no level (not
+  one reading in over 160 sessions), so there live words that grew are a voice: for 0.5 s
+  after each the level is a set one (`WORDS_LEVEL`, `WORDS_LEVEL_SECONDS` in `system.rs`).
+  Asked to close, and between two sessions, the level is none.
+- **In the frames** (`crates/vr-ui/src/spoken_sizes.rs`): what the microphone was opened on
+  (`aim`) now belongs to its opening (`aim_from`, `aim_before`). The headset's recogniser gives
+  its last words up to 0.6 s after the close; with the microphone opened again on another
+  dimension by then, those words changed that one. They are the first one's now.
+- **The permission:** with the headset's recogniser there and no microphone permission yet, the
+  app has the headset ask its own question at the start (`OnDeviceSpeech.ask`). Before, the
+  permission could only be given over adb or in the headset's settings.
+- **The settings menu** (`context_menu.rs`, with the quick-speak rows): "Speech: the headset's
+  own recogniser first (off: the app's own)", "…silent microphone (off: it opens it itself,
+  with its sounds)", "…how loud it gets the microphone (times)", "…drop words it never showed
+  while you spoke", "…write as dictation (off: as a search)", "…tell it this app's words". Each
+  takes effect at the next opening of the microphone.
+- **Test files in place of the microphone** (`apps/solidcraft-headset/src/speech/clips.rs`,
+  never in the store's package): `.wav` files (one channel, 16 bit, 16 kHz: the service takes
+  nothing else) pushed to `files/speech/input` are heard at the app's start by the headset's
+  recogniser, handed over at the pace of speech by the same code that hands the microphone's
+  sound over (Android's `EXTRA_AUDIO_SOURCE`), and read by the app's own; a line each in
+  the log and in `input/heard.tsv` (the words, what the guard left out, the timing, the levels),
+  and every event of the service with its time in `input/events.tsv`. The "button" comes up
+  0.5 s after each file's end, or as many seconds as `input/hold.txt` says. The microphone
+  stays closed. The folder is not read again while `heard.tsv` is in it. The app must stay in
+  front for it: Android counts a session as a use of the microphone even when it is fed a
+  file, and refuses that to an app that is not the one in front (error 9, "insufficient
+  permissions"). An unworn headset in a dim room loses tracking, the boundary's dialog comes
+  in front, and every file after it fails so: for such a run the boundary is paused over adb
+  (`setprop debug.oculus.guardian_pause 1`) and set back after.
+- **The build** (`xtask/src/headset.rs`, Section 3.13): compiles the class, packs it as
+  `classes.dex`, turns on the app's new `speech-system` feature and writes
+  `android:hasCode="true"` into the packed manifest; without a JDK the package is built without
+  the class and behaves as before. The two features can be built alone: a package with only the
+  headset's recogniser needs no libraries and no model (it has the microphone's crate, `cpal`,
+  which `speech-system` now brings too).
+- **The manifest:** `<queries>` names `android.speech.RecognitionService` (without it the app
+  cannot see the service); the comment on `RECORD_AUDIO` says who reads the sound now.
+
+**Measured** (2026-12-30, a Quest 3 on Horizon OS 210, recordings in the microphone's place
+through the test-file mode above; synthetic voices, no real one):
+
+- The class loads and finds the recogniser in 24 ms. A session is ready 10 to 50 ms after its
+  start and tells "speech began" at 0.41 s whatever the sound. The first live words come 0.7
+  to 1.4 s after the start (1.0 s on average, a lone short word last) and are written anew as
+  they grow ("One." → "One and." → "1 1/2." → "1 1/2 inches.").
+- The button up right after the words (0.05 and 0.25 s after the file's end): the final text
+  is the words, 25 to 200 ms after the stop, also where no live words were shown yet. 64
+  recordings so; each came out word for word as it did with the button up later.
+- The button up 0.5 s after the words: the service has paused and forgotten them by then, and
+  the final text was made up in 77 of 94 such sessions ("N." or "Hey, Meta."), as it was in
+  all six silent ones ("Hey, Meta.", "Hey.", "Hi."). None got through, and the words shown
+  before were kept.
+- Right shapes drawn from its words (30 recordings of the 24 test phrases, through the ignored
+  test `spoken_sizes_simulation`): 28, and 28 from the app's own recogniser on the same
+  files. Its two misses: "radius ten six sides" as "Radius 106 sides", "fifty millimetres at
+  thirty degrees" as "15 millimeters at 30°" (the app's own heard fifteen too).
+- 64 more recordings (thousands, decimals, parts of one, feet, degrees, lone numbers, the
+  relations' names, two command sentences; two voices): 63 written right, a lone "eight" in
+  one voice never heard. The lone numbers and the relations' names fed again with the button
+  up at once: the same.
+- How it writes: digits ("33 by 20", "1200 millimeters", "0.5", ".25 inches", "2 1/4 inches",
+  "45°", "Minus 5"), no thousands comma; a number under ten that starts the text as a word
+  ("Five", "Two inches by 4 inches", "Three quarters of an inch"); "width" as "With"; a
+  capital first, a full stop last; "Extrude" and "plane" right, where the app's own writes
+  EXTREWED and PLAIN. The size reader took all of it as it was (lines added to its tests).
+- No level reading and no confidence in any session.
+- The owner's first try with the microphone (the service still opening it itself; seven
+  openings in the log): "it works better"; the service's level came then, 0.0 dB in a quiet
+  room and up to 5.7 with a voice; and the service added a sound source of its own twice an
+  opening, fourteen in all: the noise at every opening and close.
+- After that, with the sound handed over by the app (`feed`): the 41 recordings of two of the
+  runs above again, word for word the same, the same made-up texts left out, no sound source
+  added by the service, no piece dropped.
+
+**Tested:** on the PC the 13 tests of the rules (one for `ToRate`: a tone at 48, 44.1 and
+16 kHz, whole and in pieces), the size reader's tests, one in `spoken_sizes.rs`, one in
+`xtask`, the settings menu's guard; the app compiles with each combination of its speech
+features. On the headset what is above. Not tried by anybody yet: the app's microphone handed
+to the service with a real voice (the capture is the one the app's own recogniser always
+used; the hand-over was tried with recordings only), whether its loudness suits the service
+(`SYSTEM_MICROPHONE_GAIN`), the permission question, the app's own recogniser taking over in
+the middle of a hold, the settings rows. The full test suite and the lints were not run.
+
+**Changed for the user:** on a headset with Horizon OS 210 or later the words come from Meta's
+recogniser: they show about a second after they are said, sizes are written in digits, and
+there is no model to wait for. A size said and let go at once lands a moment after the
+release without having been shown. The microphone opens and closes without a sound, and the
+belt's microphone moves with the voice as before. On any other headset, with the first row
+off, or when Meta's fails: as before. What is said is still read on the headset. It now passes through a part of the
+headset's own system, whose records the app cannot see; the app itself sends it nowhere and
+keeps none of it.
+
+**Files:** `crates/vr/src/system_speech.rs` (new), `crates/vr/src/lib.rs`,
+`crates/vr/src/spoken.rs` (test lines only),
+`apps/solidcraft-headset/src/speech.rs` (rewritten), `apps/solidcraft-headset/src/speech/`
+(new: `system.rs`, `own.rs`, `microphone.rs`, `clips.rs`, and `no_system.rs`, `no_own.rs` for
+a build without one of the two), `apps/solidcraft-headset/android/java/` (new: the class),
+`apps/solidcraft-headset/android/AndroidManifest.xml`, `apps/solidcraft-headset/Cargo.toml`,
+`apps/solidcraft-headset/src/android.rs`, `apps/solidcraft-headset/src/lib.rs`,
+`xtask/src/headset.rs`, `crates/vr-ui/src/context_menu.rs`, `crates/vr-ui/src/spoken_sizes.rs`,
+strings in
+`assets/locales/pending/vr-system-speech.json` (English only: the other languages are owed),
+`crates/vr-ui/AGENTS.md`, `docs/vr.md`. Of upstream's own files only `Cargo.lock` (two lines,
+Section 2). Where this is behind upstream's rules: Section 5, item 15.
+
+### 3.65 The 3D tool icons redrawn (2026-12-31)
+
+Asked for: review every 3D model of the menus' icons and redraw them "to make logical sense in
+3D", with some freedom to redesign what works better in 3D, the 2D icons as the reference; the
+depth of an icon's space need not be filled, since it is read from the front. Then: put the
+new ones in and take the old ones out.
+
+**What changed.** Of the 375 icons, 349 are redrawn and 26 kept (the six the owner had approved
+among them). A redrawn icon is the thing itself in space: parts rest on, pass through or hold
+each other, there is no tile behind it, and marks that only point something out (arrows,
+dimension lines, dashes) are slim and lie in the plane of what they point at. Some signs
+changed outright where the old one said little in 3D: a spirit level and a plumb bob for
+Horizontal and Vertical, a pin on a base for Fix, a drilled block cut in half for Section, a
+faceted ball with its net for the mesh tools. `assets/Icons-3D/sculpted/review.md` has the
+verdict on every icon.
+
+**The set.** 882 GLB parts and `icons.json`: the same 414 ids with the same aliases, so no
+code and no icon assignment changed. 109 part files of the old set are gone (an icon has other
+colour parts now), 100 are new. 28 to 1,492 triangles an icon, 291,500 in all (the old set:
+230,356), in 10.1 MB (the old: 14.6 MB). The app's reader (`crates/vr/src/icon_models.rs`)
+reads all 414 ids of it, none left out, each of unit size about its middle.
+
+**Taken out of the folder:** the old exports and Blender sources, the old per-icon pictures,
+review sheets and review workbook, the all-icons Blender grid, the gallery page and the
+reports that measured the old models (`glb-audit.json`, `mesh-report.json`,
+`native-audit.json`, `latest-five.png`). `catalog.json` and `aliases.json` stay: they are the
+table of ids and families (the sizes and triangle counts in `catalog.json` are the old set's).
+
+**Not done:** the scripts that draw the models are not in the repository yet (they read the
+old set from this folder and must be changed first). The attribution rows cover every file of
+the folder as it is now; `cargo xtask assets` was not run.
+
+**Tested:** the set read by the app's reader on the PC (a scratch program calling `load`). The
+one test that reads the set bounds an icon's triangles at 1,500 now (was 1,440) and was not
+run. Not yet seen in the headset by anybody.
+
+**Changed for the user:** every menu that shows 3D icons (the tool arc, the tool picker, the
+tool ring, the tool in hand) shows the new models.
+
+**Files:** `assets/Icons-3D/sculpted/` (`exports/`, `source/`, `review/`, `review.md`,
+`validation.json`, `README.md`, `attribution-rows.md`; files removed as above),
+`attribution/pending/sculpted-vr-tool-icons.md`, `crates/vr/src/icon_models.rs` (a test's
+bound and a comment).
+
+### 3.66 A tool called by its name, and a value said to a tool's handle (2026-12-31)
+
+Asked for: say a tool's name while the tool arc is held open, and that tool opens with a card
+that shows its 3D icon and says what it does; and with a tool running, point at one of its
+handles, hold A, say a value, and the handle takes it.
+
+**A tool called by its name.** Outside a sketch, the right A held opens the tool arc as before.
+After 0.12 s of holding (`CALL_AFTER`) the microphone opens too. Say "extrude", "open the fillet
+tool" or "what does draft do": the arc closes, the tool starts as if it had been taken from the
+arc (what the hand was on when the arc opened is selected first), and a card opens: the tool's 3D
+icon, its name, and up to five lines of its help. A tool that cannot start is not started, and
+its card gives the reason.
+
+- *The card is never in the way.* It stands 6 cm over where the arc's row was (`CARD_LIFT`), in
+  the row's own plane, so clear of the ray that called it, and it takes no ray: what is behind it
+  is pointed at and pressed through it. A Select press with the ray not on it closes it and does
+  its ordinary work; "close" closes it (and the arc) and starts nothing; it goes by itself 4 s
+  after its tool has ended.
+
+- *The names* (`vr_tool_call::callable`) are those of the tools the arc can offer
+  (`arc_catalog`, 373 with an empty design): their labels in the app's language, each side of a
+  slash, and a short table of other English words (`OTHER_WORDS`: "round" for Fillet). Commands
+  the arc does not offer (Undo, Save, the views, the select commands) cannot be called. Of
+  several tools with one name: one that can start, then one on the open arc, then the one whose
+  own name it is.
+- *Words to a name* (`crates/vr/src/tool_words.rs`, rules only, no model), in this order: the
+  name with what is said around it; the same without word endings; the same with what
+  recognisers are known to mishear put right (below); several words that sound all but the same
+  as a name; a name of two words or more among at most two other words for each of its own; the
+  name that sounds nearest, if it is near and clearly nearer than the next (`sounding`). A name
+  of *one* word counts only by itself or with what is said around names (`BEFORE`, `AFTER`,
+  `LITTLE`, to which "add", "draw" and "too", as "tool" is often heard, were added), or after
+  another name taken back ("the extrude, no, revolve"): "cut it out", "no point" and "hold the
+  line" start nothing. Only the first of these ways acts while speech goes on, and a name that
+  begins a longer one ("point") waits; the rest wait for the pause. A name said after a pause
+  counts though talk came before it.
+- *What recognisers mishear* (`crates/vr/src/misheard.rs`), asked for by the owner: "Fill it" is
+  Fillet, "Taurus" Torus, "Play a long path" Plane Along Path. A table of data, 91 words and 35
+  whole names, from the measured mishearings the voice tests' `make_mishearings.py` counts into
+  `mishearings-words.tsv` and `mishearings-phrases.tsv`: every row the headset's own recogniser
+  made, and of the others those seen in two files or more. A row can be added with no other
+  change. Left out: words people say while they think ("well" for Weld, "oh" for ball, "second"
+  for Thicken: a pause after one would start a tool), small words and numbers, what is already
+  another tool's name as heard ("a line" for Align, "make point" for Midpoint, "lips" for
+  Ellipse), and what was heard for two tools. The table is used only where
+  a name and what is said around it is all that was heard: among other words "hang on a second"
+  and "hold on" would start tools. A test holds every row against the app's own names.
+- *One short word* ("plane", "ball", "arc") often comes from the headset's recogniser as a
+  final text it never showed while it was said, as do the words it makes up in silence ("N." 124
+  times in 624 recordings), and its guard (Section 3.64, `SYSTEM_NEED_LIVE`) left both out. Now
+  such a text is handed on marked as doubted (`spoken::Trust`, in place of the channel's settled
+  or not), except the ones known to be made up (`MADE_UP`). Where sizes or relations are
+  listened for it is still nothing said; the tool arc takes it only where it is exactly a tool's
+  name, another word for one, "close", or a row of the table above (`Names::read_surely`). The
+  settings row's words say so.
+- *"Access" is Axis, a choice the owner can reverse.* Three of four voices' "axis" came from the
+  headset's recogniser as "Access", the short name of Accessibility Analysis. While tool names
+  are listened for, that tool no longer answers to the short name (`vr_tool_call::NOT_CALLED`),
+  only to "Accessibility Analysis", and "access" is a row of the table above for Axis. To
+  reverse it, take the line out of `NOT_CALLED` and the row out of `misheard.rs`.
+- *The button let go in the middle of a name*: with no voice heard, letting go takes the item
+  under the hand at once, as ever. With one, the arc closes and the words decide, whether the
+  hand moved or not. The wait ends as soon as the recogniser is done with what it had heard (the
+  speech thread then sends an empty settled text), or after 1.5 s at most (`CALL_SAID_SECONDS`).
+  If no tool was named, the item that was under the hand starts after all, unless something else
+  goes on by then (`Left`); if there was none, "No tool's name heard" stands where the row was.
+
+**A value said to a handle.** With a tool running and the right ray on one of its handles (an
+arrow or an outline), A held longer than 0.3 s (`VALUE_HOLD_SECONDS`, its own time, not the
+sketch's microphone hold) opens the microphone: "thirty five", "minus one degree". The value is
+written into the tool's field as if typed, in the field's own unit where the words name none. A
+let go sooner stays OK. The same hold works with the ray on a number of the tools window, where
+"Change numbers by moving the hand" is on (not on an empty field, and not in the Options window).
+A size of the wrong kind (degrees for a distance) and a field that holds a formula are refused,
+with the words the sketch's dimensions use. "mil" and "mill" are millimetres now, everywhere a
+size is said.
+
+- *It shows that it listens*: a long soft pulse (`LISTENS`) that is not the confirm's click, and
+  "Say a value" over the place the ray was on, then the words as they are heard (`VoiceLine`).
+- *The last size said in a hold wins* (`spoken::last_size`): "make this one fifty" is 50, "ten,
+  no, twelve" is 12. The sketch's dimensions and curves follow the same rule, so a size said a
+  second time in one hold now replaces the first there too.
+- *"Radius" and "diameter"* said with the size are converted where the field is known to hold the
+  other one: "diameter twenty" on a radius writes 10. It is known only from the last word of the
+  field's own label in the dialog, "Radius", "Diameter" or "Ø" (`vr_handles::Round`): the
+  fillet's radius, Cylinder, Sphere, Cone, Coil, Torus, Pipe, Hole with its counterbore and
+  countersink, bend radii, thread, pulley and spline sizes. Not known, and so written as said: a
+  fillet by chord length, "Distance", and labels shown in another language than English.
+- *Nothing else loses its A*: the hold is not taken while the Browser menu is open, while the
+  unsaved-changes question stands, while A deletes, or while the arc, the section plane or a
+  number held in the hand has it.
+- *The microphone closes* when A is let go, and also when the tool is cancelled or ends, or
+  another starts, with A still held; the hold then does nothing until A goes up. It stays open
+  while the ray drifts off the handle.
+
+**The microphone and the headset coming off.** `Vr::hush` closes it, wherever it was opened from,
+as soon as the session stops being shown or ends (`let_go`, `shut_down`) and at each place where
+`Vr::step` leaves early with the session kept (no graphics device yet, no frame to draw).
+
+**Control mode B** swaps the right trigger and the right A: there the right trigger does what A
+does above, and A is Select.
+
+**Switches** (the headset's settings, under the relations' group): `tool_call::ARC_LISTENS`,
+`CALL_AFTER`, `CALL_SAID_SECONDS`, `tool_card::CARD_SHOWS`, `CARD_STAYS`, `CARD_WIDTH`,
+`CARD_LIFT`, `CARD_ICON`, `CARD_ICON_LIFT`, `control_mode::HANDLE_SPEAKS`, `VALUE_HOLD_SECONDS`.
+
+**Measured on the PC,** on the texts recognisers made of the test recordings, for the tools the
+arc offers. The headset's own recogniser: tool names 351 of 352, in a sentence 104 of 104, other
+words 100 of 100, "close" 16 of 16. The app's own on the headset: 349 of 352, 97 of 104, 99 of
+100, 16 of 16. A desktop one of the same family: 1,713 of 1,782, 273 of 312, 285 of 300, 47 of
+48. The stricter rule for names of one word costs 2 of the 104 and 11 of the 312 in a sentence.
+The recordings that name nothing (32, 32 and 96) called nothing, nor did 30 sentences of everyday
+talk, and of 56 short everyday phrases only "draw the line" starts a tool. The table was made
+from these same recordings, so these figures flatter it. Measured only before that stricter rule:
+23 of the desktop's 1,782 started another tool; and on recordings the table had not been made
+from, 197 of 208 names by the headset's recogniser, and the rules without the table 1,335 of
+1,430 by the desktop's.
+
+**Known and left:** Align heard as "a line" starts Line. "Five more", "two less" and "half" are
+read as the plain sizes 5, 2 and 0.5, and "double" as nothing. A minus misheard ("mine is two
+point five") is lost. A value said to a handle is not held to the limits a pull has: an
+impossible one shows the tool's own error, as typing it does.
+
+**Tested:** the compile check, and on the PC the tests of the changed modules: `solidcraft-vr`
+(`tool_words`, `misheard`, `spoken`, `system_speech`) 40 passed; in `solidcraft-vr-ui` those of
+the changed modules and the tool arc's passed; `vr_handles` in `solidcraft-ui-egui` 14 passed, 1
+failed. The expectations of two older tests were brought in line: a new extrude's taper reads
+"0°", not "0 deg", as the dialog wrote it before this change already. The one that fails,
+`extrude_then_a_face_stands_the_arrow_on_the_faces_middle`, fails before it reaches anything
+changed here: after the ray's click on the block's top face, Extrude's field does not hold that
+face alone; its cause was not looked for. Older failures seen beside them and left: 13 tests of
+the Browser menu (most expect it to open on another section than it does) and one that counts the
+belt's boards. Sizes said, read from the headset's own recogniser's texts: 324 of 324 right; from
+the app's own: 320 (the same whether the first or the last size counts). The speech thread, which
+is only there on Android, was compiled by building the headset package (not installed).
+
+**Not tried by anybody:** all of it on a headset: the microphone's timing, the card's place and
+size, the hold on a handle, its pulse and its line, the wait after the button is let go, both
+control modes, and the microphone closing as the headset comes off.
+
+**Changed for the user:** the right A held outside a sketch also listens. With a tool running
+and the ray on a handle or a number, A confirms the tool as it is let go, no longer as it goes
+down, and only if let go within 0.3 s: held longer it listens and confirms nothing (off the
+handles, or with speech or `HANDLE_SPEAKS` off, as before). In a sketch the last size said in a
+hold is the one taken, not the first. Two lines more in the Control layout view.
+
+**Files:** new `crates/vr/src/tool_words.rs`, `crates/vr/src/misheard.rs`,
+`crates/ui-egui/src/vr_tool_call.rs`, `crates/vr-ui/src/tool_call.rs`,
+`crates/vr-ui/src/tool_card.rs`, `assets/locales/pending/vr-tool-call.json`. Changed:
+`crates/vr/src/lib.rs`, `spoken.rs`; `crates/ui-egui/src/lib.rs` (one module line, Section 2),
+`vr_tools.rs` (`catalog_ids`), `vr_handles.rs` (`say`, `in_unit`, `Round`), `vr_handles_tests.rs`;
+`crates/vr-ui/src/lib.rs`, `spoken_sizes.rs`, `handles.rs`, `number_scrub.rs`, `panel.rs`,
+`control_mode.rs`, `control_layout.rs`, `context_menu.rs`, `remote.rs`, `sign.rs`; for the doubted
+words `crates/vr/src/system_speech.rs`, `apps/solidcraft-headset/src/speech.rs`,
+`speech/system.rs`, `speech/no_system.rs`, `assets/locales/pending/vr-system-speech.json`;
+`crates/vr-ui/AGENTS.md`.
+
+### 3.67 The tool arc by kind of work (2026-12-31)
+
+Asked for: the tools of the menu that opens when A is held outside a sketch, in a logical order
+and in categories. A study of every arc came first; the layouts are the ones it proposed.
+
+**What was wrong.** One kind of work was spread over the row: in MODEL's arc the tools for a face
+stood in four places, the ready shapes in three, and a plane 11 places from the sketch made on
+it. The arcs made from the ribbon drew the same tools at several neighbours (ASSEMBLE 149 cards
+for 32 tools). The All preset lacked 104 of 272 tools, all that only INSERT, MANAGE and VIEW have
+among them, because its row was full before their turn.
+
+**The rule.** Each item of a row is one kind of work, and its row tool the one used most. Below it
+is more of the same, above it its close relative, the likeliest next to the row. A tool stands
+once in an arc.
+
+- *MODEL:* Axis and point, Plane, Sketch, Solid, Hole and joint, Edge, Face, Wall, Body, Move and
+  copy, Measure, Design. The arc opens on the sketch (`stock_home`), not on its first item: what
+  a sketch stands on is to its left, what is made from it to its right. The ready shapes (Box
+  first) stand above Extrude, the mirror and the patterns above Move.
+- *SURFACE:* Sketch, From a sketch, From a face, Fill a gap, Cut and extend, Edge, Join, Make
+  solid, Smooth and fit, Form, Mesh.
+- *SHEET METAL, WELDMENTS, ASSEMBLE, Assemble mode, INSERT, INSPECT, ANNOTATE, MANAGE and VIEW*
+  have layouts of their own now, of four to nine items. A sketch's tab, Form's and a drawing's
+  are still made from the ribbon.
+- *The All preset:* Sketch and plane, Solid, Hole and joint, Edge and face, Body, Surface, Form
+  and mesh, Sheet and frame, Assembly, Measure and note, Insert, Settings. It holds 187 of the
+  269 tools outside a sketch; the 82 it leaves to their tabs are listed in a test (`NOT_IN_ALL`),
+  so that a tool added upstream is noticed. While Form or Assemble mode is open, the tools of
+  that mode, what ends it first, take the last item's place.
+- *A hidden tab or tool:* an item whose row tool is not offered has the next of its kind in the
+  row, so the kinds keep their places (`lay`).
+
+**The kind before the name.** On MODEL's and SURFACE's arcs and a preset's, the name at the
+controller says the kind of work first: "Face · Offset Face" (`arc_kind`, `with_kind`), as a
+context's arc already says its context. The name stands alone where the two are one word, or
+would be cut (more than 48 characters: three of the construction tools).
+
+**Ways out.** Finish and Cancel of annotating and the parent of the active component are in the
+arc and the tools window only while there is something to leave, by the ribbon's own rule
+(`toolbar::panel_shown`). They stay among the tools that can be called by name and in an arc
+arranged with them (`offered_ever`).
+
+**Tools in and out of what can be called by name** (Section 3.66): none. The catalogue is the one
+it was, 373 tools with an empty design.
+
+**ANNOTATE has a preset** now; it was the one tab without. With all five places for saved presets
+in use one card is short, and VIEW's is the one left out.
+
+**Decided without the owner**, who had not answered when this was built; each can be reversed:
+1. MODEL's arc has a Measure item, with five tools of the INSPECT tab (`MODEL_GUESTS`): measuring
+   a part was a change of tab. Without it, take the item out of `MODEL_ARC` and empty the list.
+2. The whole list of every tool in one hold of A: not built. The All preset is the nearest to it.
+3. Arcs already arranged and saved in the headset stay as they are. A tab arranged before this
+   change shows that arrangement, not the new layout, until it is reset (Reset while arranging,
+   or "Reset tool arc layouts").
+4. VIEW keeps the 14 tools that set the desktop's window or need typing.
+
+**Tested:** the compile check, and on the PC: `vr_tools` in `solidcraft-ui-egui`, 27 passed and 3
+failed; in `solidcraft-vr` `tool_words` (19) and `misheard` (1) passed; in `solidcraft-vr-ui`
+the arc's, 37 passed and 2 failed, and `tool_call` (6), which holds the table of mishearings
+against the tools' names, passed. New: every tab's layout names just what its tab offers, and
+its arc holds each tool once; what All leaves out, and a mode's way out in it; the words, and the
+name with them; the ways out. The five that fail do not touch what changed here: two expect the
+XR page among the headset's Options, which `vr_options.rs` leaves out; the list of tools without
+a 3D icon (`missing-in-app.md`) was made for 346 tools and there are 373, 33 of them without; the
+belt's count of boards; the Browser menu closing the arc.
+
+**Not tried by anybody:** all of it on a headset: whether the kinds are found where they are
+looked for, and how the longer names read at the controller.
+
+**Changed for the user:** the arc of every tab of a design has another order, so a movement
+learnt on the old one leads to another tool. MODEL's opens on New Sketch as before, now the third
+from its left end. The name has the kind of work before it. Finish, Cancel and Parent come and go.
+
+**Files:** `crates/ui-egui/src/vr_tools.rs`, `vr_tools_tests.rs`, `vr_arc_contexts.rs` (which list
+an arranged context's arc may draw on); `crates/vr-ui/src/lib.rs` (`arc_label`, `with_kind`),
+`sign.rs` (`LABEL_CHARS` read there); new `assets/locales/pending/vr-arc-kinds.json` (30 words,
+English only: the other languages are owed); `docs/vr.md`, `crates/vr-ui/AGENTS.md`.
+
+### 3.68 The process ends without the libraries' clean-up (2026-12-31)
+
+**What was seen:** during a run of test recordings the headset closed the app while the
+headset's own recogniser was listening. The app ended its session and wrote what it keeps, and
+then the log held `FORTIFY: pthread_mutex_lock called on a destroyed mutex` and an abort
+(signal 6) in the thread `speech sound`, the Java thread that feeds the recogniser (3.64).
+Nothing was lost and the process's exit status was 0, but it is an abort in the headset's log.
+
+**Why:** the Android entry point ended the process with `std::process::exit`, which first runs
+the clean-up the loaded libraries registered (their static destructors) while the app's other
+threads still run. A thread that takes a lock after its owner destroyed it aborts. Any thread
+could meet this; the feeding thread did because it is busy just then.
+
+**What it does now:** `leave` in `apps/solidcraft-headset/src/android.rs` ends the process with
+`_exit`, which runs no clean-up, at both places the process ended before: after the frames'
+thread has ended, and after the wait given to a frames' thread that was still closing. What the
+app keeps is written by the frames' thread before either.
+
+**Not tried by anybody:** on a headset. The compile for Android is its only check.
+
+**Against upstream's rules:** one more `unsafe` block (with its `SAFETY` note; the app's crate
+denies `unsafe` and allows it for that one function by name), and `libc` 0.2 as the app's own
+dependency on Android. It brings no new package: the tree has it already.
+
+**Files:** `apps/solidcraft-headset/src/android.rs`, `apps/solidcraft-headset/Cargo.toml`.
+
+### 3.69 The full pull of the trigger on the model listens for a tool's name (2026-12-31)
+
+Asked for: outside a sketch, pointing at an element, the trigger pressed down past 0.98 opens the
+microphone.
+
+**What it does.** Point at a face, an edge, a corner or a part and pull the right trigger all the
+way: the element is selected as ever, and the microphone opens. Hold the pull a quarter of a second
+(`TRIGGER_CALL_HOLD`): a long soft pulse (`LISTENS`), and "Say a tool's name" over the place the ray
+was on, then the words as they are heard. Say "chamfer": Chamfer starts with that edge, and its card
+opens on the ray by the element, 60 cm from the hand at most and 6 cm over the ray. It takes no ray.
+The microphone is open until the trigger is let go; words said just before that are waited for as
+the arc's are (Section 3.66). With no tool named, only the selection is left. It is the sketch's rule,
+"a touch draws, the full pull speaks", with the same threshold (`SPOKEN_TRIGGER_FULL`). The names, the
+mishearings and "close" are the arc's; of two tools with one name, the one on the element's own arc
+(`context_arc`) is meant.
+
+- *What the tool starts with* (`vr_point::select_pressed`). An element that was selected before the
+  press is selected again together with all that was, whatever the press made of it: three edges
+  selected and the pull on one of them gives all three. An element that was not is selected alone, as
+  a press does, or with the others where the left grip was held. This happens as the tool starts, so
+  a press that calls none leaves what a press leaves.
+- *A firm click* shows, says and is felt as before: until the quarter second is over the microphone
+  is open but shown nowhere, and let go before that, what it heard is dropped unread
+  (`SpokenSizes::give_up`). Closed in the ordinary way, the headset's recogniser would first read the
+  end of it, up to 0.6 s in which the next opening, the arc's too, would have lost a word.
+- *Whose the press is* (`trigger_call.rs`). From the full pull until it is let go the press is the
+  microphone's. A lighter press does all it did.
+
+**What else the trigger does outside a sketch, and how each was settled:**
+
+1. *A drag on a flat face opens a sketch there.* A press pulled all the way no longer becomes that
+   drag; drawing on a face needs a touch short of the full pull. A drag that had begun before the
+   full pull keeps the press, and the microphone stays shut. This is what the change costs.
+2. *A finished sketch under the ray* keeps its press whole: held it opens the sketch, dragged it pulls
+   out an Extrude. No microphone there. (The full pull that opens a sketch, `SKETCH_ENTER_FULL`, is off
+   by default; the hold is what opens it.)
+3. *The hold that edits a face's feature* needs the right grip held first, and with it held the trigger
+   selects nothing: so no microphone, and the hold is as it was. A grip closed after the trigger never
+   started it.
+4. *"Select other"* by resting: its ring goes away at the full pull and the resting time starts anew.
+   What the ring had chosen is what the press is on.
+5. *A second press straight after the first* takes the whole part. Pulled all the way, a tool named
+   starts with the element, not the part.
+6. *The right A* pressed meanwhile opens no arc and accepts nothing.
+7. *A tool, a dialog, the arc, the Browser menu, the unsaved-changes question, the delete question, the
+   list of sketches, the section plane in the hand, the origin widget's plane, the belt and the
+   windows* have the trigger or an answer to wait for: no microphone. One that comes up while it is
+   open closes it, and what was said counts for nothing. So does a change of the design (Undo with
+   the left stick), after which the element may be another one.
+8. *Planes, axes and sketches* are no elements of the model: no microphone.
+
+**The microphone closes** when the trigger is let go, when a tool was named, with each of point 7, and
+as the headset comes off (`Vr::hush`).
+
+**Control mode B: not built.** There the right trigger opens the tool arc, which listens itself.
+
+**Switches** (the headset's settings, after the tool arc's): `trigger_call::TRIGGER_CALLS` (on),
+`TRIGGER_CALL_HOLD` (0.25 s).
+
+**Scripted hands** (`vr.hands`): outside a sketch their `trigger` now counts as pulled as far as given,
+so that this can be scripted (`trigger_call` in `vr.state` says where the press is). With speech on, a
+script that drags on a face with `trigger` 1 now speaks instead: give it 0.9.
+
+**Tested:** the compile check, the headset package built (not installed), and on the PC: in
+`solidcraft-vr-ui` whose the press is and when it listens (`trigger_call`, 7 tests), that a press the
+microphone took opens no sketch, "schamfer" said on the third of three edges starting Chamfer on all
+three, an opening not seen yet and one given up, the Control layout's line and the settings rows, all
+passed; in `solidcraft-ui-egui` what the tool starts with (`vr_point`) passed. The frame's own part
+(`Vr::step`) has no test. Failures seen beside them: 17 of `sketch_draw`, most of which expect Line
+in the hand where a sketch now opens with Select (that file only gained a method none of them calls),
+and `the_ray_takes_a_visible_sketchs_profile`, which expects the ray beside a sketch's outline to take
+its region where it now takes the curve. They were not run before the change; that they are older
+is read from what changed.
+
+**Not tried by anybody:** all of it on a headset. Above all: whether an ordinary click often goes past
+0.98 (each one that does opens the headset's recogniser for a moment; how it takes many short openings,
+given up at once, is not known), whether a quarter of a second is right, and how much the drag on a face is
+missed at a full pull.
+
+**Changed for the user:** the full pull on the model outside a sketch listens, and is no drag. One line
+more in the Control layout view ("Voice +" on the right trigger), two settings rows.
+
+**Files:** new `crates/vr-ui/src/trigger_call.rs`. Changed: `crates/ui-egui/src/vr_point.rs`
+(`select_pressed`, `pressed_on`), `vr_point_tests.rs`; `crates/vr-ui/src/lib.rs`, `select.rs`,
+`sketch_draw.rs`, `spoken_sizes.rs`, `tool_call.rs`, `control_layout.rs`, `context_menu.rs`,
+`remote.rs`; `assets/locales/pending/vr-tool-call.json` (four strings); `crates/vr-ui/AGENTS.md`.
+
+### 3.70 More 3D icons: a microphone, the kinds of work, tools without one, tools that shared one (2026-12-31)
+
+**What was asked** (the owner, after seeing the arc laid out by kind of work): "there are a few
+icons in the A menu that are missing a 3D icon and some icons reuse the same icon for their
+function. is it possible make variations for the ones that are used for multiple
+functions/commands/tools; we can also make 3D icons for the categories and put text to the
+right of them."
+
+**The models.** 150 more, made in the workshop of 3.65 with the same tools and rules, and added
+to `assets/Icons-3D/sculpted/exports` (442 GLB parts; no present file changed, no id removed):
+
+- `microphone`;
+- 30 kinds of work, `kind_*` (one for each text of `vr-arc-kinds.json`): all one dark toolbox
+  with a grey handle, the kind's sign on its front, so a kind is not taken for a tool;
+- 33 for the 36 tools of the arcs that had no model (the four Cancels share one); 19 of them
+  under their 2D icon's id, which the arc finds as it is;
+- 86 own models, `tool_<command id with underscores>`, for tools that were shown with another
+  tool's (54 groups; in each one tool keeps the present model, 12 tools that do the same act go
+  on sharing).
+
+`icons.json` has 570 ids (414 before). The app's reader reads all of them, none left out, the
+largest icon 1,496 triangles; its test pins the new numbers and asks for `microphone` and
+`kind_face`. The lists the models were made from, and which id belongs to which command, are
+kept outside the repository with the briefs.
+
+**Each tool's own model** (`Loaded::tool`, bridge `own_model`). Wherever the command is known, the
+model `tool_<command id with underscores>` is looked up first and the 2D icon's second: in the arc and
+its tool picker, on the card of a tool called by its name, on the tool ring in a sketch, and for the
+tool in hand on the controller. The colour of its accent part stays the 2D icon's (surface tools
+orange, sketch tools green). `missing-in-app.md` counts the same way: all 373 tools it covers have a model
+now, 100 of them their own, so it names none. (Six more own models are for arcs that open only in a
+mode: a form prototype's, and Cancel Assemble.)
+
+**The kind of work, seen** (`kind_sign.rs`). On MODEL's, SURFACE's and the presets' arcs, the kind of
+the tool under the hand stands up and to the right of the row's item: its icon (3.5 cm) and, to
+the right of that, its name. One kind at a time; it goes along with the hand. It is placed from the
+row's own line, so a column slides past it: its left edge is 3.7 cm from the item's middle, a column's
+cards reach 2.3 cm, and it is over the cards beside the item. It is no item: no ray stops at it. The
+name at the controller is then the tool's alone ("Offset Face", not "Face · Offset Face"). Not on
+the microphone (3.71), nor while the arc is arranged, where the name still says the kind. A model
+that is missing leaves the name alone.
+
+**Switches** (the headset's settings, after the tool arc's): `kind_sign::KIND_SIGN` (on; off, the
+name at the controller says the kind as before), its size and place `KIND_ICON`, `KIND_ASIDE`,
+`KIND_LIFT`.
+
+**Tested:** on the PC: in `solidcraft-vr-ui` the own model before the icon's, the sign's place clear of the
+column and of the cards beside it, its words after its icon, the switch, and none while arranged or on
+an arc of a selection; in `solidcraft-ui-egui` that every `tool_*` model belongs to a command and that
+every kind has a model. All tests of `solidcraft-vr-ui` were run with and without this entry's code and
+3.71's: the same 37 fail either way (12 of `browser_menu`, 16 of `sketch_draw`, 3 of `belt`, 2 of
+`sketch_edit`, 4 of `lib.rs`).
+
+**Not tried by anybody:** in a headset. The models were judged on rendered pictures only (large
+and at 64 px). The maker's least sure: Surface Match, Align Scan, Fit Curves to Section,
+Recognize Sheet Metal (the idea is hard to read), Crosshairs (may look like a target), "Make
+solid" (weak when small), "Edge and face" beside "Face" (one orange edge apart).
+
+**Files:** `assets/Icons-3D/sculpted/exports/` (442 new parts, `icons.json`), `source/` (seven
+family files and the new `10_kinds_of_work.blend`), `review/11_*` to `14_*`, `review.md`,
+`validation.json`, `README.md`, `attribution-rows.md` and
+`attribution/pending/sculpted-vr-tool-icons.md` (454 rows more, in path order);
+`crates/vr/src/icon_models.rs` (the test's numbers). The code: new `crates/vr-ui/src/kind_sign.rs`;
+changed `arc_icons.rs`, `lib.rs`, `tool_card.rs`, `sketch_draw.rs`, `remote.rs`, `context_menu.rs`;
+`crates/ui-egui/src/vr_tools.rs` (`own_model`, `kind_model`), `vr_tools_tests.rs`;
+`assets/locales/pending/vr-arc-kinds.json` (four strings); `missing-in-app.md`.
+
+### 3.71 The arc opens on the microphone (2026-12-31)
+
+**What was asked** (the owner): "when I push the A button, I wanted to bring up one single icon, and
+that is a microphone that responds to text input and shows what's being said beneath it. But then,
+or in the process, if I start moving to the left or to the right outside of that icon, it then
+brings up the normal tool selection list. [...] I'm first focusing in on microphone input for
+selecting the tool, but if I don't want to do the microphone, I can move off or to the left or to
+the right of the microphone, and the selection list appears and I can move through it to
+non-verbally get the tool that I'm looking for."
+
+**What it does** (`arc_mic.rs`, `ToolArc::open_on_mic`). Outside a sketch the arc's button (the right A,
+in mode B the trigger) shows a microphone alone, where the arc's middle was. It is dark until it
+listens (0.12 s, `CALL_AFTER`), then in the accent, its outline as strong as the voice; the words stand
+under it as they are heard. The arcs of a selection do the same.
+
+- *Say a name:* as in 3.66: the tool starts, the arc closes, its card opens.
+- *Move left or right:* once the hand points 0.8 of an item's step off the microphone (`MIC_STEP`;
+  1.9 cm of the hand, or 10° of the wrist), the row pops up round it from the middle outwards, the hand
+  on the item beside it. From there the arc is the one it was. The row comes up level with where the
+  hand points by then, so a hand that had drifted up or down is on the item and not in its column.
+- *The microphone stays* among the row's items. It listens only while the hand is on it, is dark
+  otherwise, and listens again when the hand comes back. What was said before the hand left counts for
+  nothing (`SpokenSizes::give_up`), and letting go beside it takes that item at once.
+- *Up, down, in and out* on the microphone do nothing.
+- *Let go on it:* a name heard starts its tool, the last words waited for as before. Nothing heard:
+  the arc closes, nothing starts, nothing is said or felt. A voice that named no tool: "No tool's name
+  heard", under where it was.
+
+**Where the tool it used to open on is now:** one step to the left, always the same way, so "the
+last tool again" is one habit. To the right is then what follows it in the row, which is what is
+done next (Extrude after New Sketch, Press Pull after Fillet). Only where that tool is the last of
+several it stands to the right, or there would be nothing on that side.
+
+**Unchanged:** a press with a dialog's OK open confirms and opens no arc; with speech off, with no
+recogniser ready, with the arc's listening switched off (`ARC_LISTENS`), and for an arc in the left hand,
+the arc opens on its tool with the whole row. Arranging: the microphone goes away as the menu button
+is pressed, the row coming up on the tool the hand is on (from the microphone alone, on the one it
+opens on), and the layout kept never holds it.
+
+**Changed for the user:** a quick press and let go with nothing open started the last tool again;
+now it starts nothing. The last tool is a step aside. Saying a name while the hand is on a tool of the
+row does nothing any more: the hand goes back onto the microphone first.
+
+**Switches** (the headset's settings, after the tool arc's): `arc_mic::MIC_FIRST` (on; off gives the
+opening of 3.66 back), `tool_arc::MIC_STEP` (0.8; 0.55 to 1.45).
+
+**The Control layout** says both: the button's line with no arc open, on the microphone, and off it
+(where "say a tool's name" is gone).
+
+**Tested:** the compile check and the headset package built (not installed), and on the PC: in `solidcraft-vr`
+six tests of the arc (the microphone alone, let go there, the row coming up either side for
+the first, a middle, the last and an only tool, a drifted hand, the row's ends, the sign's place,
+arranging); in `solidcraft-vr-ui` that it listens there alone, that let go there starts nothing, that a step
+aside takes the tool, its two looks, the words' place, and the Control layout's lines. The frame's own
+part (`Vr::step`: the microphone opening and closing) has no test. Three older tests of `tool_arc`
+fail with and without this change: `pointing_past_either_end_of_the_row_and_a_little_more_closes_the_arc`,
+`the_trigger_presses_past_its_threshold_and_lets_go_under_the_other`,
+`the_row_turns_with_the_controller_only_while_moving_across`.
+
+**Not tried by anybody:** all of it on a headset. Above all: whether a hand drifts off the
+microphone while speaking (then raise `MIC_STEP`), and how the headset's recogniser takes being closed
+and opened again as the hand goes off the microphone and back.
+
+**Files:** new `crates/vr-ui/src/arc_mic.rs`. Changed: `crates/vr/src/tool_arc.rs`;
+`crates/vr-ui/src/lib.rs`, `tool_call.rs`, `control_layout.rs`, `context_menu.rs`, `remote.rs`;
+`assets/locales/pending/vr-tool-call.json` (four strings); `docs/vr.md`; `crates/vr-ui/AGENTS.md`.
+
+### 3.72 A microphone closed right after it opened no longer ends the app (2026-12-31)
+
+**What was seen** (the owner, on the first try of 3.71): "When I push the A button and then quickly
+swipe left, I get a crash. [...] If I hold and then slowly go to the left or to the right, then I
+don't seem to get a crash." Three times in the headset's log, each the same: `FATAL EXCEPTION: main`,
+`java.lang.RuntimeException: Bad file descriptor`, under `SpeechRecognizer.handleStartListening`.
+
+**The cause** (since 3.64, where the app's own microphone is handed to the headset's recogniser;
+3.71 made it easy to meet). The sound goes to the service through a pipe whose reading end is put
+into the Intent of `startListening`. Android's `SpeechRecognizer` does not send that Intent inside
+`startListening`: it queues the sending on the main looper, and until it is connected to the service
+(the first session of a run) it holds its queue back. The Java class closed the reading end as soon
+as the session was cancelled or the next one started. A hand that left the arc's microphone at once
+cancelled the session before its start had gone out; the start then wrote a closed descriptor, and
+an exception on the main thread, inside Android's own handler, cannot be caught.
+
+**The change** (`OnDeviceSpeech.java`, the class `Handed`). The reading end in the Intent is closed
+once it has been written into the call to the service (which copies it), and nowhere else:
+cancelling, the next start, a result, an error and `destroy` no longer touch it. One that is never
+written (the recogniser destroyed before its start went out) is closed when the Intent is collected.
+The start's order against cancel is the recogniser's own, so the service still gets start, then
+cancel.
+
+**Checked against:** Android 14's sources (`SpeechRecognizer.startListening`, `putMessage`,
+`handleStartListening`; `ParcelFileDescriptor.writeToParcel`), whose line numbers are the ones in the
+headset's stack trace.
+
+**Files:** `apps/solidcraft-headset/android/java/io/tangencylabs/solidcraft/headset/OnDeviceSpeech.java`.
+
 ---
 
 ## 4. Behaviour that deliberately differs from desktop SolidCraft
@@ -2895,7 +3750,8 @@ on 2026-12-01: the targeted test suites, clippy and fmt were green, about 925 te
     - The recogniser's prebuilt libraries and its model come from outside the repository. Their
       sources and licences are not yet recorded in it.
     - The app does not ask for the microphone permission itself. On a development headset it is
-      granted over adb.
+      granted over adb. (Since Section 3.64 it asks, where the package has the Java class and
+      the headset has a recogniser of its own; elsewhere this still holds.)
     - The store manifest keeps `RECORD_AUDIO`, whether or not the package is built with speech:
       only the network permission is taken out of it.
 13. **The 2026-12-07 commit** (Sections 3.19 to 3.25) is fast-lane work as well.
@@ -2934,6 +3790,24 @@ on 2026-12-01: the targeted test suites, clippy and fmt were green, about 925 te
     - Not yet judged on a headset, as far as the repository shows: everything in Sections 3.26 to
       3.38.
     - It adds no `unsafe` and no dependencies.
+15. **The headset's own speech recogniser** (Section 3.64, 2026-12-30) is fast-lane work as well.
+    - Java: the app now has one Java class, against "Rust-only app code" in the root
+      `AGENTS.md`. Android gives a recogniser's events to a Java interface only. The class
+      decides nothing: it hands calls and events over, and the rules are Rust
+      (`system_speech.rs`).
+    - A platform integration: the recogniser belongs to Horizon OS, and upstream's rules put
+      platform integrations before a maintainer. It is the fork's alone.
+    - `unsafe`: two blocks in `apps/solidcraft-headset/src/speech/system.rs` (`Java::of`), each
+      with its reason, to take the Java virtual machine and the activity from the raw pointers
+      the activity crate hands out. The app's crate denies `unsafe`; it is allowed for that one
+      function by name.
+    - Tests: 13 in `system_speech.rs`, 1 in `spoken_sizes.rs` and 1 in `xtask/src/headset.rs`.
+      None for the speech thread, the JNI calls or the Java class, which run on Android only.
+    - Strings: 1 more pending file with 6 strings, English only.
+    - Dependencies: `jni` 0.22 is now the app's own dependency. It brings no new package (the
+      activity crate and `cpal` use it already). `cargo xtask licences --check` was not run.
+    - The build needs a JDK for the class, which a build without speech did not; without one it
+      still builds, without the class.
 
 ---
 

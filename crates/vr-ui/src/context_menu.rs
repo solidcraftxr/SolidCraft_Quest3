@@ -15,10 +15,10 @@
 
 use solidcraft_ui_egui::SolveApp;
 use solidcraft_ui_egui::vr_context_menu::{Kind, Row};
-use solidcraft_vr::{tool_picker, tune};
+use solidcraft_vr::{headset_mini, pull_off, tool_picker, tune};
 use solidcraft_xr::input::{Hand, HandInput};
 
-use super::{control_mode, controllers, laser_tip, panel, quick_tools, sketch_draw, sketch_edit, switches, window_frame};
+use super::{arc_mic, control_mode, controllers, kind_sign, laser_tip, panel, quick_tools, sketch_draw, sketch_edit, switches, tool_call, tool_card, trigger_call, window_frame};
 
 /// How long after the last change the tuning file is written (seconds).
 const WRITE_AFTER: f64 = 1.0;
@@ -40,10 +40,14 @@ pub(crate) enum Context {
     /// An open sketch with the Select tool in hand: its relations' glyphs, what the point drawn
     /// or dragged snaps to and how that is shown, and the microphone's button.
     Relations,
+    /// The "pull the headset off" gesture that shows the real room or hides it (`pull_off`): its
+    /// area beside the head, its button, and the little headset that shows them, which stands in
+    /// front of the user while this context shows ([`on_headset`]).
+    Headset,
 }
 
 impl Context {
-    const ALL: [Context; 5] = [Context::Picker, Context::Windows, Context::Laser, Context::Sketches, Context::Relations];
+    const ALL: [Context; 6] = [Context::Picker, Context::Windows, Context::Laser, Context::Sketches, Context::Relations, Context::Headset];
 
     /// What the menu knows it by.
     fn key(self) -> &'static str {
@@ -53,6 +57,7 @@ impl Context {
             Context::Laser => "laser",
             Context::Sketches => "sketches",
             Context::Relations => "relations",
+            Context::Headset => "headset",
         }
     }
 
@@ -64,6 +69,7 @@ impl Context {
             Context::Laser => "vr.context_laser",
             Context::Sketches => "vr.context_sketches",
             Context::Relations => "vr.context_relations",
+            Context::Headset => "vr.context_headset",
         }
     }
 
@@ -422,6 +428,104 @@ fn entries(context: Context) -> Vec<Entry> {
                 default: sketch_edit::SPEAK_QUIET,
                 kind: number(0.5, 10.0, 0.25),
             },
+            // A tool called by its name with the tool arc held open, and its card.
+            Entry { name: "solidcraft_vr_ui::tool_call::ARC_LISTENS", label: "vr.context_arc_listens", default: tool_call::ARC_LISTENS, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::arc_mic::MIC_FIRST", label: "vr.context_arc_mic_first", default: arc_mic::MIC_FIRST, kind: Kind::Toggle },
+            Entry {
+                name: "solidcraft_vr::tool_arc::MIC_STEP",
+                label: "vr.context_arc_mic_step",
+                default: solidcraft_vr::tool_arc::MIC_STEP,
+                kind: number(solidcraft_vr::tool_arc::MIC_STEPS[0], solidcraft_vr::tool_arc::MIC_STEPS[1], 0.05),
+            },
+            // The kind of work of the arc's tool under the hand, beside it.
+            Entry { name: "solidcraft_vr_ui::kind_sign::KIND_SIGN", label: "vr.context_kind_sign", default: kind_sign::KIND_SIGN, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::kind_sign::KIND_ICON", label: "vr.context_kind_icon", default: kind_sign::KIND_ICON, kind: number(0.01, 0.1, 0.005) },
+            Entry { name: "solidcraft_vr_ui::kind_sign::KIND_ASIDE", label: "vr.context_kind_aside", default: kind_sign::KIND_ASIDE, kind: number(-0.2, 0.2, 0.005) },
+            Entry { name: "solidcraft_vr_ui::kind_sign::KIND_LIFT", label: "vr.context_kind_lift", default: kind_sign::KIND_LIFT, kind: number(-0.2, 0.3, 0.005) },
+            Entry {
+                name: "solidcraft_vr_ui::tool_call::CALL_AFTER",
+                label: "vr.context_call_after",
+                default: tool_call::CALL_AFTER,
+                kind: number(0.0, 1.0, 0.01),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::tool_call::CALL_SAID_SECONDS",
+                label: "vr.context_call_said",
+                default: tool_call::CALL_SAID_SECONDS,
+                kind: number(0.2, 5.0, 0.1),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::trigger_call::TRIGGER_CALLS",
+                label: "vr.context_trigger_calls",
+                default: trigger_call::TRIGGER_CALLS,
+                kind: Kind::Toggle,
+            },
+            Entry {
+                name: "solidcraft_vr_ui::trigger_call::TRIGGER_CALL_HOLD",
+                label: "vr.context_trigger_call_hold",
+                default: trigger_call::TRIGGER_CALL_HOLD,
+                kind: number(0.0, 1.0, 0.01),
+            },
+            Entry {
+                name: "solidcraft_vr_ui::control_mode::HANDLE_SPEAKS",
+                label: "vr.context_handle_speaks",
+                default: control_mode::HANDLE_SPEAKS,
+                kind: Kind::Toggle,
+            },
+            Entry {
+                name: "solidcraft_vr_ui::control_mode::VALUE_HOLD_SECONDS",
+                label: "vr.context_value_hold",
+                default: control_mode::VALUE_HOLD_SECONDS,
+                kind: number(0.05, 1.0, 0.01),
+            },
+            Entry { name: "solidcraft_vr_ui::tool_card::CARD_SHOWS", label: "vr.context_card_shows", default: tool_card::CARD_SHOWS, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr_ui::tool_card::CARD_STAYS", label: "vr.context_card_stays", default: tool_card::CARD_STAYS, kind: number(0.0, 30.0, 0.5) },
+            Entry { name: "solidcraft_vr_ui::tool_card::CARD_WIDTH", label: "vr.context_card_width", default: tool_card::CARD_WIDTH, kind: number(0.08, 0.6, 0.01) },
+            Entry { name: "solidcraft_vr_ui::tool_card::CARD_LIFT", label: "vr.context_card_lift", default: tool_card::CARD_LIFT, kind: number(0.0, 0.3, 0.005) },
+            Entry { name: "solidcraft_vr_ui::tool_card::CARD_ICON", label: "vr.context_card_icon", default: tool_card::CARD_ICON, kind: number(0.01, 0.2, 0.005) },
+            Entry {
+                name: "solidcraft_vr_ui::tool_card::CARD_ICON_LIFT",
+                label: "vr.context_card_icon_lift",
+                default: tool_card::CARD_ICON_LIFT,
+                kind: number(-0.05, 0.15, 0.002),
+            },
+            // Which recogniser hears what is said (the headset app's speech thread reads these).
+            Entry {
+                name: "solidcraft_vr::system_speech::SYSTEM_SPEECH",
+                label: "vr.context_system_speech",
+                default: solidcraft_vr::system_speech::SYSTEM_SPEECH,
+                kind: Kind::Toggle,
+            },
+            Entry {
+                name: "solidcraft_vr::system_speech::SYSTEM_OWN_MICROPHONE",
+                label: "vr.context_system_own_microphone",
+                default: solidcraft_vr::system_speech::SYSTEM_OWN_MICROPHONE,
+                kind: Kind::Toggle,
+            },
+            Entry {
+                name: "solidcraft_vr::system_speech::SYSTEM_MICROPHONE_GAIN",
+                label: "vr.context_system_microphone_gain",
+                default: solidcraft_vr::system_speech::SYSTEM_MICROPHONE_GAIN,
+                kind: number(0.25, 8.0, 0.25),
+            },
+            Entry {
+                name: "solidcraft_vr::system_speech::SYSTEM_NEED_LIVE",
+                label: "vr.context_system_need_live",
+                default: solidcraft_vr::system_speech::SYSTEM_NEED_LIVE,
+                kind: Kind::Toggle,
+            },
+            Entry {
+                name: "solidcraft_vr::system_speech::SYSTEM_FREE_FORM",
+                label: "vr.context_system_free_form",
+                default: solidcraft_vr::system_speech::SYSTEM_FREE_FORM,
+                kind: Kind::Toggle,
+            },
+            Entry {
+                name: "solidcraft_vr::system_speech::SYSTEM_OWN_WORDS",
+                label: "vr.context_system_own_words",
+                default: solidcraft_vr::system_speech::SYSTEM_OWN_WORDS,
+                kind: Kind::Toggle,
+            },
             Entry {
                 name: "solidcraft_vr_ui::sketch_edit::TEXT_HEIGHT",
                 label: "vr.context_text_height",
@@ -470,7 +574,37 @@ fn entries(context: Context) -> Vec<Entry> {
                 kind: number(0.05, 1.0, 0.01),
             },
         ],
+        Context::Headset => vec![
+            Entry { name: "solidcraft_vr::pull_off::ZONE_SIDE", label: "vr.context_pull_off_side", default: pull_off::ZONE_SIDE, kind: number(0.0, 0.35, 0.005) },
+            Entry { name: "solidcraft_vr::pull_off::ZONE_UP", label: "vr.context_pull_off_up", default: pull_off::ZONE_UP, kind: number(-0.25, 0.25, 0.005) },
+            Entry {
+                name: "solidcraft_vr::pull_off::ZONE_FORWARD",
+                label: "vr.context_pull_off_forward",
+                default: pull_off::ZONE_FORWARD,
+                kind: number(-0.25, 0.35, 0.005),
+            },
+            Entry {
+                name: "solidcraft_vr::pull_off::ZONE_RADIUS",
+                label: "vr.context_pull_off_radius",
+                default: pull_off::ZONE_RADIUS,
+                kind: number(0.03, 0.3, 0.005),
+            },
+            Entry { name: "solidcraft_vr::pull_off::PULL", label: "vr.context_pull_off_pull", default: pull_off::PULL, kind: number(0.0, 0.3, 0.005) },
+            Entry { name: "solidcraft_vr::pull_off::BUTTON", label: "vr.context_pull_off_button", default: pull_off::BUTTON, kind: Kind::Choice { labels: pull_off::BUTTONS } },
+            Entry { name: "solidcraft_vr::pull_off::BOTH_HANDS", label: "vr.context_pull_off_both", default: pull_off::BOTH_HANDS, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr::pull_off::FEEL_ZONE", label: "vr.context_pull_off_feel", default: pull_off::FEEL_ZONE, kind: Kind::Toggle },
+            Entry { name: "solidcraft_vr::headset_mini::MINI_SCALE", label: "vr.context_mini_scale", default: headset_mini::MINI_SCALE, kind: number(0.15, 1.0, 0.05) },
+            Entry { name: "solidcraft_vr::headset_mini::MINI_AHEAD", label: "vr.context_mini_ahead", default: headset_mini::MINI_AHEAD, kind: number(0.25, 1.0, 0.05) },
+            Entry { name: "solidcraft_vr::headset_mini::MINI_BELOW", label: "vr.context_mini_below", default: headset_mini::MINI_BELOW, kind: number(-0.2, 0.5, 0.02) },
+            Entry { name: "solidcraft_vr::headset_mini::MINI_STAYS", label: "vr.context_mini_stays", default: headset_mini::MINI_STAYS, kind: Kind::Toggle },
+        ],
     }
+}
+
+/// Whether the menu shows the "pull the headset off" gesture's settings: the little headset
+/// stands in front of the user then (`pull_off::mini`).
+pub(crate) fn on_headset(app: &SolveApp) -> bool {
+    app.services.vr_context.shown && app.services.vr_context.context == Context::Headset.key()
 }
 
 /// What the user is in as the menu button goes down.
@@ -494,6 +628,8 @@ pub(crate) struct Around {
     /// A hand's ray is on the Options window (which shows the menu): the left stick is the
     /// menu's then, and whatever else it is (undo and redo) the rest of the time.
     pub on_options: bool,
+    /// The right hand is in the "pull the headset off" gesture's area beside the head.
+    pub at_head: bool,
 }
 
 /// What a frame of the menu asks of the session.
@@ -538,7 +674,9 @@ impl ContextMenu {
                 app.services.vr_context.shown = false;
                 (self.taken, asked.tick) = (true, true);
             } else if !(around.arc_held || (around.arranging && !around.picker)) {
-                let context = if around.picker {
+                let context = if around.at_head {
+                    Context::Headset
+                } else if around.picker {
                     Context::Picker
                 } else if around.on_window {
                     Context::Windows

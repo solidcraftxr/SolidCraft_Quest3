@@ -5,7 +5,10 @@
 //! 1. the app's library for arm64 Android (`cargo ndk`);
 //! 2. the Khronos OpenXR loader for Android ([`LOADER_VERSION`], Apache-2.0 OR MIT) from Maven
 //!    Central, checked against [`LOADER_SHA256`] and kept in `target/headset/`;
-//! 3. the manifest (`aapt2 link`), both libraries stored beside it, the tool arc's 3D icons as
+//! 3. the app's one Java class ([`JAVA`]: the listener Android hands the headset's own speech
+//!    recogniser's events to), compiled with the JDK's `javac` and the build-tools' `d8` into
+//!    `classes.dex`; where either is missing the app is built without it and says so;
+//! 4. the manifest (`aapt2 link`), both libraries stored beside it, the tool arc's 3D icons as
 //!    the app's assets ([`ICONS`]: `icons.json` and its `.glb` parts only, compressed, read with
 //!    Android's asset manager), page-aligned (`zipalign`) and signed with the Android debug key
 //!    (`apksigner`) into `target/headset/solidcraft-headset.apk`.
@@ -17,7 +20,8 @@
 //! `install` puts it on the headset connected over USB (`adb`, the headset in developer mode),
 //! `run` starts it there too, `log` follows its log. The SDK is `ANDROID_HOME` (or Android
 //! Studio's default place), the NDK `ANDROID_NDK_HOME` (or the newest in the SDK), and the Java
-//! that runs `apksigner` `JAVA_HOME` (or a JDK Android Studio downloaded).
+//! that runs `apksigner` and compiles the Java class `JAVA_HOME` (or a JDK Android Studio
+//! downloaded).
 //!
 //! `control [--port P] [--off]` reaches the app's control channel from this computer (docs/vr.md,
 //! "Driving it from a computer"): it asks the app to open it (the listen file in the app's
@@ -64,6 +68,20 @@ const LIBRARY: &str = "libsolidcraft_headset.so";
 const ICONS: &str = "assets/Icons-3D/sculpted/exports";
 const ICONS_IN_PACKAGE: &str = "assets/icons-3d";
 const ICONS_MANIFEST: &str = "icons.json";
+
+/// The app's Java sources: one class, the listener of the headset's own speech recogniser
+/// (apps/solidcraft-headset/src/speech/system.rs). Android hands a recogniser's events to a Java
+/// interface, which native code cannot be.
+const JAVA: &str = "apps/solidcraft-headset/android/java";
+
+/// The Android platform the Java class needs to compile against: the recogniser's test input
+/// and its favoured words came with API 33.
+const JAVA_PLATFORM: u64 = 33;
+
+/// The manifest's line that says the package holds no Java code, and what it becomes when the
+/// Java class is packed. Android refuses a package whose manifest and content disagree on it.
+const NO_CODE: &str = "android:hasCode=\"false\"";
+const HAS_CODE: &str = "android:hasCode=\"true\"";
 
 /// The Cargo profile `args` ask for, and the folder its build goes in.
 fn profile(args: &[&str]) -> (&'static str, &'static str) {
@@ -390,7 +408,14 @@ fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str), store: Opt
     // The speech recogniser (apps/solidcraft-headset/src/speech.rs) is built in when the build
     // is told where its Android libraries are.
     let speech = speech_libraries()?;
-    let features: Vec<&str> = [store.is_some().then_some("store"), (!speech.is_empty()).then_some("speech")].into_iter().flatten().collect();
+    // The headset's own recogniser (apps/solidcraft-headset/src/speech/system.rs) is built in
+    // when its Java class can be compiled.
+    let dex = java_classes(root, tools, &work)?;
+    let features: Vec<&str> =
+        [store.is_some().then_some("store"), (!speech.is_empty()).then_some("speech"), dex.is_some().then_some("speech-system")]
+            .into_iter()
+            .flatten()
+            .collect();
     if !features.is_empty() {
         c.args(["--features", &features.join(",")]);
     }
@@ -405,14 +430,19 @@ fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str), store: Opt
 
     let base = work.join("base.apk");
     let manifest = root.join("apps/solidcraft-headset/android/AndroidManifest.xml");
-    let manifest = match store {
-        None => manifest,
-        Some(store) => {
-            let everyday = std::fs::read_to_string(&manifest).map_err(|e| at(&manifest, e))?;
-            let made = work.join("AndroidManifest.xml");
-            std::fs::write(&made, store.manifest(&everyday)?).map_err(|e| at(&made, e))?;
-            made
+    let manifest = if store.is_none() && dex.is_none() {
+        manifest
+    } else {
+        let mut text = std::fs::read_to_string(&manifest).map_err(|e| at(&manifest, e))?;
+        if let Some(store) = store {
+            text = store.manifest(&text)?;
         }
+        if dex.is_some() {
+            text = with_code(&text)?;
+        }
+        let made = work.join("AndroidManifest.xml");
+        std::fs::write(&made, text).map_err(|e| at(&made, e))?;
+        made
     };
     let mut c = Command::new(tools.tool("aapt2"));
     c.arg("link").arg("-o").arg(&base).arg("-I").arg(&tools.android_jar);
@@ -429,7 +459,11 @@ fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str), store: Opt
     let mut libraries: Vec<(String, &Path)> = vec![(format!("lib/arm64-v8a/{LIBRARY}"), &library), ("lib/arm64-v8a/libopenxr_loader.so".to_string(), &loader)];
     libraries.extend(speech.iter().map(|(name, path)| (format!("lib/arm64-v8a/{name}"), path.as_path())));
     let libraries: Vec<(&str, &Path)> = libraries.iter().map(|(name, path)| (name.as_str(), *path)).collect();
-    pack(&base, &unaligned, &libraries, &icon_assets(root)?)?;
+    let mut assets = icon_assets(root)?;
+    if let Some(dex) = dex {
+        assets.push(("classes.dex".to_string(), dex));
+    }
+    pack(&base, &unaligned, &libraries, &assets)?;
     let aligned = work.join("aligned.apk");
     let mut c = Command::new(tools.tool("zipalign"));
     // The libraries on page boundaries, so Android maps them where they are (extractNativeLibs="false").
@@ -452,6 +486,83 @@ fn build(root: &Path, tools: &Tools, (profile, folder): (&str, &str), store: Opt
     c.arg(&apk).arg(&aligned);
     crate::run(c, "apksigner sign (the Android debug key; needs Java 11 or later: set JAVA_HOME)")?;
     Ok(apk)
+}
+
+/// `manifest` saying that the package holds Java code ([`NO_CODE`], there exactly once).
+fn with_code(manifest: &str) -> Result<String, String> {
+    if manifest.matches(NO_CODE).count() != 1 {
+        return Err(format!(
+            "headset: apps/solidcraft-headset/android/AndroidManifest.xml must say `{NO_CODE}` exactly once: \
+             the build turns it into `{HAS_CODE}` when it packs the Java class"
+        ));
+    }
+    Ok(manifest.replacen(NO_CODE, HAS_CODE, 1))
+}
+
+/// Every file under `dir` whose name ends in `.ending`, in the order of their paths.
+fn files_ending(dir: &Path, ending: &str) -> Result<Vec<PathBuf>, String> {
+    let mut found = Vec::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).map_err(|e| at(&folder, e))? {
+            let path = entry.map_err(|e| at(&folder, e))?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == ending) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// The app's Java ([`JAVA`]) compiled into `work`: its `classes.dex`. None, with a note of what
+/// is missing, where it cannot be compiled: the app is then built without the headset's own
+/// speech recogniser and keeps its own.
+fn java_classes(root: &Path, tools: &Tools, work: &Path) -> Result<Option<PathBuf>, String> {
+    let sources = files_ending(&root.join(JAVA), "java")?;
+    let without = |missing: String| {
+        eprintln!("headset: note: {missing}: built without the headset's own speech recogniser ({JAVA})");
+        Ok(None)
+    };
+    if sources.is_empty() {
+        return without(format!("no .java file in {JAVA}"));
+    }
+    let bin = tools.java_home.as_ref().map(|home| home.join("bin")).filter(|bin| bin.join(exe("javac")).is_file());
+    let Some(bin) = bin else {
+        return without("no JDK with javac (set JAVA_HOME to a JDK 11 or later)".to_string());
+    };
+    let d8 = tools.build_tools.join("lib").join("d8.jar");
+    if !d8.is_file() {
+        return without(format!("no {}", d8.display()));
+    }
+    let platform = tools.android_jar.parent().and_then(|dir| dir.file_name()).and_then(|name| name.to_str()).and_then(|name| version(name).first().copied());
+    if !platform.is_some_and(|level| level >= JAVA_PLATFORM) {
+        return without(format!("no Android platform {JAVA_PLATFORM} or later (add one in Android Studio's SDK Manager)"));
+    }
+    let (classes, out) = (work.join("java-classes"), work.join("java-dex"));
+    for dir in [&classes, &out] {
+        // What an earlier build left: a class of a source that is gone must not be packed.
+        if dir.is_dir() {
+            std::fs::remove_dir_all(dir).map_err(|e| at(dir, e))?;
+        }
+        std::fs::create_dir_all(dir).map_err(|e| at(dir, e))?;
+    }
+    // Java 8's language and library, which every JDK from 9 on compiles and Android reads; the
+    // Android classes from the platform's jar.
+    let mut c = Command::new(bin.join(exe("javac")));
+    c.args(["--release", "8", "-Xlint:-options", "-classpath"]).arg(&tools.android_jar).arg("-d").arg(&classes).args(&sources);
+    crate::run(c, "javac (the app's Java class)")?;
+    let mut c = Command::new(bin.join(exe("java")));
+    c.arg("-cp").arg(&d8).args(["com.android.tools.r8.D8", "--release", "--min-api", API, "--lib"]).arg(&tools.android_jar);
+    c.arg("--output").arg(&out).args(files_ending(&classes, "class")?);
+    crate::run(c, "d8 (the app's Java class as classes.dex)")?;
+    let dex = out.join("classes.dex");
+    if !dex.is_file() {
+        return Err(format!("headset: d8 made no {}", dex.display()));
+    }
+    Ok(Some(dex))
 }
 
 /// The variable naming the folder of the speech recogniser's Android libraries (arm64 `.so`
@@ -925,6 +1036,20 @@ mod tests {
             assert!(name.starts_with("assets/icons-3d/") && (name.ends_with(".glb") || name.ends_with("/icons.json")), "{name}");
             assert!(path.parent().is_some_and(|p| p.ends_with("exports")), "{}", path.display());
         }
+    }
+
+    /// The everyday manifest says once that it holds no Java code, which the build turns round
+    /// when it packs the Java class; and that class is where the build looks for it.
+    #[test]
+    fn the_manifest_can_be_made_to_hold_java_code() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let manifest = std::fs::read_to_string(root.join("apps/solidcraft-headset/android/AndroidManifest.xml")).expect("the manifest");
+        let made = with_code(&manifest).expect("one hasCode line");
+        assert!(made.contains(HAS_CODE) && !made.contains(NO_CODE));
+        assert!(with_code(&made).is_err(), "twice");
+        assert!(manifest.contains("android.speech.RecognitionService"), "the recogniser's service is not seen without its <queries> entry");
+        let sources = files_ending(&root.join(JAVA), "java").expect("the Java folder");
+        assert!(sources.iter().any(|path| path.ends_with("io/tangencylabs/solidcraft/headset/OnDeviceSpeech.java")), "{sources:?}");
     }
 
     #[test]

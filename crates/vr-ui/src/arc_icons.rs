@@ -79,6 +79,13 @@ impl Loaded {
     pub fn of(&self, icon: &str) -> Option<usize> {
         self.ids.get(icon).copied()
     }
+
+    /// The icon the tool `command` (a command's id) shows, where it has a model: its own
+    /// (`vr_tools::own_model`) before that of its 2D icon `icon`, which other tools can share. Its
+    /// colour stays its 2D icon's ([`tint_of`]).
+    pub fn tool(&self, command: &str, icon: Option<&str>) -> Option<usize> {
+        self.of(&solidcraft_ui_egui::vr_tools::own_model(command)).or_else(|| icon.and_then(|i| self.of(i)))
+    }
 }
 
 /// The icons read with `files`, the log saying what was left out and why.

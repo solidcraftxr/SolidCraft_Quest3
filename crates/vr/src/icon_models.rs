@@ -23,13 +23,13 @@ pub const MAX_PART_BYTES: usize = 4 << 20;
 /// The most bytes read for every part together: the user's are about 14 MB.
 pub const MAX_TOTAL_BYTES: usize = 64 << 20;
 
-/// The most ids the manifest may hold (the user's has 414).
+/// The most ids the manifest may hold (the user's has 570).
 pub const MAX_IDS: usize = 4096;
 
 /// The most parts one icon may have (the user's have one to four).
 pub const MAX_PARTS: usize = 8;
 
-/// The most triangles one icon may have (the user's have at most 1,440).
+/// The most triangles one icon may have (the user's have at most 1,492).
 pub const MAX_TRIANGLES: usize = 8192;
 
 /// The longest file name taken.
@@ -461,21 +461,23 @@ mod tests {
         std::fs::read(exports().join(name)).map_err(|e| e.to_string())
     }
 
-    /// Every icon of the user's set is read: all 414 ids (aliases sharing), each of unit size with
+    /// Every icon of the user's set is read: all 570 ids (aliases sharing), each of unit size with
     /// its middle at the origin, its roles from its files, within the triangle cap, its solid
     /// parts before its see-through ones; nothing is left out.
     #[test]
     fn every_sculpted_icon_is_read_at_unit_size() {
         let library = load(&mut read_exports).expect("the manifest");
         assert!(library.skipped.is_empty(), "{:?}", &library.skipped[..library.skipped.len().min(5)]);
-        assert_eq!(library.ids.len(), 414);
-        assert!(library.icons.len() >= 370 && library.icons.len() <= 414, "{}", library.icons.len());
+        assert_eq!(library.ids.len(), 570);
+        assert!(library.icons.len() >= 520 && library.icons.len() <= 570, "{}", library.icons.len());
         assert!(library.of("extrude").is_some() && library.of("no such icon").is_none());
+        // The microphone and the kinds of work, which no tool asks for by a command's icon.
+        assert!(library.of("microphone").is_some() && library.of("kind_face").is_some());
         for span in &library.icons {
             let first = span.first_index as usize;
             let all = &library.indices[first..first + (span.solid + span.glass) as usize];
             let used: Vec<&Vertex> = all.iter().map(|i| &library.vertices[span.base_vertex as usize + *i as usize]).collect();
-            assert!(all.len() / 3 <= 1440 && all.len().is_multiple_of(3));
+            assert!(all.len() / 3 <= 1500 && all.len().is_multiple_of(3));
             let mut low = [f32::INFINITY; 3];
             let mut high = [f32::NEG_INFINITY; 3];
             for v in &used {

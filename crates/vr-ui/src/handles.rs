@@ -352,6 +352,17 @@ impl Handles {
         self.pull.is_some() || self.hover.get(i).is_some_and(|h| h.ray.is_some())
     }
 
+    /// The handle hand `i`'s ray is on with none pulled, as the last frame found it: its field and
+    /// the field's label in the dialog (a locked one too: a size said to it is refused as a pull
+    /// is).
+    pub(crate) fn pointed(&self, i: usize) -> Option<(Field, &'static str)> {
+        if self.pull.is_some() || self.pending.is_some() || self.begun.is_some() {
+            return None;
+        }
+        let hit = self.hover.get(i)?.ray?;
+        self.shown.iter().find(|x| x.field == hit.field).map(|x| (x.field, x.label))
+    }
+
     /// How far along hand `i`'s ray the handle it is on, or pulls by its ray, is (metres): the
     /// ray is drawn to there.
     pub(crate) fn reach(&self, i: usize) -> Option<f64> {
@@ -1219,7 +1230,7 @@ mod tests {
         assert_eq!(outline["points"], 4);
         // The taper stands beside the point of the outline the ray is on, along the outline.
         let label = handles.label().expect("the taper at the outline");
-        assert_eq!(label.text, "0 deg");
+        assert_eq!(label.text, "0°");
         assert!((0..3).all(|k| (label.at[k] - side(0.0)[k]).abs() < 1e-6), "{label:?}");
         let along = label.along.expect("along the outline");
         assert!(along[0].abs() < 1e-9 && along[1].abs() > 0.99, "the right side runs along y: {along:?}");
@@ -1230,17 +1241,17 @@ mod tests {
         // Outward by the extrusion's 10 mm: 45°.
         handles.take(1, &mut { DOWN }, &mut { UP });
         step(&mut handles, &mut h, [none, down(0.010)], [None; 2], 0.5);
-        assert_eq!(taper(&h), "45.0 deg");
+        assert_eq!(taper(&h), "45.0°");
         // Pulled: at the point taken, gone out as far as the outline leans there.
         let label = handles.label().expect("the taper at the outline");
-        assert_eq!((label.text.as_str(), label.lit), ("45.0 deg", true));
+        assert_eq!((label.text.as_str(), label.lit), ("45.0°", true));
         assert!((0..3).all(|k| (label.at[k] - side(0.010)[k]).abs() < 1e-6), "{label:?}");
         assert!(label.along.is_some_and(|a| a[0].abs() < 1e-9 && a[2].abs() < 1e-9 && a[1].abs() > 0.0), "along y: {label:?}");
         assert_eq!(handles.readout(), None);
         // Inward past the start: a negative taper, within what the profile allows.
         handles.take(1, &mut { DOWN }, &mut { UP });
         step(&mut handles, &mut h, [none, down(-0.002)], [None; 2], 1.0);
-        let inward: f64 = taper(&h).trim_end_matches(" deg").parse().unwrap();
+        let inward: f64 = taper(&h).trim_end_matches('°').parse().unwrap();
         assert!((inward + (0.2_f64).atan().to_degrees()).abs() < 0.06, "{inward}");
         assert_eq!(distance(&h), "10 mm", "the distance is not the outline's");
     }

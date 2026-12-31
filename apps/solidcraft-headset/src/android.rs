@@ -61,11 +61,12 @@ fn android_main(app: AndroidApp) {
             control::Options::default()
         }
     };
-    // Sizes said aloud (`speech`): the recogniser's model is read from the folder `speech` of the
-    // external files folder, where `adb push` puts it; with none there nothing listens.
-    #[cfg(feature = "speech")]
-    let speech = app.external_data_path().and_then(|files| crate::speech::start(files.join("speech")));
-    #[cfg(not(feature = "speech"))]
+    // Sizes said aloud (`speech`): heard by the headset's own recogniser where it has one, else
+    // by the app's own, whose model is read from the folder `speech` of the external files
+    // folder, where `adb push` puts it; with neither there nothing listens.
+    #[cfg(any(feature = "speech", feature = "speech-system"))]
+    let speech = app.external_data_path().and_then(|files| crate::speech::start(&app, files.join("speech")));
+    #[cfg(not(any(feature = "speech", feature = "speech-system")))]
     let speech = None;
     let (tell, news) = mpsc::channel();
     let icons = icon_files(&app);
@@ -111,7 +112,7 @@ fn android_main(app: AndroidApp) {
             while !frames.is_finished() && began.elapsed() < LATE_WAIT {
                 std::thread::sleep(Duration::from_millis(50));
             }
-            std::process::exit(0);
+            leave();
         });
         if let Err(e) = ends {
             log::warn!("SolidCraft headset: the process stays after the app: {e}");
@@ -124,7 +125,21 @@ fn android_main(app: AndroidApp) {
         // The panic hook has said why.
         Err(_) => log::error!("SolidCraft headset: the frames stopped on an error"),
     }
-    std::process::exit(0);
+    leave();
+}
+
+/// Ends the process at once. `std::process::exit` would first run the clean-up the loaded
+/// libraries registered (their static destructors) while the app's other threads still run, and
+/// a thread that then takes a lock already destroyed aborts: the thread that feeds the headset's
+/// recogniser did, when the app closed with the microphone open. Nothing waits for that
+/// clean-up: what the app keeps is written by the frames' thread, which has ended or had its
+/// time by now.
+// `_exit` has no safe form.
+#[allow(unsafe_code)]
+fn leave() -> ! {
+    // SAFETY: `_exit` takes a number, reads and writes no memory of the app's and never returns;
+    // ending the process at any moment is what Android itself does to an app.
+    unsafe { libc::_exit(0) }
 }
 
 /// The folder of the app's package the tool arc's 3D icons are packed in (`cargo xtask headset`).

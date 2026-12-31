@@ -274,7 +274,8 @@ fn arc_ids(arc: &crate::vr_tools::ArcTools) -> Vec<&'static str> {
 }
 
 /// The tool arc offers what the tools window shows, from the same filter: every command in its
-/// row and its columns has a button there (on the model's tab and in a sketch), its row stays
+/// row and its columns has a button there (on the model's tab and in a sketch), but for the tools
+/// MODEL's arc has from another tab, which have theirs on their own; its row stays
 /// within the size asked for with every panel of the tab in it, its columns too, and each command
 /// has its entry. A row of no room holds nothing.
 #[test]
@@ -293,8 +294,12 @@ fn the_arc_offers_only_what_the_tools_window_shows() {
         assert!(!arc.items.is_empty() && arc.items.len() <= 12, "{sketch}: {} items", arc.items.len());
         assert!(arc.items.iter().all(|item| item.up.len() <= 8 && item.down.len() <= 8), "columns within their size");
         let ids = arc_ids(&arc);
+        let guests = crate::vr_tools::guests(&h.app, arc.tab.unwrap());
+        assert_eq!(guests.is_empty(), sketch, "{guests:?}");
+        assert!(guests.iter().all(|id| ids.contains(id)), "{guests:?}");
         for id in &ids {
-            assert!(solidcraft_ui_registry::handle_at(&format!("vr_tool:{id}")).is_some(), "{id} is in the arc but not in the tools window");
+            let there = solidcraft_ui_registry::handle_at(&format!("vr_tool:{id}")).is_some();
+            assert!(there != guests.contains(id), "{id} is in the arc: in the tools window {there}");
             assert_eq!(arc.entries.iter().filter(|e| e.id == *id).count(), 1, "{id} has one entry");
         }
         assert_eq!(arc.entries.len(), ids.len(), "an entry for each command and no more");
@@ -306,10 +311,10 @@ fn the_arc_offers_only_what_the_tools_window_shows() {
         } else {
             assert!(rows.contains(&"sketch.create") && rows.contains(&"solid.fillet") && rows.contains(&"construct.plane"), "{rows:?}");
         }
-        // The patterns are a lowering away from Mirror, as the tab's arc is laid out.
-        let pattern = arc.items.iter().find(|item| item.id == "solid.mirror").map(|item| item.down.clone());
+        // The patterns are a lift away from Move, as the tab's arc is laid out.
+        let pattern = arc.items.iter().find(|item| item.id == "solid.move").map(|item| item.up.clone());
         if !sketch {
-            assert!(pattern.is_some_and(|down| down.contains(&"solid.pattern.rectangular")), "{:?}", arc.items);
+            assert!(pattern.is_some_and(|up| up.contains(&"solid.pattern.rectangular")), "{:?}", arc.items);
         }
     }
     let none = crate::vr_tools::arc_tools(&h.app, None, 0, 8, None);
@@ -335,7 +340,7 @@ fn an_arc_entry_starts_its_tool_as_the_windows_button_does() {
     // Nothing open: on the last pick, wherever it is (here a column's).
     let mut h = one_box();
     let arc = crate::vr_tools::arc_tools(&h.app, None, 12, 8, Some("solid.pattern.rectangular"));
-    assert_eq!(arc.items[arc.focus].id, "solid.mirror", "{:?}", arc.items);
+    assert_eq!(arc.items[arc.focus].id, "solid.move", "{:?}", arc.items);
     h.app.ui.tab = "NOT A TAB".into();
     assert_eq!(crate::vr_tools::arc_tools(&h.app, None, 12, 8, None).tab, crate::workspace::visible_tabs(&h.app).first().copied(), "the first tab");
 }
@@ -556,14 +561,15 @@ fn later_and_discard_all_in_the_headset_do_what_the_desktops_do() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Both ways along a tool of a tab's own arc lead somewhere, where the tab is not laid out by use
-/// (ASSEMBLE; MODEL and SURFACE are): below, the rest of its panel (the ribbon's menu); above, its
-/// family's other variants first, then the tab's other panels' tools that are not in the row, the
-/// nearest panel first. A tool is in neither of its own columns, and in one of them at most.
+/// Both ways along a tool of a tab's own arc lead somewhere, where the arc is made from the ribbon
+/// (SKETCH; the design's other tabs are laid out by use): below, the rest of its panel (the
+/// ribbon's menu); above, its family's other variants first, then the tab's other panels' tools that
+/// are not in the row, the nearest panel first. A tool is in neither of its own columns, and in one
+/// of them at most.
 #[test]
 fn both_ways_along_a_tool_of_the_arc_lead_somewhere() {
     let h = one_box();
-    let items = crate::vr_tools::stock_arc(&h.app, "ASSEMBLE", 12, 8);
+    let items = crate::vr_tools::stock_arc(&h.app, "SKETCH", 12, 8);
     assert!(items.len() > 1, "{items:?}");
     let row: Vec<&str> = items.iter().map(|item| item.id).collect();
     for item in &items {
@@ -572,10 +578,12 @@ fn both_ways_along_a_tool_of_the_arc_lead_somewhere() {
         assert!(item.up.iter().all(|id| !item.down.contains(id)), "{item:?}: in both columns");
         assert!(item.up.iter().all(|id| !row.contains(id)), "{item:?}: above it only what the row has not");
     }
-    // Above the first panel's tool: the next panel's menu first.
+    // Above the first panel's tool: its family's others, then the next panel's menu.
     let first = items.first().expect("a row");
+    let family = crate::sketch_families::family(first.id).map(|f| f.commands).unwrap_or_default();
+    let others: Vec<&str> = first.up.iter().copied().skip_while(|id| family.contains(id)).collect();
     let next = items.iter().find(|item| item.down != first.down && !item.down.is_empty()).map(|item| &item.down).expect("a second panel");
-    assert!(first.up.starts_with(&next[..next.len().min(first.up.len())]), "{first:?}: the next panel's first: {next:?}");
+    assert!(!others.is_empty() && others.starts_with(&next[..next.len().min(others.len())]), "{first:?}: the next panel's first: {next:?}");
 }
 
 /// A tool arc layout item as saved.
@@ -631,8 +639,9 @@ fn an_arranged_tool_arc_is_kept_for_its_tab_and_shown_from_then_on() {
 }
 
 /// Arranging the arc offers every tool of the tab, as the tools window shows them, in the
-/// ribbon's order, each once with its card; Reset puts back the tab's own layout, the one the arc
-/// opens with while none is arranged, opening on its first tool that can start.
+/// ribbon's order, each once with its card, and besides them the way out the ribbon hides while
+/// there is nothing to leave and the tools MODEL's arc has from another tab; Reset puts back the
+/// tab's own layout, the one the arc opens with while none is arranged, opening on the sketch.
 #[test]
 fn arranging_offers_every_tool_of_the_tab_and_resets_to_its_own_layout() {
     let mut h = one_box();
@@ -642,8 +651,11 @@ fn arranging_offers_every_tool_of_the_tab_and_resets_to_its_own_layout() {
     let editing = crate::vr_tools::arc_editing(&h.app, "MODEL", 12, 8);
     let arc = crate::vr_tools::arc_tools(&h.app, None, 12, 8, None);
     assert_eq!((&editing.stock, editing.stock_focus), (&arc.items, arc.focus));
+    assert_eq!(arc.items[arc.focus].id, "sketch.create", "what is made from it to the right, what it stands on to the left");
+    let more: Vec<&str> = std::iter::once("component.activate.parent").chain(crate::vr_tools::guests(&h.app, "MODEL")).collect();
     for id in &editing.tools {
-        assert!(crate::scenario::handle_at(&format!("vr_tool:{id}")).is_some(), "{id} is offered but not in the tools window");
+        let there = crate::scenario::handle_at(&format!("vr_tool:{id}")).is_some();
+        assert!(there != more.contains(id), "{id} is offered: in the tools window {there}");
         assert_eq!(editing.tools.iter().filter(|t| *t == id).count(), 1, "{id} once");
         assert!(editing.entries.iter().any(|e| e.id == *id), "{id} has its card");
     }
@@ -653,48 +665,235 @@ fn arranging_offers_every_tool_of_the_tab_and_resets_to_its_own_layout() {
     assert!(editing.tools.len() > arc.items.len(), "more than the row");
 }
 
-/// The MODEL and SURFACE tabs' own arcs are laid out by use: MODEL's row is what a part is built
-/// with, in the order it is built, the tools used with each below it; every tool the layouts name
-/// is a command (a renamed one would fall out of its place unseen); and every tool a tab offers
-/// stands in its arc exactly once, so nothing is out of reach and nothing is repeated.
+/// The commands of `items`, the row's and the columns'.
+fn item_ids(items: &[crate::vr_tools::ArcItem]) -> Vec<&'static str> {
+    items.iter().flat_map(|i| std::iter::once(i.id).chain(i.up.iter().copied()).chain(i.down.iter().copied())).collect()
+}
+
+/// Every tab of a design has an arc laid out by use, an item a kind of work. Every tool the layouts
+/// name is a command (a renamed one would fall out of its place unseen); each names every tool its
+/// tab can offer, once, and no other (one added upstream is named here: give it a place); and every
+/// tool the tab offers now stands in its arc exactly once, so nothing is out of reach and nothing is
+/// repeated. MODEL's row is the order a part is built in, and what is measured on it.
 #[test]
-fn the_model_and_surface_arcs_are_laid_out_by_use_and_hold_every_tool() {
+fn every_tabs_arc_is_laid_out_by_use_and_holds_every_tool() {
     let h = one_box();
-    for id in crate::vr_tools::laid_tools() {
+    let laid = crate::vr_tools::laid_arcs();
+    for id in laid.iter().flat_map(|(_, items)| items).flat_map(|(_, tools)| tools) {
         assert!(solidcraft_engine::find_command(id).is_some(), "{id} is laid out but is no command");
+    }
+    let design = crate::workspace::TABS.iter().copied().chain(crate::workspace::SPECIALTY_TABS.iter().map(|o| o.tab));
+    for tab in design.chain([crate::workspace::ASSEMBLE_MODE_TAB]) {
+        let (_, items) = laid.iter().find(|(of, _)| *of == tab).unwrap_or_else(|| panic!("{tab} has no layout"));
+        let ids = |panels: Vec<(&str, Vec<&'static solidcraft_engine::CommandSpec>, usize)>| {
+            let own = panels.into_iter().flat_map(|(_, commands, _)| commands).map(|c| c.id);
+            let mut ids: Vec<&str> = own.chain(crate::vr_tools::guests(&h.app, tab)).collect();
+            ids.sort_unstable();
+            ids
+        };
+        let mut named: Vec<&str> = items.iter().flat_map(|(_, tools)| tools).copied().collect();
+        named.sort_unstable();
+        let mut ever = ids(crate::vr_tools::offered_ever(&h.app, tab));
+        if tab == "MODEL" {
+            // Offered only while a linked design is edited in place.
+            ever.push("component.finish_edit");
+            ever.sort_unstable();
+        }
+        assert_eq!(named, ever, "{tab}: the layout names what the tab offers");
+        let arc = crate::vr_tools::stock_arc(&h.app, tab, 12, 8);
+        let mut shown = item_ids(&arc);
+        shown.sort_unstable();
+        assert_eq!(shown, ids(crate::vr_tools::offered(&h.app, tab)), "{tab}: the arc holds what the tab offers now");
+        assert!(arc.len() <= 12 && arc.iter().all(|i| i.up.len() <= 8 && i.down.len() <= 8), "{tab}: within its size");
     }
     let model = crate::vr_tools::stock_arc(&h.app, "MODEL", 12, 8);
     let row: Vec<&str> = model.iter().map(|item| item.id).collect();
     let wanted = [
+        "construct.axis",
+        "construct.plane",
         "sketch.create",
         "solid.extrude",
-        "solid.revolve",
         "solid.hole",
-        "solid.box",
         "solid.fillet",
-        "solid.chamfer",
+        "solid.press_pull",
         "solid.shell",
         "solid.combine",
         "solid.move",
-        "solid.mirror",
-        "construct.plane",
+        "inspect.measure",
+        "parameters.change",
     ];
     assert_eq!(row, wanted);
     let of = |id: &str| model.iter().find(|item| item.id == id).unwrap_or_else(|| panic!("{id} in the row"));
-    assert!(of("solid.extrude").down.starts_with(&["solid.press_pull", "solid.sweep", "solid.loft"]), "{:?}", of("solid.extrude"));
-    assert!(of("solid.mirror").down.starts_with(&["solid.pattern.rectangular", "solid.pattern.circular", "solid.pattern.path"]));
+    assert!(of("solid.extrude").down.starts_with(&["solid.revolve", "solid.sweep", "solid.loft"]), "{:?}", of("solid.extrude"));
+    assert!(of("solid.extrude").up.starts_with(&["solid.box", "solid.cylinder", "solid.sphere"]), "{:?}", of("solid.extrude"));
+    assert!(of("solid.move").up.starts_with(&["solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular"]));
     assert_eq!(of("construct.plane").down.first(), Some(&"construct.plane.offset"));
-    for tab in ["MODEL", "SURFACE"] {
-        let arc = crate::vr_tools::stock_arc(&h.app, tab, 12, 8);
-        let editing = crate::vr_tools::arc_editing(&h.app, tab, 12, 8);
-        let all: Vec<&str> = arc.iter().flat_map(|i| std::iter::once(i.id).chain(i.up.iter().copied()).chain(i.down.iter().copied())).collect();
-        for id in &editing.tools {
-            assert_eq!(all.iter().filter(|a| *a == id).count(), 1, "{tab}: {id} stands once in the arc");
+    assert!(crate::vr_tools::stock_arc(&h.app, "MODEL", 0, 8).is_empty());
+}
+
+/// The arc says what a tool's item is for in MODEL, SURFACE and the presets (All's words first, then
+/// MODEL's and SURFACE's for what All leaves out), each word with its text; the smaller tabs, the
+/// contexts and the presets' entries have none.
+#[test]
+fn the_arc_says_what_a_tools_item_is_for() {
+    crate::i18n::install();
+    let kind = crate::vr_tools::arc_kind;
+    for (tab, items) in crate::vr_tools::laid_arcs() {
+        let worded = matches!(tab, "MODEL" | "SURFACE" | "#all");
+        for (key, tools) in items {
+            assert_eq!(!key.is_empty(), worded, "{tab}: {tools:?}");
+            assert!(!worded || solidcraft_ui_text::tr(key) != key, "{key} has no text");
+            for id in tools {
+                assert_eq!(kind(tab, id), worded.then_some(key), "{tab}: {id}");
+            }
         }
-        assert_eq!(all.len(), editing.tools.len(), "{tab}: and nothing else");
-        assert!(arc.len() <= 12 && arc.iter().all(|i| i.up.len() <= 8 && i.down.len() <= 8), "{tab}: within its size");
     }
-    assert!(crate::vr_tools::stock_arc(&h.app, "MODEL", 0, 8).is_empty() || crate::vr_tools::arc_tools(&h.app, None, 0, 8, None).items.is_empty());
+    assert_eq!(kind("MODEL", "solid.offset_face"), Some("vr.arc_kind_face"));
+    assert_eq!(kind("#1", "solid.offset_face"), Some("vr.arc_kind_edge_face"), "a saved preset");
+    assert_eq!(kind("#all", "construct.axis.edge"), Some("vr.arc_kind_axis_point"), "added to All's arc");
+    assert!(kind("@edges", "solid.fillet").is_none() && kind("#all", crate::vr_tools::PRESET_ALL).is_none());
+}
+
+/// A way out (of a component made active, of annotating) is in the arc and the tools window only
+/// while there is something to leave, as on the ribbon. It stays among the tools that can be called
+/// by name, and in an arc arranged with it.
+#[test]
+fn a_way_out_is_in_the_arc_only_while_there_is_something_to_leave() {
+    let mut h = one_box();
+    let catalog = crate::vr_tools::catalog_ids(&h.app);
+    for id in ["component.activate.parent", "annotation.finish", "annotation.cancel"] {
+        assert!(catalog.contains(&id), "{id} can be called");
+    }
+    let holds = |h: &Harness, tab: &str, id: &str| item_ids(&crate::vr_tools::stock_arc(&h.app, tab, 12, 8)).contains(&id);
+    assert!(!holds(&h, "MODEL", "component.activate.parent") && !holds(&h, "ANNOTATE", "annotation.finish"));
+    crate::vr_tools::save_arc_layout(&mut h.app, "MODEL", vec![kept_item("component.activate.parent", &[], &[])], None, 12, 8);
+    let arranged = crate::vr_tools::arc_tools(&h.app, None, 12, 8, None);
+    assert!(arranged.custom && item_ids(&arranged.items) == ["component.activate.parent"], "{:?}", arranged.items);
+    crate::vr_tools::reset_arc_layouts(&mut h.app);
+    let part = h.app.run("component.create", json!({"name": "Part"})).unwrap();
+    let id = part["component"].as_u64().or_else(|| part["id"].as_u64()).unwrap_or_else(|| panic!("{part}"));
+    h.app.run("component.activate", json!({"component": id})).unwrap();
+    assert!(holds(&h, "MODEL", "component.activate.parent"), "a component is active");
+    let mut h = one_box();
+    h.app.run("annotation.begin", json!({})).unwrap();
+    assert!(holds(&h, "ANNOTATE", "annotation.finish") && holds(&h, "ANNOTATE", "annotation.cancel"), "annotating");
+}
+
+/// What the All preset's arc leaves to the tabs' own arcs, sorted. A tool added upstream that is in
+/// neither fails the test below: give it a place in `vr_tools::ALL_ARC` where a column has room, or
+/// name it here.
+const NOT_IN_ALL: &[&str] = &[
+    "canvas.edit",
+    "component.break_link",
+    "component.update_links",
+    "config.preview",
+    "config.rules",
+    "construct.axis.edge",
+    "construct.axis.normal_to_face",
+    "construct.axis.through_cylinder",
+    "construct.axis.two_planes",
+    "construct.axis.two_points",
+    "construct.plane.along_path",
+    "construct.plane.axis_point",
+    "construct.plane.perpendicular",
+    "construct.plane.square_to_line",
+    "construct.plane.two_edges",
+    "construct.point.along_path",
+    "construct.point.average",
+    "construct.point.center",
+    "construct.point.edge_plane",
+    "construct.point.three_planes",
+    "construct.point.two_edges",
+    "construct.point.vertex",
+    "contact.check",
+    "contact.create",
+    "contact.disable_all",
+    "contact.edit",
+    "contact.enable_all",
+    "contact.enable_sets",
+    "contact.list",
+    "document.inspect",
+    "file.send_to_app",
+    "gear.edit",
+    "generator.insert",
+    "inspect.accessibility",
+    "inspect.colored_components",
+    "inspect.continuity",
+    "inspect.control_net",
+    "inspect.curvature_comb",
+    "inspect.environment_map",
+    "inspect.isocurve",
+    "inspect.minimum_radius",
+    "inspect.overhang",
+    "inspect.socket_reach",
+    "inspect.surface_types",
+    "joint.cam",
+    "joint.gear",
+    "joint.motion_link",
+    "joint.rack_pinion",
+    "joint.reach",
+    "joint.screw",
+    "library.apply",
+    "library.export",
+    "library.inspect",
+    "material.properties.validate",
+    "parameters.export",
+    "parameters.import",
+    "parameters.move",
+    "parts.insert",
+    "sheet.corner_join",
+    "sheet.export_bend_table",
+    "sheet.export_dxf",
+    "sheet.hardware",
+    "sheet.jog",
+    "sheet.recognize",
+    "surface.offset_curve",
+    "timeline.dependents",
+    "timeline.play",
+    "view.apply",
+    "view.browser",
+    "view.delete",
+    "view.fit",
+    "view.home",
+    "view.list",
+    "view.navigate",
+    "view.navigation_bar",
+    "view.rename",
+    "view.review",
+    "view.ribbon_tabs_only",
+    "view.save",
+    "view.spin",
+    "view.timeline",
+    "view.tool",
+];
+
+/// The All preset's arc: the kinds of work of every tab, twelve items, the tools it leaves out known
+/// by name. With a tab hidden its item is the other tools', and while a mode is open what ends the
+/// mode is in the row.
+#[test]
+fn the_all_preset_holds_the_common_tools_of_every_tab_and_a_modes_way_out() {
+    let mut h = one_box();
+    h.app.preferences.vr.arc_preset = "#all".into();
+    let shown = |h: &Harness| {
+        let arc = crate::vr_tools::arc_tools(&h.app, None, 12, 8, None);
+        assert!(arc.tab == Some("#all") && !arc.custom && arc.items.len() == 12, "{:?}", arc.items);
+        arc.items
+    };
+    let ids = item_ids(&shown(&h));
+    let tabs = crate::workspace::visible_tabs(&h.app).into_iter().filter(|tab| *tab != "SKETCH");
+    let offers = tabs.flat_map(|tab| crate::vr_tools::offered(&h.app, tab)).flat_map(|(_, commands, _)| commands).map(|c| c.id);
+    let left: std::collections::BTreeSet<&str> = offers.filter(|id| !ids.contains(id)).collect();
+    assert_eq!(left.into_iter().collect::<Vec<_>>(), NOT_IN_ALL);
+    let row = |h: &Harness| shown(h).iter().map(|item| item.id).collect::<Vec<_>>();
+    assert!(row(&h).contains(&"sheet.flange") && !row(&h).contains(&"frame.member"));
+    crate::workspace::set_tab_shown(&mut h.app, "SHEET METAL", false);
+    assert!(row(&h).contains(&"frame.member"), "the weldments' in its place: {:?}", row(&h));
+    crate::workspace::set_tab_shown(&mut h.app, "SHEET METAL", true);
+    h.app.run("assemble.begin", json!({})).unwrap();
+    h.settle();
+    let items = shown(&h);
+    let last = items.last().expect("a row");
+    assert!(last.id == "assemble.finish" && last.down.first() == Some(&"assemble.cancel"), "{last:?}");
 }
 
 /// The tool arc as the headset opens it: the tab's (or the preset's) with the presets' item.
@@ -912,13 +1111,18 @@ const MISSING_3D: &str = "../../assets/Icons-3D/sculpted/missing-in-app.md";
 const MISSING_3D_ENV: &str = "SOLIDCRAFT_WRITE_MISSING_3D";
 
 /// [`MISSING_3D`] as the tools of `catalog` (`vr_tools::arc_catalog`) and the 3D icons' manifest
-/// (`icons.json`: each icon id to its parts) make it: every tool whose icon has no model, by tab.
+/// (`icons.json`: each icon id to its parts) make it: every tool with neither a model of its own
+/// (`vr_tools::own_model`) nor one of its icon, by tab.
 fn missing_3d_list(catalog: &[(&'static str, Vec<crate::vr_tools::ToolEntry>)], models: &serde_json::Map<String, serde_json::Value>) -> String {
-    let has = |e: &crate::vr_tools::ToolEntry| e.icon.is_some_and(|icon| models.contains_key(icon));
+    let own = |e: &crate::vr_tools::ToolEntry| models.contains_key(&crate::vr_tools::own_model(e.id));
+    let has = |e: &crate::vr_tools::ToolEntry| own(e) || e.icon.is_some_and(|icon| models.contains_key(icon));
     let mut tools: Vec<&str> = catalog.iter().flat_map(|(_, entries)| entries.iter().map(|e| e.id)).collect();
     tools.sort_unstable();
     tools.dedup();
-    let modelled = catalog.iter().flat_map(|(_, entries)| entries).filter(|e| has(e)).map(|e| e.id).collect::<std::collections::BTreeSet<_>>().len();
+    let count = |of: &dyn Fn(&crate::vr_tools::ToolEntry) -> bool| {
+        catalog.iter().flat_map(|(_, entries)| entries).filter(|e| of(e)).map(|e| e.id).collect::<std::collections::BTreeSet<_>>().len()
+    };
+    let (modelled, owned) = (count(&has), count(&own));
     let mut icons: Vec<&str> = catalog.iter().flat_map(|(_, entries)| entries).filter(|e| !has(e)).map(|e| e.icon.unwrap_or("")).collect();
     icons.sort_unstable();
     icons.dedup();
@@ -927,7 +1131,7 @@ fn missing_3d_list(catalog: &[(&'static str, Vec<crate::vr_tools::ToolEntry>)], 
     out.push_str("Generated; do not edit. After adding models to `exports/` (and `exports/icons.json`), rewrite it with:\n\n");
     out.push_str(&format!("```sh\n{MISSING_3D_ENV}=1 cargo test -p solidcraft-ui-egui the_missing_3d_icons_list_is_current\n```\n\n"));
     out.push_str(&format!(
-        "Every tool the headset's tool arc can show (every tab's row, its columns and the arranging \"+\" palette) whose icon id has no model in `exports/icons.json`: it shows its 2D icon. {modelled} of {} tools have a 3D icon; {} tools below have none, {} icon ids to model. A tool on more than one tab is listed under each.\n",
+        "Every tool the headset's tool arc can show (every tab's row, its columns and the arranging \"+\" palette) with no model in `exports/icons.json`, neither its own (`tool_` and the command's id with an underscore for each dot) nor its icon id's: it shows its 2D icon. {modelled} of {} tools have a 3D icon, {owned} of them their own; {} tools below have none, {} icon ids to model. A tool on more than one tab is listed under each.\n",
         tools.len(),
         tools.len() - modelled,
         icons.len()
@@ -948,8 +1152,8 @@ fn missing_3d_list(catalog: &[(&'static str, Vec<crate::vr_tools::ToolEntry>)], 
 
 /// The list of the tool arc's tools without a 3D icon (`assets/Icons-3D/sculpted/missing-in-app.md`)
 /// is the one the tools and the models make now; with `SOLIDCRAFT_WRITE_MISSING_3D=1` it is
-/// written anew (after models are added). Every tab of the catalog offers tools, each once, the
-/// arc's own tab's row among them.
+/// written anew (after models are added). Every tab of the catalog offers tools, each once, what
+/// the arc shows among them.
 #[test]
 fn the_missing_3d_icons_list_is_current() {
     let h = Harness::new();
@@ -964,7 +1168,9 @@ fn the_missing_3d_icons_list_is_current() {
     }
     let arc = crate::vr_tools::arc_tools(&h.app, None, crate::vr_settings::ARC_ROW, crate::vr_settings::ARC_COLUMN, None);
     let model = catalog.iter().find(|(tab, _)| Some(*tab) == arc.tab).map(|(_, e)| e).expect("the arc's tab in the catalog");
-    assert!(arc_ids(&arc).iter().all(|id| model.iter().any(|e| e.id == *id)), "the arc shows only what the catalog has");
+    let elsewhere: Vec<&str> = arc_ids(&arc).into_iter().filter(|id| !model.iter().any(|e| e.id == *id)).collect();
+    assert_eq!(elsewhere, crate::vr_tools::guests(&h.app, "MODEL"), "the arc shows only what the catalog has under its tab, and the other tab's");
+    assert!(elsewhere.iter().all(|id| catalog.iter().any(|(tab, entries)| *tab == "INSPECT" && entries.iter().any(|e| e.id == *id))));
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let manifest = std::fs::read(dir.join("../../assets/Icons-3D/sculpted/exports/icons.json")).expect("the 3D icons' manifest");
     let models: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&manifest).expect("a map of icons");
@@ -979,6 +1185,29 @@ fn the_missing_3d_icons_list_is_current() {
         "{} is out of date: run `{MISSING_3D_ENV}=1 cargo test -p solidcraft-ui-egui the_missing_3d_icons_list_is_current`",
         path.display()
     );
+}
+
+/// The 3D icons' models that are a tool's own (`tool_…`) are each a command's by the rule that looks
+/// them up, so none is there under an id nothing asks for; and every kind of work an arc lays its
+/// items out by has its model.
+#[test]
+fn every_own_model_is_a_tools_and_every_kind_has_one() {
+    assert_eq!(crate::vr_tools::own_model("surface.extrude"), "tool_surface_extrude");
+    assert_eq!(crate::vr_tools::kind_model("vr.arc_kind_face"), "kind_face");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read(dir.join("../../assets/Icons-3D/sculpted/exports/icons.json")).expect("the 3D icons' manifest");
+    let models: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&manifest).expect("a map of icons");
+    let known: std::collections::BTreeSet<String> =
+        solidcraft_engine::command_specs().iter().map(|c| crate::vr_tools::own_model(c.id)).collect();
+    let stray: Vec<&String> = models.keys().filter(|id| id.starts_with("tool_") && !known.contains(*id)).collect();
+    assert!(stray.is_empty(), "models of no tool: {stray:?}");
+    for (tab, laid) in crate::vr_tools::laid_arcs() {
+        for (kind, tools) in laid {
+            if tools.iter().any(|t| crate::vr_tools::arc_kind(tab, t).is_some()) {
+                assert!(models.contains_key(crate::vr_tools::kind_model(kind)), "{tab}: {kind}");
+            }
+        }
+    }
 }
 
 /// The tool arc's contexts (`vr_arc_contexts`): a block 20 × 10 × 5 from (−10, −5, 0) and,

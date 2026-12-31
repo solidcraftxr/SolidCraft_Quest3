@@ -327,6 +327,9 @@ impl Selecting {
     /// The press selects that alone, in place of what was selected, and on nothing clears; with
     /// the other hand's grip held ([`Selecting::adding`]) it adds it, or takes it out when it is
     /// in, and on nothing changes nothing. A second press straight after takes the whole part.
+    ///
+    /// What it was on, `None` for nothing: the element (or the part, where that was asked for),
+    /// whatever became of the selection (`trigger_call`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn press(
         &mut self,
@@ -338,16 +341,16 @@ impl Selecting {
         aim: Option<&Pose>,
         filter: SelectFilter,
         now: f64,
-    ) {
+    ) -> Option<Sel> {
         let add = self.adding(i);
         // The Select other ring's choice (`Vr`'s): the right press takes that, not the top one.
         if i == HAND
             && let Some(sel) = self.choice.clone()
         {
             design.hand = i;
-            solidcraft_ui_egui::vr_point::select_sel(app, sel, add);
+            solidcraft_ui_egui::vr_point::select_sel(app, sel.clone(), add);
             self.last = Some("chosen");
-            return;
+            return Some(sel);
         }
         if filter == SelectFilter::Parts {
             vr_pick::select(app, part, add);
@@ -356,16 +359,18 @@ impl Selecting {
                 (false, true) => Selected::Nothing.name(),
                 (false, false) => Selected::Cleared.name(),
             });
-            return;
+            return part.map(|part| part.sel.clone());
         }
         design.picks.filter = filter;
-        if i == HAND && vr_point::touched(app).is_some() {
-            self.last = Some(vr_point::select_touched(app, &mut design.picks, now, add).name());
-            return;
-        }
-        let Some((origin, direction)) = transform.zip(aim).and_then(|(transform, aim)| crate::model_ray(transform, aim)) else { return };
-        design.hand = i;
-        self.last = Some(vr_point::select(app, &mut design.picks, origin, direction, now, add).name());
+        let did = if i == HAND && vr_point::touched(app).is_some() {
+            vr_point::select_touched(app, &mut design.picks, now, add)
+        } else {
+            let (origin, direction) = transform.zip(aim).and_then(|(transform, aim)| crate::model_ray(transform, aim))?;
+            design.hand = i;
+            vr_point::select(app, &mut design.picks, origin, direction, now, add)
+        };
+        self.last = Some(did.name());
+        (!matches!(did, Selected::Nothing | Selected::Cleared)).then(|| design.picks.pressed_on()).flatten()
     }
 
     /// After the rays pointed and the sphere touched this frame: what the design's pointer
@@ -692,11 +697,12 @@ mod tests {
         assert_eq!(design.hand, 0, "the hand that selected has the pointer");
         assert!(matches!(h.app.session.selection.as_slice(), [Sel::Face { body, .. }] if body == "Block"), "{:?}", h.app.session.selection);
         assert_eq!(selecting.json()["last"], "selected");
-        selecting.press(&mut h.app, &mut design, None, 0, Some(&t), Some(&face), set.select_filter, 1.2);
+        let on = selecting.press(&mut h.app, &mut design, None, 0, Some(&t), Some(&face), set.select_filter, 1.2);
         assert_eq!(h.app.session.selection, vec![Sel::Body { name: "Block".into() }]);
         assert_eq!(selecting.json()["last"], "whole");
-        selecting.press(&mut h.app, &mut design, None, 1, Some(&t), Some(&down([40.0, 40.0, 5.0])), set.select_filter, 5.0);
-        assert!(h.app.session.selection.is_empty());
+        assert!(matches!(on, Some(Sel::Face { .. })), "it was on the face all the same: {on:?}");
+        let on = selecting.press(&mut h.app, &mut design, None, 1, Some(&t), Some(&down([40.0, 40.0, 5.0])), set.select_filter, 5.0);
+        assert!(h.app.session.selection.is_empty() && on.is_none());
         assert_eq!((selecting.json()["last"].as_str(), design.hand), (Some("cleared"), 1));
         // A hand that is not tracked selects nothing and clears nothing.
         selecting.press(&mut h.app, &mut design, None, 1, Some(&t), Some(&face), set.select_filter, 9.0);
@@ -714,7 +720,8 @@ mod tests {
         let all = SelectFilter::All;
         let (face, edge, corner) = (down([4.0, 2.0, 5.0]), down([4.0, 4.5, 5.0]), down([9.6, 4.6, 5.0]));
         let mut press = |h: &mut Harness, selecting: &mut Selecting, aim: &Pose, now: f64| {
-            selecting.press(&mut h.app, &mut design, None, 1, Some(&t), Some(aim), all, now);
+            let on = selecting.press(&mut h.app, &mut design, None, 1, Some(&t), Some(aim), all, now);
+            assert_eq!(on.is_some(), aim.position[0] < 20.0, "{on:?}");
             selecting.json()["last"].as_str().map(str::to_owned)
         };
         assert_eq!(press(&mut h, &mut selecting, &face, 0.0).as_deref(), Some("selected"));

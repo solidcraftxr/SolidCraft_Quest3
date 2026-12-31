@@ -342,10 +342,11 @@ pub struct ToolEntry {
 }
 
 /// One item of the tool arc's row: a command, the commands in the column above it and below it,
-/// nearest the row first. In a tab's own layout ([`arc_tools`]) the column below holds the rest of
-/// its panel (the ribbon's menu), and the one above its sketch family's other variants (which the
-/// ribbon puts under its split button), then the tab's other panels' tools that are not in the
-/// row, the nearest panels first.
+/// nearest the row first. In a tab's own layout ([`stock_arc`]) an item is one kind of work: below
+/// it more of the same, above it its close relative ([`LAID_ARCS`]); in one made from the ribbon,
+/// below it the rest of its panel (the ribbon's menu), above it its sketch family's other variants
+/// (which the ribbon puts under its split button), then the tab's other panels' tools that are not
+/// in the row, the nearest panels first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArcItem {
     pub id: &'static str,
@@ -379,12 +380,20 @@ pub struct ArcEditing {
     pub entries: Vec<ToolEntry>,
 }
 
+/// The panels of `tab` on the ribbon now, as [`offered_ever`] has them: without a group of ways out
+/// while there is nothing to leave (`toolbar::panel_shown`: Finish and Cancel of Annotate, the
+/// parent of the active component). What the tools window and the arcs' own layouts show.
+pub(crate) fn offered(app: &SolveApp, tab: &str) -> Vec<(&'static str, Vec<&'static solidcraft_engine::CommandSpec>, usize)> {
+    offered_ever(app, tab).into_iter().filter(|(panel, _, _)| crate::toolbar::panel_shown(app, tab, panel)).collect()
+}
+
 /// The panels of `tab` with the commands the headset offers in each, and how many of those the
 /// ribbon puts in front (its buttons; the rest are in the panel's menu). The ribbon's own data
 /// (`workspace::panels`, `workspace::layout`), so a command added upstream shows here too; what is
-/// only for agents, tools still to come, and Finish Edit outside an edit in place (the ribbon
-/// hides that panel) are left out. A panel with nothing left is too.
-pub(crate) fn offered(app: &SolveApp, tab: &str) -> Vec<(&'static str, Vec<&'static solidcraft_engine::CommandSpec>, usize)> {
+/// only for agents, tools still to come, and Finish Edit outside an edit in place are left out. A
+/// panel with nothing left is too. The other groups the ribbon hides at times are here: what can
+/// be called by name ([`catalog_ids`]) and what an arranged arc may hold do not change with them.
+pub(crate) fn offered_ever(app: &SolveApp, tab: &str) -> Vec<(&'static str, Vec<&'static solidcraft_engine::CommandSpec>, usize)> {
     let specs = solidcraft_engine::command_specs();
     let editing_in_place = app.edit_in_place.active.is_some();
     crate::workspace::panels(tab)
@@ -405,6 +414,16 @@ pub(crate) fn offered(app: &SolveApp, tab: &str) -> Vec<(&'static str, Vec<&'sta
             (!kept.is_empty()).then_some((panel, kept, front))
         })
         .collect()
+}
+
+/// The tools of another tab that `tab`'s own arc holds too ([`MODEL_GUESTS`]), while that tab is
+/// shown; the tools window has them on their own tab only.
+pub(crate) fn guests(app: &SolveApp, tab: &str) -> Vec<&'static str> {
+    if tab != "MODEL" || !crate::workspace::visible_tabs(app).contains(&GUESTS_TAB) {
+        return Vec::new();
+    }
+    let offers: Vec<&'static str> = offered(app, GUESTS_TAB).into_iter().flat_map(|(_, commands, _)| commands).map(|c| c.id).collect();
+    MODEL_GUESTS.iter().copied().filter(|id| offers.contains(id)).collect()
 }
 
 /// Command `c` as the headset shows it: its ribbon name, its icon, whether it can start (and why
@@ -470,13 +489,14 @@ fn arc_slots(app: &SolveApp, commands: &[&'static solidcraft_engine::CommandSpec
 /// The tool arc's commands for the tab the headset's tools window shows (its `tools`, as
 /// [`tab_shown`] keeps it: the tab chosen there, else the ribbon's, SKETCH while a sketch is open;
 /// `None`: the ribbon's; the first tab where it shows none of the headset's), from the same panels
-/// and filter as the tools window, so the two never disagree and a command added upstream is in
-/// both.
+/// and filter as the tools window (and the [`guests`] from another tab), so the two never disagree
+/// and a command added upstream is in both.
 ///
 /// The row is the one arranged in the headset for the tab, where there is one
 /// (`VrSettings::tool_arcs`; its commands the tab no longer offers left out), else the tab's own
 /// ([`stock_arc`]). The arc opens on the item holding what is open now, else the one holding
-/// `last` (the last pick), else the arranged layout's own, else the first that can start. Empty
+/// `last` (the last pick), else the arranged layout's own, or the tab's own layout's
+/// ([`stock_home`]), else the first that can start. Empty
 /// where the workspace has no tabs (rendering).
 pub fn arc_tools(app: &SolveApp, tools: Option<&mut Tools>, max_row: usize, max_column: usize, last: Option<&str>) -> ArcTools {
     let tabs = crate::workspace::visible_tabs(app);
@@ -539,6 +559,7 @@ fn arc_of(app: &SolveApp, tab: &'static str, max_row: usize, max_column: usize, 
         .find_map(|e| holding(e.id))
         .or_else(|| last.and_then(holding))
         .or_else(|| home.and_then(|home| items.iter().position(|item| item.id == home)))
+        .or_else(|| stock_home(tab).filter(|home| !is_custom && enabled(home)).and_then(|home| items.iter().position(|item| item.id == home)))
         .or_else(|| items.iter().position(|item| enabled(item.id)))
         .unwrap_or(0);
     ArcTools { tab: Some(tab), items, focus, entries, custom: is_custom, preset: None }
@@ -557,8 +578,9 @@ fn entries_of(app: &SolveApp, ids: impl IntoIterator<Item = &'static str>) -> Ve
     entries
 }
 
-/// The tab's own tool arc: its row holds the ribbon's front buttons in its order, at most
-/// `max_row`: every panel's first one, then the rest of each panel's front ones while there is
+/// The tab's own tool arc. The tabs laid out here by kind of work are as [`LAID_ARCS`] has them. Any
+/// other's (SKETCH, FORM, a drawing's) is made from the ribbon: its row holds the ribbon's front
+/// buttons in its order, at most `max_row`: every panel's first one, then the rest of each panel's front ones while there is
 /// room. A sketch family is one item, the variant last used. Below every item of a panel are that
 /// panel's other commands (the ribbon's menu; a family there as the variant last used). Above an
 /// item are its family's other variants, then the other panels' commands that are not in the row,
@@ -574,12 +596,8 @@ pub(crate) fn stock_arc(app: &SolveApp, tab: &str, max_row: usize, max_column: u
     if is_preset_key(tab) {
         return all_arc(app, max_row, max_column);
     }
-    // A tab laid out here by use ([`MODEL_ARC`], [`SURFACE_ARC`]).
-    let laid = match tab {
-        "MODEL" => laid_arc(app, tab, MODEL_ARC, max_row, max_column),
-        "SURFACE" => laid_arc(app, tab, SURFACE_ARC, max_row, max_column),
-        _ => Vec::new(),
-    };
+    // A tab laid out here by use ([`LAID_ARCS`]).
+    let laid = laid_of(tab).map(|laid| laid_arc(app, tab, laid, max_row, max_column)).unwrap_or_default();
     if !laid.is_empty() {
         return laid;
     }
@@ -629,118 +647,298 @@ pub(crate) fn stock_arc(app: &SolveApp, tab: &str, max_row: usize, max_column: u
     items
 }
 
-/// One item of a tool arc laid out here: the row's tool, then the tools below it and above it,
-/// the likeliest next to the row.
+/// One item of a tool arc laid out here: one kind of work, of the row's tool, the tools below it
+/// (more of the same) and those above it (its close relative), the likeliest next to the row.
 struct Laid {
+    /// The key of what the item is for, in a word or two, which the arc says before the name of
+    /// a tool of it ([`arc_kind`]); empty in the tabs with few enough items to need none.
+    kind: &'static str,
     id: &'static str,
     down: &'static [&'static str],
     up: &'static [&'static str],
 }
 
-/// The MODEL tab's own tool arc, by use: the row is what a part is mostly built with, in the
-/// order it is built (sketch, the features from it, the shapes with no sketch, the edges, the
-/// shell, bodies together, moved and repeated, a plane to go on from); under each tool what is
-/// used with it or in its place, the commoner nearer the row; above it the rarer kin. What the
-/// tab offers and is not named here is dealt into the columns with room ([`laid_arc`]).
+/// The MODEL tab's own tool arc: an item a kind of work, in the order a part is built, what it
+/// stands on to the left of the sketch it opens on ([`stock_home`]), what is done to a solid to the
+/// right. The Measure item holds tools of the INSPECT tab ([`MODEL_GUESTS`]). What the tab offers
+/// and is not named here is dealt into the columns with room ([`laid_arc`]).
 const MODEL_ARC: &[Laid] = &[
     Laid {
-        id: "sketch.create",
+        kind: "vr.arc_kind_axis_point",
+        id: "construct.axis",
         down: &[
-            "sketch.edit",
-            "sketch.create3d",
-            "sketch.brush_3d",
-            "sketch.line3d",
-            "sketch.spline3d",
-            "sketch.arc3d",
-            "sketch.spline3d.control_point",
-            "sketch.blend_curve3d",
-        ],
-        up: &["sketch.point3d"],
-    },
-    Laid {
-        id: "solid.extrude",
-        down: &["solid.press_pull", "solid.sweep", "solid.loft", "solid.rib", "solid.web", "solid.emboss", "solid.boundary_fill"],
-        up: &["plastic.boss", "plastic.lip", "plastic.snap_fit", "plastic.rest"],
-    },
-    Laid { id: "solid.revolve", down: &["solid.coil", "solid.pipe", "solid.dome", "shaft_spline.insert"], up: &[] },
-    Laid { id: "solid.hole", down: &["solid.thread", "solid.cell_grid", "solid.dogbone", "solid.tab_slot", "solid.finger_joint"], up: &[] },
-    Laid { id: "solid.box", down: &["solid.cylinder", "solid.sphere", "solid.cone", "solid.torus", "solid.bounding_solid"], up: &[] },
-    Laid { id: "solid.fillet", down: &["solid.draft"], up: &[] },
-    Laid { id: "solid.chamfer", down: &["solid.vertex_chamfer"], up: &[] },
-    Laid {
-        id: "solid.shell",
-        down: &["solid.offset_face", "solid.transform_face", "face.delete", "solid.replace_face", "solid.split_face"],
-        up: &[],
-    },
-    Laid { id: "solid.combine", down: &["solid.split_body", "solid.scale", "solid.remove", "timeline.delete", "sheet.convert"], up: &[] },
-    Laid {
-        id: "solid.move",
-        down: &["solid.align", "scan.align"],
-        up: &["component.activate.parent", "parameters.change", "config.table", "config.configure"],
-    },
-    Laid { id: "solid.mirror", down: &["solid.pattern.rectangular", "solid.pattern.circular", "solid.pattern.path"], up: &[] },
-    Laid {
-        id: "construct.plane",
-        down: &[
-            "construct.plane.offset",
-            "construct.plane.at_angle",
-            "construct.plane.midplane",
-            "construct.plane.tangent",
-            "construct.plane.three_points",
-            "construct.plane.two_edges",
-            "construct.plane.axis_point",
-            "construct.plane.perpendicular",
+            "construct.axis.through_cylinder",
+            "construct.axis.edge",
+            "construct.axis.two_points",
+            "construct.axis.normal_to_face",
+            "construct.axis.two_planes",
         ],
         up: &[
-            "construct.axis",
             "construct.point",
-            "construct.axis.through_cylinder",
-            "construct.axis.two_points",
-            "construct.axis.edge",
             "construct.point.vertex",
             "construct.point.center",
-            "construct.plane.along_path",
+            "construct.point.along_path",
+            "construct.point.two_edges",
+            "construct.point.edge_plane",
+            "construct.point.three_planes",
+            "construct.point.average",
         ],
     },
-];
-
-/// The SURFACE tab's own tool arc, by use: the surfaces made from a sketch, then from curves and
-/// edges, then what trims, extends and joins them, Thicken to end as a solid, and the Form; under
-/// each its kin.
-const SURFACE_ARC: &[Laid] = &[
-    Laid { id: "sketch.create", down: &[], up: &[] },
-    Laid { id: "surface.extrude", down: &["surface.offset", "surface.ruled", "surface.midsurface"], up: &[] },
-    Laid { id: "surface.revolve", down: &[], up: &[] },
-    Laid { id: "surface.sweep", down: &[], up: &[] },
-    Laid { id: "surface.loft", down: &["surface.blend", "surface.match", "surface.morph"], up: &[] },
-    Laid { id: "surface.boundary", down: &[], up: &[] },
-    Laid { id: "surface.patch", down: &["surface.fair"], up: &[] },
-    Laid { id: "surface.trim", down: &["surface.untrim", "solid.split_body"], up: &[] },
-    Laid { id: "surface.extend", down: &["surface.fillet", "surface.chamfer"], up: &[] },
-    Laid { id: "surface.stitch", down: &["surface.unstitch", "surface.reverse_normal"], up: &[] },
-    Laid { id: "surface.thicken", down: &[], up: &[] },
     Laid {
-        id: "form.prototype.create",
-        down: &["form.surface", "form.pipe", "form.refined_weld", "form.blend.import", "form.blend.export"],
-        up: &["mesh.convert", "mesh.reduce", "mesh.section_stack", "file.insert_mesh", "file.save_mesh"],
+        kind: "vr.arc_kind_plane",
+        id: "construct.plane",
+        down: &["construct.plane.offset", "construct.plane.at_angle", "construct.plane.midplane", "construct.plane.tangent"],
+        up: &[
+            "construct.plane.three_points",
+            "construct.plane.two_edges",
+            "construct.plane.along_path",
+            "construct.plane.perpendicular",
+            "construct.plane.axis_point",
+            "construct.plane.square_to_line",
+        ],
     },
-];
-
-/// The start of the All preset's arc ([`all_arc`]): the solid and surface tools in seven items,
-/// each a family (sketching and what it stands on, the features, holes and joints, the edges and
-/// faces, moving and repeating, the surfaces, the Form and meshes), the commonest of each nearest
-/// the row. The other tabs follow, an item each.
-const ALL_ARC: &[Laid] = &[
     Laid {
+        kind: "vr.arc_kind_sketch",
         id: "sketch.create",
-        down: &[
-            "sketch.edit",
+        down: &["sketch.edit"],
+        up: &[
             "sketch.create3d",
-            "sketch.brush_3d",
             "sketch.line3d",
             "sketch.spline3d",
             "sketch.arc3d",
             "sketch.point3d",
+            "sketch.spline3d.control_point",
+            "sketch.blend_curve3d",
+        ],
+    },
+    Laid {
+        kind: "vr.arc_kind_solid",
+        id: "solid.extrude",
+        down: &["solid.revolve", "solid.sweep", "solid.loft", "solid.pipe", "solid.rib", "solid.web", "solid.emboss"],
+        up: &["solid.box", "solid.cylinder", "solid.sphere", "solid.cone", "solid.torus", "solid.wedge", "solid.coil", "solid.bounding_solid"],
+    },
+    Laid {
+        kind: "vr.arc_kind_hole_joint",
+        id: "solid.hole",
+        down: &["solid.thread", "solid.cell_grid", "shaft_spline.insert"],
+        up: &["solid.finger_joint", "solid.tab_slot", "solid.dogbone", "solid.living_hinge"],
+    },
+    Laid { kind: "vr.arc_kind_edge", id: "solid.fillet", down: &["solid.chamfer", "solid.vertex_chamfer"], up: &[] },
+    Laid {
+        kind: "vr.arc_kind_face",
+        id: "solid.press_pull",
+        down: &["solid.offset_face", "solid.transform_face", "solid.replace_face", "face.delete", "solid.split_face", "solid.dome"],
+        up: &[],
+    },
+    Laid {
+        kind: "vr.arc_kind_wall",
+        id: "solid.shell",
+        down: &["solid.draft", "solid.parting_draft"],
+        up: &["plastic.boss", "plastic.lip", "plastic.snap_fit", "plastic.rest"],
+    },
+    Laid {
+        kind: "vr.arc_kind_body",
+        id: "solid.combine",
+        down: &["solid.split_body", "solid.scale", "solid.boundary_fill", "solid.remove", "sheet.convert"],
+        up: &[],
+    },
+    Laid {
+        kind: "vr.arc_kind_move_copy",
+        id: "solid.move",
+        down: &["solid.align", "scan.align"],
+        up: &["solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.pattern.path"],
+    },
+    Laid {
+        kind: "vr.arc_kind_measure",
+        id: "inspect.measure",
+        down: &["inspect.section", "inspect.interference", "inspect.center_of_mass", "component.properties"],
+        up: &[],
+    },
+    Laid {
+        kind: "vr.arc_kind_design",
+        id: "parameters.change",
+        down: &["config.table", "config.configure"],
+        up: &["timeline.delete", "component.activate.parent", "component.finish_edit"],
+    },
+];
+
+/// The tools of the INSPECT tab the MODEL tab's own arc holds too, so that measuring a part is not
+/// a change of tab ([`guests`]).
+const MODEL_GUESTS: &[&str] = &["inspect.measure", "inspect.section", "inspect.interference", "inspect.center_of_mass", "component.properties"];
+
+/// The tab of [`MODEL_GUESTS`].
+const GUESTS_TAB: &str = "INSPECT";
+
+/// The SURFACE tab's own tool arc: the surfaces made from a sketch, from a face and into a gap, what
+/// trims, rounds and joins them, Thicken to end as a solid, then fairing, the Form and the meshes.
+const SURFACE_ARC: &[Laid] = &[
+    Laid { kind: "vr.arc_kind_sketch", id: "sketch.create", down: &[], up: &[] },
+    Laid { kind: "vr.arc_kind_from_sketch", id: "surface.extrude", down: &["surface.revolve", "surface.sweep", "surface.loft"], up: &[] },
+    Laid { kind: "vr.arc_kind_from_face", id: "surface.offset", down: &["surface.ruled", "surface.midsurface", "surface.offset_curve"], up: &[] },
+    Laid { kind: "vr.arc_kind_fill_gap", id: "surface.patch", down: &["surface.boundary", "surface.blend"], up: &[] },
+    Laid { kind: "vr.arc_kind_cut_extend", id: "surface.trim", down: &["surface.extend", "surface.untrim", "solid.split_body"], up: &[] },
+    Laid { kind: "vr.arc_kind_edge", id: "surface.fillet", down: &["surface.chamfer"], up: &[] },
+    Laid { kind: "vr.arc_kind_join", id: "surface.stitch", down: &["surface.unstitch", "surface.reverse_normal"], up: &[] },
+    Laid { kind: "vr.arc_kind_make_solid", id: "surface.thicken", down: &[], up: &[] },
+    Laid { kind: "vr.arc_kind_smooth_fit", id: "surface.fair", down: &["surface.match", "surface.morph"], up: &[] },
+    Laid {
+        kind: "vr.arc_kind_form",
+        id: "form.prototype.create",
+        down: &["form.surface", "form.pipe", "form.refined_weld", "form.blend.import", "form.blend.export"],
+        up: &[],
+    },
+    Laid {
+        kind: "vr.arc_kind_mesh",
+        id: "file.insert_mesh",
+        down: &["mesh.reduce", "mesh.convert", "mesh.section_stack", "file.save_mesh"],
+        up: &[],
+    },
+];
+
+/// The SHEET METAL tab's own tool arc: walls, bends, holes, flat and folded, the flat pattern, from
+/// a solid.
+const SHEET_ARC: &[Laid] = &[
+    Laid { kind: "", id: "sketch.create", down: &[], up: &[] },
+    Laid { kind: "", id: "sheet.flange", down: &["sheet.path_flange", "sheet.hem", "sheet.tab"], up: &[] },
+    Laid { kind: "", id: "sheet.fold", down: &["sheet.jog", "sheet.corner_join"], up: &[] },
+    Laid { kind: "", id: "sheet.perforate", down: &["sheet.hardware"], up: &[] },
+    Laid { kind: "", id: "sheet.unfold", down: &["sheet.refold"], up: &[] },
+    Laid { kind: "", id: "sheet.flat_pattern", down: &["sheet.export_dxf", "sheet.export_bend_table"], up: &[] },
+    Laid { kind: "", id: "sheet.convert", down: &["sheet.recognize"], up: &[] },
+    Laid { kind: "", id: "sheet.manage_rules", down: &[], up: &[] },
+    Laid { kind: "", id: "parameters.change", down: &["config.table", "config.configure"], up: &[] },
+];
+
+/// The WELDMENTS tab's own tool arc: the members, the plates on them, the welds.
+const WELD_ARC: &[Laid] = &[
+    Laid { kind: "", id: "sketch.create", down: &[], up: &[] },
+    Laid { kind: "", id: "frame.member", down: &["frame.trim", "frame.rotate_member"], up: &[] },
+    Laid { kind: "", id: "frame.plate", down: &["frame.end_cap", "frame.end_plate", "frame.gusset"], up: &[] },
+    Laid { kind: "", id: "weld.create", down: &[], up: &[] },
+    Laid { kind: "", id: "parameters.change", down: &["config.table", "config.configure"], up: &[] },
+];
+
+/// The ASSEMBLE tab's own tool arc: the parts, the joints between them and those that drive one
+/// another, where a part stands, how it moves, what it touches.
+const ASSEMBLE_ARC: &[Laid] = &[
+    Laid { kind: "", id: "assemble.begin", down: &[], up: &[] },
+    Laid { kind: "", id: "component.create", down: &["component.from_bodies", "component.insert_design", "parts.library"], up: &[] },
+    Laid {
+        kind: "",
+        id: "joint.create",
+        down: &["joint.as_built", "assembly.constraint.create", "joint.rigid_group", "joint.origin", "joint.limits"],
+        up: &[],
+    },
+    Laid { kind: "", id: "joint.motion_link", down: &["joint.gear", "joint.rack_pinion", "joint.screw", "joint.cam"], up: &[] },
+    Laid {
+        kind: "",
+        id: "occurrence.move",
+        down: &["occurrence.ground", "joint.reach"],
+        up: &["component.capture_position", "component.revert_position"],
+    },
+    Laid { kind: "", id: "joint.drive", down: &["motion.study", "motion.trace"], up: &[] },
+    Laid { kind: "", id: "explode.create", down: &[], up: &[] },
+    Laid {
+        kind: "",
+        id: "contact.enable_sets",
+        down: &["contact.create", "contact.edit", "contact.list"],
+        up: &["contact.check", "contact.enable_all", "contact.disable_all"],
+    },
+];
+
+/// The tool arc of Assemble mode's tab, with what ends the mode in its row.
+const ASSEMBLE_MODE_ARC: &[Laid] = &[
+    Laid { kind: "", id: "joint.create", down: &["joint.as_built", "assembly.constraint.create", "joint.rigid_group"], up: &[] },
+    Laid { kind: "", id: "occurrence.move", down: &["occurrence.ground", "occurrence.align"], up: &[] },
+    Laid { kind: "", id: "joint.drive", down: &["assembly.drag_scope", "explode.create"], up: &[] },
+    Laid { kind: "", id: "assemble.finish", down: &["assemble.cancel"], up: &[] },
+];
+
+/// The INSERT tab's own tool arc, by what comes in, then what goes out.
+const INSERT_ARC: &[Laid] = &[
+    Laid { kind: "", id: "file.insert_step", down: &["file.insert_mesh", "pointcloud.insert", "file.insert_gerber"], up: &[] },
+    Laid { kind: "", id: "component.insert_design", down: &["component.update_links", "component.break_link"], up: &[] },
+    Laid {
+        kind: "",
+        id: "parts.library",
+        down: &["parts.fastener", "parts.resize", "parts.insert", "generator.insert"],
+        up: &["gear.insert", "gear.edit", "pulley.insert"],
+    },
+    Laid { kind: "", id: "sketch.insert_dxf", down: &["sketch.insert_svg", "sketch.insert_airfoil"], up: &[] },
+    Laid { kind: "", id: "canvas.insert", down: &["canvas.edit", "canvas.decal"], up: &[] },
+    Laid { kind: "", id: "file.save_mesh", down: &["file.send_to_slicer", "file.send_to_app"], up: &[] },
+];
+
+/// The INSPECT tab's own tool arc: measuring, cutting it open, whether parts fit, whether it can be
+/// made, how good its surfaces are, then the parts list, the notes and the history.
+const INSPECT_ARC: &[Laid] = &[
+    Laid { kind: "", id: "inspect.measure", down: &["inspect.center_of_mass", "component.properties"], up: &[] },
+    Laid { kind: "", id: "inspect.section", down: &[], up: &[] },
+    Laid { kind: "", id: "inspect.interference", down: &["inspect.compare", "contact.check"], up: &[] },
+    Laid {
+        kind: "",
+        id: "inspect.draft",
+        down: &["inspect.thickness", "inspect.overhang", "inspect.accessibility", "inspect.socket_reach", "inspect.minimum_radius"],
+        up: &[],
+    },
+    Laid {
+        kind: "",
+        id: "inspect.zebra",
+        down: &["inspect.curvature_map", "inspect.curvature_comb", "inspect.continuity", "inspect.environment_map"],
+        up: &["inspect.isocurve", "inspect.control_net", "inspect.surface_types"],
+    },
+    Laid { kind: "", id: "assembly.bom", down: &["inspect.colored_components"], up: &[] },
+    Laid { kind: "", id: "note.add", down: &["view.review"], up: &[] },
+    Laid { kind: "", id: "timeline.play", down: &["timeline.dependents", "document.inspect"], up: &[] },
+];
+
+/// The ANNOTATE tab's own tool arc: where a note stands, then what is written there.
+const ANNOTATE_ARC: &[Laid] = &[
+    Laid { kind: "", id: "annotation.plane.add", down: &[], up: &[] },
+    Laid { kind: "", id: "sketch.dimension", down: &[], up: &[] },
+    Laid { kind: "", id: "annotation.frame.add", down: &["annotation.datum.add"], up: &[] },
+    Laid { kind: "", id: "note.add", down: &["sketch.brush_3d"], up: &[] },
+    Laid { kind: "", id: "annotation.finish", down: &["annotation.cancel"], up: &[] },
+];
+
+/// The MANAGE tab's own tool arc.
+const MANAGE_ARC: &[Laid] = &[
+    Laid { kind: "", id: "parameters.change", down: &["parameters.graph", "parameters.move", "parameters.import", "parameters.export"], up: &[] },
+    Laid { kind: "", id: "config.table", down: &["config.configure", "config.rules", "config.preview"], up: &[] },
+    Laid {
+        kind: "",
+        id: "appearance.assign",
+        down: &["material.assign", "material.properties.validate"],
+        up: &["library.apply", "library.inspect", "library.export"],
+    },
+    Laid { kind: "", id: "sheet.manage_rules", down: &["plastic.manage_rules", "plastic.assign_rule"], up: &[] },
+    Laid { kind: "", id: "document.units", down: &["timeline.compute_all", "edit.checkpoint", "edit.restore_checkpoint"], up: &[] },
+];
+
+/// The VIEW tab's own tool arc: how the design is drawn, where it is looked at from, the saved views,
+/// and which of the desktop's panels show.
+const VIEW_ARC: &[Laid] = &[
+    Laid { kind: "", id: "view.visual_style", down: &["view.grid", "view.ground_shadow"], up: &[] },
+    Laid { kind: "", id: "view.home", down: &["view.fit", "view.navigate", "view.tool", "view.spin"], up: &[] },
+    Laid { kind: "", id: "view.apply", down: &["view.save", "view.rename", "view.delete", "view.list"], up: &[] },
+    Laid { kind: "", id: "view.browser", down: &["view.timeline", "view.navigation_bar", "view.ribbon_tabs_only"], up: &[] },
+];
+
+/// The All preset's own arc ([`all_arc`]): the kinds of work of every tab in twelve items, the
+/// commonest tools of each. What it leaves out stays in its tab's own arc; a column may name more
+/// than fits, for tools that are offered only at times.
+const ALL_ARC: &[Laid] = &[
+    Laid {
+        kind: "vr.arc_kind_sketch_plane",
+        id: "sketch.create",
+        down: &[
+            "sketch.edit",
+            "sketch.create3d",
+            "sketch.line3d",
+            "sketch.spline3d",
+            "sketch.arc3d",
+            "sketch.point3d",
+            "sketch.spline3d.control_point",
             "sketch.blend_curve3d",
         ],
         up: &[
@@ -748,65 +946,71 @@ const ALL_ARC: &[Laid] = &[
             "construct.plane.offset",
             "construct.plane.at_angle",
             "construct.plane.midplane",
-            "construct.axis",
-            "construct.point",
             "construct.plane.tangent",
             "construct.plane.three_points",
+            "construct.axis",
+            "construct.point",
         ],
     },
     Laid {
+        kind: "vr.arc_kind_solid",
         id: "solid.extrude",
-        down: &["solid.revolve", "solid.sweep", "solid.loft", "solid.press_pull", "solid.rib", "solid.web", "solid.emboss", "solid.coil"],
-        up: &["solid.box", "solid.cylinder", "solid.sphere", "solid.cone", "solid.torus", "solid.pipe", "solid.dome", "solid.bounding_solid"],
+        down: &["solid.revolve", "solid.sweep", "solid.loft", "solid.pipe", "solid.rib", "solid.web", "solid.emboss"],
+        up: &["solid.box", "solid.cylinder", "solid.sphere", "solid.cone", "solid.torus", "solid.wedge", "solid.coil", "solid.bounding_solid"],
     },
     Laid {
+        kind: "vr.arc_kind_hole_joint",
         id: "solid.hole",
-        down: &["solid.thread", "solid.cell_grid", "solid.dogbone", "solid.tab_slot", "solid.finger_joint", "solid.boundary_fill"],
-        up: &["plastic.boss", "plastic.lip", "plastic.snap_fit", "plastic.rest", "shaft_spline.insert"],
+        down: &["solid.thread", "solid.cell_grid", "shaft_spline.insert"],
+        up: &["solid.finger_joint", "solid.tab_slot", "solid.dogbone", "solid.living_hinge"],
     },
     Laid {
+        kind: "vr.arc_kind_edge_face",
         id: "solid.fillet",
         down: &[
             "solid.chamfer",
-            "solid.shell",
-            "solid.draft",
             "solid.vertex_chamfer",
+            "solid.press_pull",
             "solid.offset_face",
             "solid.transform_face",
-            "face.delete",
             "solid.replace_face",
+            "face.delete",
+            "solid.split_face",
         ],
-        up: &["solid.combine", "solid.split_body", "solid.split_face", "solid.scale", "solid.remove", "timeline.delete", "sheet.convert"],
+        up: &["solid.shell", "solid.draft", "solid.parting_draft", "plastic.boss", "plastic.lip", "plastic.snap_fit", "plastic.rest", "solid.dome"],
     },
     Laid {
+        kind: "vr.arc_kind_body",
         id: "solid.move",
-        down: &["solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.pattern.path", "solid.align", "scan.align"],
-        up: &["component.activate.parent"],
+        down: &["solid.combine", "solid.split_body", "solid.scale", "solid.boundary_fill", "solid.remove", "sheet.convert", "timeline.delete"],
+        up: &["solid.mirror", "solid.pattern.rectangular", "solid.pattern.circular", "solid.pattern.path", "solid.align", "scan.align"],
     },
     Laid {
+        kind: "vr.arc_kind_surface",
         id: "surface.extrude",
         down: &[
             "surface.revolve",
             "surface.sweep",
             "surface.loft",
-            "surface.boundary",
-            "surface.patch",
             "surface.offset",
             "surface.ruled",
+            "surface.patch",
+            "surface.boundary",
             "surface.blend",
         ],
         up: &[
             "surface.trim",
             "surface.extend",
-            "surface.stitch",
-            "surface.thicken",
             "surface.untrim",
-            "surface.unstitch",
             "surface.fillet",
             "surface.chamfer",
+            "surface.stitch",
+            "surface.unstitch",
+            "surface.thicken",
         ],
     },
     Laid {
+        kind: "vr.arc_kind_form_mesh",
         id: "form.prototype.create",
         down: &["form.surface", "form.pipe", "form.refined_weld", "form.blend.import", "form.blend.export"],
         up: &[
@@ -820,35 +1024,198 @@ const ALL_ARC: &[Laid] = &[
             "surface.reverse_normal",
         ],
     },
+    Laid {
+        kind: "vr.arc_kind_sheet_frame",
+        id: "sheet.flange",
+        down: &["sheet.path_flange", "sheet.hem", "sheet.tab", "sheet.fold", "sheet.perforate", "sheet.unfold", "sheet.refold", "sheet.flat_pattern"],
+        up: &["frame.member", "frame.trim", "frame.rotate_member", "frame.plate", "frame.end_cap", "frame.end_plate", "frame.gusset", "weld.create"],
+    },
+    Laid {
+        kind: "vr.arc_kind_assembly",
+        id: "joint.create",
+        down: &[
+            "joint.as_built",
+            "assembly.constraint.create",
+            "joint.rigid_group",
+            "joint.origin",
+            "joint.limits",
+            "joint.drive",
+            "motion.study",
+            "motion.trace",
+        ],
+        up: &[
+            "component.create",
+            "occurrence.move",
+            "occurrence.ground",
+            "component.from_bodies",
+            "explode.create",
+            "assemble.begin",
+            "component.capture_position",
+            "component.revert_position",
+        ],
+    },
+    Laid {
+        kind: "vr.arc_kind_measure_note",
+        id: "inspect.measure",
+        down: &[
+            "inspect.section",
+            "inspect.interference",
+            "component.properties",
+            "inspect.center_of_mass",
+            "inspect.draft",
+            "inspect.thickness",
+            "inspect.zebra",
+            "inspect.curvature_map",
+        ],
+        up: &[
+            "note.add",
+            "sketch.dimension",
+            "annotation.frame.add",
+            "annotation.datum.add",
+            "annotation.plane.add",
+            "sketch.brush_3d",
+            "annotation.finish",
+            "annotation.cancel",
+            "assembly.bom",
+            "inspect.compare",
+        ],
+    },
+    Laid {
+        kind: "vr.arc_kind_insert",
+        id: "file.insert_step",
+        down: &[
+            "file.insert_mesh",
+            "pointcloud.insert",
+            "file.insert_gerber",
+            "sketch.insert_dxf",
+            "sketch.insert_svg",
+            "sketch.insert_airfoil",
+            "canvas.insert",
+            "canvas.decal",
+        ],
+        up: &[
+            "component.insert_design",
+            "parts.library",
+            "parts.fastener",
+            "gear.insert",
+            "parts.resize",
+            "pulley.insert",
+            "file.save_mesh",
+            "file.send_to_slicer",
+        ],
+    },
+    Laid {
+        kind: "vr.arc_kind_settings",
+        id: "parameters.change",
+        down: &[
+            "config.table",
+            "config.configure",
+            "parameters.graph",
+            "document.units",
+            "timeline.compute_all",
+            "edit.checkpoint",
+            "edit.restore_checkpoint",
+            "sheet.manage_rules",
+        ],
+        up: &[
+            "appearance.assign",
+            "material.assign",
+            "view.visual_style",
+            "view.grid",
+            "view.ground_shadow",
+            "plastic.manage_rules",
+            "component.activate.parent",
+            "component.finish_edit",
+            "plastic.assign_rule",
+        ],
+    },
 ];
 
-/// Every tool the layouts here name, which the tests check against the commands.
-#[cfg(test)]
-pub(crate) fn laid_tools() -> Vec<&'static str> {
-    [MODEL_ARC, SURFACE_ARC, ALL_ARC]
-        .into_iter()
-        .flatten()
-        .flat_map(|l| std::iter::once(l.id).chain(l.down.iter().copied()).chain(l.up.iter().copied()))
-        .collect()
+/// The tabs with a layout here, each with it; the others' arcs are made from the ribbon
+/// ([`stock_arc`]).
+const LAID_ARCS: &[(&str, &[Laid])] = &[
+    ("MODEL", MODEL_ARC),
+    ("SURFACE", SURFACE_ARC),
+    ("SHEET METAL", SHEET_ARC),
+    ("WELDMENTS", WELD_ARC),
+    ("ASSEMBLE", ASSEMBLE_ARC),
+    (crate::workspace::ASSEMBLE_MODE_TAB, ASSEMBLE_MODE_ARC),
+    ("INSERT", INSERT_ARC),
+    ("INSPECT", INSPECT_ARC),
+    ("ANNOTATE", ANNOTATE_ARC),
+    ("MANAGE", MANAGE_ARC),
+    ("VIEW", VIEW_ARC),
+];
+
+/// The layout of `tab` here; `None` for a tab whose arc is made from the ribbon.
+fn laid_of(tab: &str) -> Option<&'static [Laid]> {
+    LAID_ARCS.iter().find(|(of, _)| *of == tab).map(|(_, laid)| *laid)
 }
 
-/// The items of `laid` whose tool is among `offers` (in `laid`'s order, at most `max_row`), each
-/// with its columns' tools that are too, at most `max_column` a column; a tool stands once, and
-/// one of the row in no column. `placed` takes every tool put.
+impl Laid {
+    /// Its tools: the row's, those below, those above, nearest the row first.
+    fn tools(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.id).chain(self.down.iter().copied()).chain(self.up.iter().copied())
+    }
+}
+
+/// The key of what tool `id` is for in the arc kept under `tab`: the kind of work of the item it is
+/// laid out in ("Face" for Offset Face), wherever it stands in an arranged arc. A preset's arc has
+/// the All preset's kinds, then MODEL's and SURFACE's for what All leaves out. `None` for a tool
+/// of a tab whose items have no kinds, a context's, a preset's entry.
+pub fn arc_kind(tab: &str, id: &str) -> Option<&'static str> {
+    let laid: &[&[Laid]] = match tab {
+        "MODEL" => &[MODEL_ARC],
+        "SURFACE" => &[SURFACE_ARC],
+        tab if is_preset_key(tab) => &[ALL_ARC, MODEL_ARC, SURFACE_ARC],
+        _ => return None,
+    };
+    laid.iter().copied().flatten().find(|l| l.tools().any(|t| t == id)).map(|l| l.kind)
+}
+
+/// The id of the 3D model of the command `command`'s own: `tool_` and the command's id with an
+/// underscore for each dot (`tool_surface_extrude`). Where the set has it, it is shown before the
+/// model of the command's 2D icon, which several tools can share.
+pub fn own_model(command: &str) -> String {
+    format!("tool_{}", command.replace('.', "_"))
+}
+
+/// The id of the 3D model of the kind of work whose name has the key `kind` ([`arc_kind`]):
+/// `kind_face` for `vr.arc_kind_face`.
+pub fn kind_model(kind: &str) -> &str {
+    kind.strip_prefix("vr.arc_").unwrap_or(kind)
+}
+
+/// The item the own arc of `tab` opens on, while its tool can start, before the first that can: the
+/// sketch in MODEL's, with what it stands on to its left and what is made from it to its right.
+fn stock_home(tab: &str) -> Option<&'static str> {
+    (tab == "MODEL").then_some("sketch.create")
+}
+
+/// Every layout here, for the tests: the tab it is of (`#all`: the All preset's), and each item's
+/// kind of work and tools.
+#[cfg(test)]
+pub(crate) fn laid_arcs() -> Vec<(&'static str, Vec<(&'static str, Vec<&'static str>)>)> {
+    LAID_ARCS.iter().chain([&(ALL_KEY, ALL_ARC)]).map(|(tab, laid)| (*tab, laid.iter().map(|l| (l.kind, l.tools().collect())).collect())).collect()
+}
+
+/// The items of `laid` with a tool among `offers` (in `laid`'s order, at most `max_row`), each with
+/// its columns' tools that are too, at most `max_column` a column; a tool stands once, and one of
+/// the row in no column. An item whose own tool is not offered now has the first of the others
+/// that is in the row, so that its kind of work keeps its place. `placed` takes every tool put.
 fn lay(laid: &[Laid], offers: &[&'static str], placed: &mut Vec<&'static str>, max_row: usize, max_column: usize) -> Vec<ArcItem> {
     let offered = |id: &str| offers.iter().copied().find(|o| *o == id);
-    let mut items: Vec<ArcItem> = Vec::new();
+    let mut items: Vec<(ArcItem, &Laid)> = Vec::new();
     for l in laid {
         if items.len() >= max_row {
             break;
         }
-        if let Some(id) = offered(l.id).filter(|id| !placed.contains(id)) {
+        if let Some(id) = l.tools().filter_map(offered).find(|id| !placed.contains(id)) {
             placed.push(id);
-            items.push(ArcItem { id, up: Vec::new(), down: Vec::new() });
+            items.push((ArcItem { id, up: Vec::new(), down: Vec::new() }, l));
         }
     }
-    for l in laid {
-        let Some(item) = items.iter_mut().find(|item| item.id == l.id) else { continue };
+    for (item, l) in &mut items {
         for (list, column) in [(l.down, &mut item.down), (l.up, &mut item.up)] {
             for id in list.iter().filter_map(|id| offered(id)) {
                 if column.len() < max_column && !placed.contains(&id) {
@@ -858,16 +1225,17 @@ fn lay(laid: &[Laid], offers: &[&'static str], placed: &mut Vec<&'static str>, m
             }
         }
     }
-    items
+    items.into_iter().map(|(item, _)| item).collect()
 }
 
-/// A tab's own tool arc as `laid` lays it out: its items the tab offers ([`lay`]); then every
-/// tool the tab offers that `laid` does not name (one added upstream, or one named under a tool
-/// the tab does not offer now) at the end of a column with room, so that nothing the tab has is
-/// out of reach: below, else above, a row tool of its own panel; else above, else below, the row
-/// tool nearest those. Empty where the tab offers none of the row.
+/// A tab's own tool arc as `laid` lays it out: its items the tab offers, its [`guests`] too
+/// ([`lay`]); then every tool the tab offers that `laid` does not name (one added upstream) at
+/// the end of a column with room, so that nothing the tab has is out of reach: below, else
+/// above, a row tool of its own panel; else above, else below, the row tool nearest those. Empty
+/// where the tab offers none of them.
 fn laid_arc(app: &SolveApp, tab: &str, laid: &[Laid], max_row: usize, max_column: usize) -> Vec<ArcItem> {
-    let panels: Vec<Vec<&'static str>> = offered(app, tab).into_iter().map(|(_, commands, _)| commands.iter().map(|c| c.id).collect()).collect();
+    let mut panels: Vec<Vec<&'static str>> = offered(app, tab).into_iter().map(|(_, commands, _)| commands.iter().map(|c| c.id).collect()).collect();
+    panels.push(guests(app, tab));
     let offers: Vec<&'static str> = panels.iter().flatten().copied().collect();
     let mut placed: Vec<&'static str> = Vec::new();
     let mut items = lay(laid, &offers, &mut placed, max_row, max_column);
@@ -904,65 +1272,35 @@ fn all_tabs(app: &SolveApp) -> Vec<&'static str> {
     crate::workspace::visible_tabs(app).into_iter().filter(|tab| *tab != "SKETCH").collect()
 }
 
-/// The All preset's own arc: the tools of every tab shown in one. [`ALL_ARC`]'s items first (the
-/// solid and surface tools by family), then an item for each other tab while the row has room
-/// (the specialty tabs turned on first, then Assemble, Inspect, Insert, Manage, View): the tab's
-/// first tool not yet in the arc, with its next ones below and the ones after those above, the
-/// ribbon's front buttons before its menus'. Two specialty tabs turned on share one item, the
-/// first's tools in it and below, the second's above, so that the other tabs keep theirs. An arc
-/// holds at most `max_row` items of `max_column` up and down, fewer places than the tabs have
-/// tools: the rarer ones of a big tab are left to the tab's own preset, and to the "+"s of the
-/// arranged arc.
+/// The All preset's own arc: the tools of every tab shown in one, as [`ALL_ARC`] lays them out by
+/// kind of work. An arc holds at most `max_row` items of `max_column` up and down, fewer places
+/// than the tabs have tools: the rarer ones are left to their tab's own arc (its preset), and to
+/// the "+"s of the arranged arc.
+///
+/// The tabs it does not name are those shown only at times, an open mode's (Form, Assemble mode) or
+/// a drawing's: an item each at the row's end, in the last item's place where the row is full, with
+/// what ends the mode in the row, so that a mode entered is never without a way out.
 fn all_arc(app: &SolveApp, max_row: usize, max_column: usize) -> Vec<ArcItem> {
     let tabs = all_tabs(app);
-    let offers: Vec<&'static str> =
-        tabs.iter().flat_map(|tab| offered(app, tab)).flat_map(|(_, commands, _)| commands).map(|c| c.id).collect();
+    let offers: Vec<&'static str> = tabs.iter().flat_map(|tab| offered(app, tab)).flat_map(|(_, commands, _)| commands).map(|c| c.id).collect();
     let mut placed: Vec<&'static str> = Vec::new();
     let mut items = lay(ALL_ARC, &offers, &mut placed, max_row, max_column);
-    let rank = |tab: &str| match tab {
-        "ASSEMBLE" => 1,
-        "INSPECT" => 2,
-        "INSERT" => 3,
-        "MANAGE" => 4,
-        "VIEW" => 5,
-        _ => 0,
-    };
-    let mut rest: Vec<&'static str> = tabs.into_iter().filter(|tab| !matches!(*tab, "MODEL" | "SURFACE")).collect();
-    rest.sort_by_key(|tab| rank(tab));
-    // A tab's tools not yet in the arc, by use: every panel's front buttons, then every panel's
-    // menu.
-    let by_use = |tab: &str, placed: &[&'static str]| {
-        let panels = offered(app, tab);
-        let front = panels.iter().flat_map(|(_, commands, front)| commands.iter().take(*front));
-        let menus = panels.iter().flat_map(|(_, commands, front)| commands.iter().skip(*front));
-        let mut tools: Vec<&'static str> = Vec::new();
-        for c in front.chain(menus) {
-            if !placed.contains(&c.id) && !tools.contains(&c.id) {
-                tools.push(c.id);
-            }
-        }
-        tools
-    };
-    // Two specialty tabs (they sort first) share an item: the second goes with the first.
-    let mut pair = rest.iter().filter(|tab| rank(tab) == 0).count() == 2;
-    let mut rest = rest.into_iter();
-    while let Some(tab) = rest.next() {
-        let second = if std::mem::take(&mut pair) { rest.next() } else { None };
-        if items.len() >= max_row {
-            break;
-        }
-        let mut tools = by_use(tab, &placed).into_iter();
+    let named = |tab: &str| crate::workspace::TABS.contains(&tab) || crate::workspace::SPECIALTY_TABS.iter().any(|o| o.tab == tab);
+    for tab in tabs.into_iter().filter(|tab| !named(tab)) {
+        let (ends, others): (Vec<_>, Vec<_>) =
+            offered(app, tab).into_iter().partition(|(panel, _, _)| crate::environment::is_finish_panel(tab, panel));
+        let mut tools = ends.into_iter().chain(others).flat_map(|(_, commands, _)| commands).map(|c| c.id).filter(|id| !placed.contains(id));
         let Some(id) = tools.next() else { continue };
         let down: Vec<&'static str> = tools.by_ref().take(max_column).collect();
+        let up: Vec<&'static str> = tools.take(max_column).collect();
         placed.push(id);
-        placed.extend(down.iter().copied());
-        let above = match second {
-            Some(second) => by_use(second, &placed),
-            None => tools.collect(),
-        };
-        let up: Vec<&'static str> = above.into_iter().take(max_column).collect();
-        placed.extend(up.iter().copied());
-        items.push(ArcItem { id, up, down });
+        placed.extend(down.iter().chain(&up).copied());
+        if items.len() >= max_row {
+            items.pop();
+        }
+        if items.len() < max_row {
+            items.push(ArcItem { id, up, down });
+        }
     }
     items
 }
@@ -988,19 +1326,15 @@ const PRESET_TABS: &[(&str, &str)] = &[
     ("vr.preset.tab.assemble", "ASSEMBLE"),
     ("vr.preset.tab.inspect", "INSPECT"),
     ("vr.preset.tab.insert", "INSERT"),
+    ("vr.preset.tab.annotate", "ANNOTATE"),
     ("vr.preset.tab.manage", "MANAGE"),
     ("vr.preset.tab.view", "VIEW"),
 ];
 
 /// The presets saved in the headset, as many as there can be: each one's entry and the key it is
 /// kept under.
-const PRESET_USER: &[(&str, &str)] = &[
-    ("vr.preset.user.1", "#1"),
-    ("vr.preset.user.2", "#2"),
-    ("vr.preset.user.3", "#3"),
-    ("vr.preset.user.4", "#4"),
-    ("vr.preset.user.5", "#5"),
-];
+const PRESET_USER: &[(&str, &str)] =
+    &[("vr.preset.user.1", "#1"), ("vr.preset.user.2", "#2"), ("vr.preset.user.3", "#3"), ("vr.preset.user.4", "#4"), ("vr.preset.user.5", "#5")];
 
 /// Whether `key` (an `ArcLayout::tab`) is a preset's: the All preset's or a saved one's.
 fn is_preset_key(key: &str) -> bool {
@@ -1138,7 +1472,8 @@ pub fn save_preset(app: &mut SolveApp, shown: &str, max_row: usize, max_column: 
         return None;
     }
     let ids = |list: &[&'static str]| list.iter().map(|id| id.to_string()).collect();
-    let row = items.iter().map(|item| crate::vr_settings::ArcLayoutItem { id: item.id.to_string(), up: ids(&item.up), down: ids(&item.down) }).collect();
+    let row =
+        items.iter().map(|item| crate::vr_settings::ArcLayoutItem { id: item.id.to_string(), up: ids(&item.up), down: ids(&item.down) }).collect();
     keep_arc_layout(app, key, row, home.map(str::to_string), max_row, max_column, true);
     app.preferences.vr.arc_preset = key.to_string();
     Some(n)
@@ -1195,7 +1530,7 @@ fn custom_arc(app: &SolveApp, tab: &str, max_row: usize, max_column: usize) -> O
 }
 
 /// Every command the tool arc kept under `tab` may hold, each once: the tab's, in the ribbon's
-/// order, or a context's (`vr_arc_contexts::palette`).
+/// order, then its [`guests`], or a context's (`vr_arc_contexts::palette`).
 fn layout_tools(app: &SolveApp, tab: &str) -> Vec<&'static str> {
     if let Some(context) = crate::vr_arc_contexts::ArcContext::of_key(tab) {
         return crate::vr_arc_contexts::palette(app, context);
@@ -1203,17 +1538,18 @@ fn layout_tools(app: &SolveApp, tab: &str) -> Vec<&'static str> {
     // A preset's arc may hold the tools of every tab shown.
     let tabs = if is_preset_key(tab) { all_tabs(app) } else { vec![tab] };
     let mut tools: Vec<&'static str> = Vec::new();
-    for c in tabs.into_iter().flat_map(|tab| offered(app, tab)).flat_map(|(_, commands, _)| commands) {
-        if !tools.contains(&c.id) {
-            tools.push(c.id);
+    let own = tabs.into_iter().flat_map(|tab| offered_ever(app, tab)).flat_map(|(_, commands, _)| commands).map(|c| c.id);
+    for id in own.chain(guests(app, tab)) {
+        if !tools.contains(&id) {
+            tools.push(id);
         }
     }
     tools
 }
 
 /// What arranging the tool arc of `tab` in the headset needs ([`ArcEditing`]): the tab's own
-/// layout as [`stock_arc`] makes it (the arc opening on its first tool that can start), every
-/// command the tab offers in the ribbon's order, and the entry of each.
+/// layout as [`stock_arc`] makes it (the arc opening on its [`stock_home`], else its first tool that
+/// can start), every command the tab offers in the ribbon's order, and the entry of each.
 pub fn arc_editing(app: &SolveApp, tab: &str, max_row: usize, max_column: usize) -> ArcEditing {
     let stock = stock_arc(app, tab, max_row, max_column);
     let tools = layout_tools(app, tab);
@@ -1224,28 +1560,46 @@ pub fn arc_editing(app: &SolveApp, tab: &str, max_row: usize, max_column: usize)
             .copied()
             .chain(stock.iter().flat_map(|item| std::iter::once(item.id).chain(item.up.iter().copied()).chain(item.down.iter().copied()))),
     );
-    let stock_focus = stock.iter().position(|item| entries.iter().any(|e| e.id == item.id && e.enabled)).unwrap_or(0);
+    let enabled = |id: &str| entries.iter().any(|e| e.id == id && e.enabled);
+    let stock_focus = stock_home(tab)
+        .filter(|home| enabled(home))
+        .and_then(|home| stock.iter().position(|item| item.id == home))
+        .or_else(|| stock.iter().position(|item| enabled(item.id)))
+        .unwrap_or(0);
     ArcEditing { stock, stock_focus, tools, entries }
 }
 
 /// Every tab the tool arc can show, in the ribbon's order (the design's tabs with SKETCH after
 /// MODEL, the specialty tabs, then the drawing's), each with every command its arc can show: its
-/// row, its columns and the arranging's "+"s offer only what the tab offers ([`offered`]), so this
-/// is all of it, in the ribbon's order, each command once a tab. A tab offering nothing is left
+/// row, its columns and the arranging's "+"s offer only what the tab offers ([`offered_ever`]; the
+/// [`guests`] of one are there for their own tab), so this is all of it, in the ribbon's order, each
+/// command once a tab. A tab offering nothing is left
 /// out. What the headset's 3D icons are counted against (docs/vr.md, "The tool arc's icons").
 pub fn arc_catalog(app: &SolveApp) -> Vec<(&'static str, Vec<ToolEntry>)> {
+    catalog_tabs()
+        .into_iter()
+        .filter_map(|tab| {
+            let entries = entries_of(app, offered_ever(app, tab).into_iter().flat_map(|(_, commands, _)| commands).map(|c| c.id));
+            (!entries.is_empty()).then_some((tab, entries))
+        })
+        .collect()
+}
+
+/// The tabs of [`arc_catalog`], in its order.
+fn catalog_tabs() -> Vec<&'static str> {
     let ws = |t: &[&'static str]| t.to_vec();
     let mut tabs = ws(crate::workspace::TABS);
     let at = tabs.iter().position(|t| *t == "MODEL").map_or(0, |i| i + 1);
     tabs.insert(at, "SKETCH");
     tabs.extend(crate::workspace::SPECIALTY_TABS.iter().map(|o| o.tab));
     tabs.extend(ws(crate::workspace::DRAWING_TABS));
-    tabs.into_iter()
-        .filter_map(|tab| {
-            let entries = entries_of(app, offered(app, tab).into_iter().flat_map(|(_, commands, _)| commands).map(|c| c.id));
-            (!entries.is_empty()).then_some((tab, entries))
-        })
-        .collect()
+    tabs
+}
+
+/// The commands of [`arc_catalog`] in its order, without working out each one's entry (whether it
+/// can start is much of the cost); a command of several tabs is there for each.
+pub(crate) fn catalog_ids(app: &SolveApp) -> Vec<&'static str> {
+    catalog_tabs().into_iter().flat_map(|tab| offered_ever(app, tab)).flat_map(|(_, commands, _)| commands).map(|c| c.id).collect()
 }
 
 /// The tool arc of `tab` as arranged in the headset (`row`, opening on `home`) kept in the
@@ -1340,10 +1694,12 @@ pub fn picker_fits(app: &SolveApp, tab: &str, anchor: Option<&str>, id: &str) ->
             Some(family) => family.contains(&id),
             None => {
                 let bases: Vec<&str> = if is_preset_key(tab) { all_tabs(app) } else { vec![picker_base(tab)] };
-                bases
-                    .into_iter()
-                    .flat_map(|base| offered(app, base))
-                    .any(|(_, commands, _)| commands.iter().any(|c| c.id == anchor) && commands.iter().any(|c| c.id == id))
+                let guests = guests(app, tab);
+                (guests.contains(&anchor) && guests.contains(&id))
+                    || bases
+                        .into_iter()
+                        .flat_map(|base| offered_ever(app, base))
+                        .any(|(_, commands, _)| commands.iter().any(|c| c.id == anchor) && commands.iter().any(|c| c.id == id))
             }
         },
         None => match crate::vr_arc_contexts::ArcContext::of_key(tab) {
@@ -1357,7 +1713,8 @@ pub fn picker_fits(app: &SolveApp, tab: &str, anchor: Option<&str>, id: &str) ->
 
 /// The tool picker's tabs for adding one of `offered` (what the "+" offers) to the arc kept under
 /// `tab`: the ribbon's panels of its tab in their order (a context's own tools first, under the
-/// context's name, then the panels of the tab its palette comes from), each with the offered tools
+/// context's name, then the panels of the tab its palette comes from; last a tab's [`guests`], under
+/// the name of the tab they come from), each with the offered tools
 /// it holds, those that fit ([`picker_fits`]; `anchor`: the row tool of the column added to, `None`
 /// for the row) first, each group in the ribbon's order. Each tool once, in the first tab that has
 /// it; one in no panel goes with the first tab. Tabs with nothing are left out.
@@ -1374,13 +1731,15 @@ pub fn arc_picker(app: &SolveApp, tab: &str, anchor: Option<&str>, offered_ids: 
         // A preset's arc holds the tools of every tab: a group a tab, under the tab's name.
         for base in all_tabs(app) {
             let name = app.tr_label(&crate::workspace::tab_name(base)).to_string();
-            groups.push((name, offered(app, base).into_iter().flat_map(|(_, commands, _)| commands).map(|c| c.id).collect()));
+            groups.push((name, offered_ever(app, base).into_iter().flat_map(|(_, commands, _)| commands).map(|c| c.id).collect()));
         }
     } else {
-        for (panel, commands, _) in offered(app, picker_base(tab)) {
+        for (panel, commands, _) in offered_ever(app, picker_base(tab)) {
             let name = app.tr_label(&crate::workspace::word_cased(panel)).to_string();
             groups.push((name, commands.iter().map(|c| c.id).collect()));
         }
+        // The tools of another tab among them, under that tab's name.
+        groups.push((app.tr_label(&crate::workspace::tab_name(GUESTS_TAB)).to_string(), guests(app, tab)));
     }
     let wanted = |id: &str| offered_ids.iter().any(|o| o == id);
     let mut placed: Vec<&'static str> = Vec::new();

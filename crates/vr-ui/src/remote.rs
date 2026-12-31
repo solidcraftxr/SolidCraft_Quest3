@@ -310,7 +310,7 @@ fn hand_name(i: usize) -> &'static str {
 }
 
 /// The tool arc as `vr.state` gives it: the hand holding it, whether it is open, what the hand is
-/// on (a command's id; while arranged also `+left`, `+right`, `+column` or `reset`), its tab, whether its row is one arranged in the headset, the tool it
+/// on (a command's id; `microphone`; while arranged also `+left`, `+right`, `+column` or `reset`), whether the microphone it opened on shows alone (`mic_alone`: null for an arc without one) and listens (`listening`), the kind of work standing beside the tool the hand is on (`kind`: its text key), its tab, whether its row is one arranged in the headset, the tool it
 /// opens on, and its row (each tool with its columns). While it is arranged (`arranging`): the tool
 /// carried, whether anything was changed, and how many tools the palette has. Whether the 3D icons
 /// are on the GPU (`icons_3d`), and for each tool of its cards (row, columns, palette) whether its
@@ -324,6 +324,7 @@ fn arc_json(open: &ArcOpen, icons: Option<&crate::arc_icons::Loaded>) -> Value {
         Entry::Add { right } => Some(if right { "+right" } else { "+left" }.to_string()),
         Entry::ColumnAdd { .. } => Some("+column".to_string()),
         Entry::Reset => Some("reset".to_string()),
+        Entry::Mic => Some("microphone".to_string()),
         Entry::Item(_) | Entry::Column { .. } => arc.tool_of(entry).map(str::to_string),
     };
     let row: Vec<Value> = arc.items().iter().map(|item| json!({"id": item.id, "up": item.up, "down": item.down})).collect();
@@ -356,11 +357,14 @@ fn arc_json(open: &ArcOpen, icons: Option<&crate::arc_icons::Loaded>) -> Value {
         })
     });
     let models: serde_json::Map<String, Value> =
-        open.entries.values().map(|e| (e.id.to_string(), json!(icons.is_some_and(|l| e.icon.is_some_and(|i| l.of(i).is_some()))))).collect();
+        open.entries.values().map(|e| (e.id.to_string(), json!(icons.is_some_and(|l| l.tool(e.id, e.icon).is_some())))).collect();
     json!({
         "hand": hand_name(open.hand),
         "open": arc.is_open(),
         "on": arc.hovered().and_then(named),
+        "mic_alone": arc.has_mic().then(|| arc.mic_alone()),
+        "listening": open.mic.is_some(),
+        "kind": crate::kind_sign::kind_of(open).map(|(kind, _)| kind),
         "pointer": arc.pointer(),
         "leaving": arc.leaving(),
         "label": crate::arc_label(open),
@@ -640,6 +644,14 @@ impl Vr {
             // The relations lying on the sketch while the right A is held (`relation_row`):
             // its relations, the one the laser is on.
             "relation_row": self.relation_row.as_ref().map(crate::relation_row::Row::json),
+            // The right trigger's press on the model outside a sketch: `pressed`, `full` (pulled all
+            // the way, the microphone open), `listens` for a tool's name, `waits` for the last words
+            // once it is let go (`trigger_call`).
+            "trigger_call": self.trigger_call.name(),
+            // The card of a tool called by its name while it stands (`tool_card`).
+            "tool_card": self.tool_card.as_ref().map(crate::tool_card::Card::json),
+            // The line over the work of what is said aloud (`VoiceLine`).
+            "voice_line": self.voice_line.as_ref().map(|line| json!({ "text": line.text, "at": line.at })),
             // The list of the finished sketches under the right laser, while it shows
             // (`sketch_pick`): their names, the top one first, and the row the hand is on.
             "sketch_pick": self.sketch_pick.as_ref().map(crate::sketch_pick::SketchPick::json),

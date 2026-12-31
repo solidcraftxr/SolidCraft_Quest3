@@ -27,13 +27,19 @@
 //!   model's units, and the square drawn where it is.
 //! - [`tool_arc`]: the tool arc: a curved row of tools in front of the hand with a column above
 //!   and below each, picked by moving the hand along it and lifting or lowering it.
-//! - [`pull_off`]: the "pull the headset off" gesture that shows the real room or hides it: the
-//!   right grip closed beside the head and pulled away.
+//! - [`pull_off`]: the "pull the headset off" gesture that shows the real room or hides it: a
+//!   hand closes on a small area beside the headset and pulls out of it.
+//! - [`headset_mini`]: the little headset in front of the user that shows that area and where
+//!   the hands are round the head, so the gesture can be seen, tried and set.
 //! - [`display`]: dynamic resolution (the eyes' scale stepped with the frame work), the
 //!   frame-rate counter's numbers and where its sign stands.
 //! - [`scrub`]: a number changed by moving the hand: the trigger held on a number field, the
 //!   hand moved sideways, the stick picking the step and the grip snapping to it (and the value
 //!   following a travel that the handles share).
+//! - [`system_speech`]: the headset's own speech recogniser as the app hears it: its events, and
+//!   one opening of the microphone over its sessions, pauses and made-up words.
+//! - [`tool_words`]: a tool called by its name: the words a recogniser heard matched to the names
+//!   the tools answer to. [`misheard`]: what recognisers are known to write for some of them.
 //! - [`sketch_draw`]: drawing a sketch with the hand: a press told from a drag, the shape's
 //!   sizes for the readout, its sizes snapped to the level's step, and the fine point.
 //!
@@ -50,9 +56,11 @@ pub mod grab;
 pub mod grab_sphere;
 pub mod handles;
 pub mod head_jump;
+pub mod headset_mini;
 pub mod icon_models;
 pub mod labels;
 pub mod marks;
+pub mod misheard;
 pub mod model;
 pub mod picture;
 pub mod pull_off;
@@ -61,8 +69,10 @@ pub mod scrub;
 pub mod section;
 pub mod sketch_draw;
 pub mod spoken;
+pub mod system_speech;
 pub mod tool_arc;
 pub mod tool_picker;
+pub mod tool_words;
 pub mod tune;
 pub mod view_snap;
 

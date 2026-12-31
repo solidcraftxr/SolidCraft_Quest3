@@ -7612,6 +7612,8 @@ dependencies = [
  "cpal",
  "egui",
  "egui-wgpu",
+ "jni",
+ "libc",
  "log",
  "pollster 0.4.0",
  "serde_json",
@@ -7621,6 +7623,7 @@ dependencies = [
  "solidcraft-ui-egui",
  "solidcraft-viewport",
  "solidcraft-viewport-gpu",
+ "solidcraft-vr",
  "solidcraft-vr-ui",
  "solidcraft-xr",
 ]

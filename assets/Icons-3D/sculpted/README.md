@@ -1,43 +1,58 @@
-# SolidCraft Sculpted VR icons
+# SolidCraft 3D tool icons for the headset
 
-375 desktop SVG masters translated into editable 3D tool icons, plus 39 aliases (414 runtime ids). Desktop SVG masters and app assignments are unchanged.
+375 icons as small 3D models, one for each desktop SVG master, plus 39 aliases (414 runtime
+ids). The headset's tool arc and tool ring show them. Desktop SVG masters and the app's icon
+assignments are unchanged.
 
-Open [the current review PDF](review-workbook/round-02-first-five/solidcraft-icon-review-round-02.pdf), [the searchable gallery](gallery.html), or [the all-icons Blender grid](overview/solidcraft-all-icons-grid.blend).
+This is the second set (2026-12-31). Every icon of the first set was reviewed against its 2D
+icon: 349 were redrawn so that the model is the thing itself in space, not a drawing with depth,
+and 26 were kept as they were. `review.md` has one row per icon with the verdict and why.
 
-## First five document pages - round 02
+Added later the same day: 150 models more, which no desktop SVG master stands behind one for
+one. A microphone (`microphone`); the 30 kinds of work the tool arc is laid out by (`kind_*`,
+all one toolbox with the kind's sign on it); 33 tools of the arc that had no model; and 86
+own models (`tool_<command id>`) for tools that were shown with another tool's. With 6 ids
+that take another icon's parts that is 570 runtime ids and 1,324 part files. Their rows are in
+`review.md`, their pictures in `review/11_*` to `14_*` (14: every group that shared a model,
+side by side).
 
-The 18 requested model revisions are implemented. All 24 comments from the first five document pages are retained in the new 68-page review PDF, with 2D reference images to the left of the 3D models, six entries per full page, and editable comment fields. Matching SVG pages are in `review-workbook/round-02-first-five/svg-pages/`.
+## What is here
 
-Body, Boss, Boundary Fill, Bounding Solid, Box and Drive remain as approved. Their exports and the other 351 unaffected masters are byte-identical to the previous library. The original annotated PDF in `review-workbook/6-per-page/` is not overwritten. The revised PDF is a separate file.
+| Path | What |
+|---|---|
+| `exports/` | what the app reads: 882 GLB colour parts and `icons.json`, which maps every id to its parts |
+| `source/` | nine Blender files, one per family, with every icon as editable objects |
+| `review/` | 20 sheets: the 2D icon, the first set's model, the new model from the front and from above |
+| `review.md` | the verdict on every icon, and what a model was judged by |
+| `validation.json` | the measured checks of every icon |
+| `catalog.json`, `aliases.json` | every master's id and family, and which ids share a master (the sizes and triangle counts in `catalog.json` are the first set's) |
+| `missing-in-app.md` | the tools the tool arc shows that have no 3D icon yet (kept current by a test) |
+| `attribution-rows.md` | the provenance row of every file here |
 
-See [the revised models](review-workbook/round-02-first-five/revised-icons.png) and the adjacent `revision-report.json` for the exact comments, implemented changes and triangle counts.
+## The models
 
-## Runtime files and measured limits
+- An icon's longest side is 45 mm (0.045 m); its parts share the whole icon's middle. Files are
+  in metres, +Y up, +Z toward the viewer, with no tilt and no outline baked in: the app tips an
+  icon back and draws its highlight itself.
+- One to four colour parts an icon. A part's role is the last word of its file name: `light`,
+  `mid`, `dark`, `accent` or `glass`. The app paints each role; the accent takes the colour of
+  the tool's group.
+- 28 to 1,492 triangles an icon, 291,500 in all. Meshes are closed and welded, with outward
+  winding and no zero-area faces. The depth of the 45 mm cube is not filled where an icon does
+  not need it: an icon is read from the front.
+- Marks that only point something out (arrows, dimension lines, dashes) are slimmer than the
+  thing they point at and lie in its plane.
 
-`exports/` contains 891 GLB colour parts (14.55 MB) plus `icons.json`, a flat mapping from every master/alias id to its part filenames. Load all listed parts at the same transform. Aliases reuse the same files. Mesh exports are GLB only; no OBJ, textures or UV-dependent materials are supplied.
+## What was checked, and what was not
 
-Every icon's longest dimension is 45 mm (0.045 m). Parts share the complete icon's bounding-box centre. Files use metres, +Y up and +Z front, with no baked presentation tilt or hover outline. Runtime orientation and selection effects stay in app code.
+Measured for all 375: size, middle, closed meshes, winding, triangle counts, gaps between
+parts, and that every id of `icons.json` has its files. The app's own reader
+(`crates/vr/src/icon_models.rs`) reads all 570 ids. Every redrawn icon was looked at beside its
+2D icon, from the front, from above and at 64 pixels.
 
-There are 1-4 colour parts and 28-1440 triangles per complete icon (230,356 triangles across unique masters). Simple forms deliberately stay below the suggested 300-triangle lower target. None exceed 1,500 triangles. 76 thin symbols use rounded neutral tiles. All icons fill at least 75% of width and height except the user-requested short, low-profile or elongated forms: Boss, Curvature Map, Dome and End Cap.
+Not yet judged in the headset: readability at arm's length, the highlight's outline, and how
+the icons look side by side in the tool arc.
 
-Filename suffixes identify `light`, `mid`, `dark`, `accent` or `glass`. The app assigns materials by role. Box's native/GLB glass material has a pale orange tint and alpha blending; the app's glass material may override its colour. `aliases.json` also lists aliases whose masters fall outside the requested model folder; those have no new model here.
-
-## Edit in Blender
-
-The nine `source/*.blend` family files are the editable authority. They open as upright X/Z grids, with 92 mm column spacing, 85 mm row spacing, and names underneath. Each icon has an empty carrying `desktop_id`, with editable mesh children carrying `colour_role`. Text labels are FONT objects and stay out of GLB exports. Bevels are baked, and meshes include triangulated areas.
-
-The combined `overview/solidcraft-all-icons-grid.blend` contains a convenient separate editable copy of all 375 icons. Changes there do not automatically propagate to the family files. Use family files for normal editing and export.
-
-Blender source coordinates are Z up/front -Y. The export helper converts to glTF Y up/front +Z. The parent's grid placement is excluded; mesh edits and child transforms are included. Preserve the shared centre of colour parts.
-
-Change Principled Base Color to alter preview colour. `Role_accent` is shared within a family; make the material single-user for a change to one icon. Runtime colour overrides still take precedence.
-
-Save the family, load `tools/reexport_glb.py` in Blender's Scripting workspace, and Run Script. It exports the active family as GLB parts, preserves other manifest entries and refreshes aliases. Back up edits first. If colour roles change, remove unreferenced old part files after checking the manifest. Recheck scale/budgets after shape edits; the helper does not regenerate previews or audit reports.
-
-## Verification
-
-All 375 native masters were checked, and all 891 GLBs imported successfully into Blender. Independent GLB checks passed for closed welded topology, outward winding, nonzero triangle areas, normals, scale, bounds and part counts. The review PDF has 375 working multiline fields and preserves all 24 supplied comments. The 67 SVG review pages contain 375 embedded 2D/3D image pairs.
-
-`catalog.json`, `mesh-report.json`, `validation.json`, `glb-audit.json` and `native-audit.json` contain the measured results. In-headset readability, hover outlines and frame-time performance still require testing in the app. Authoring sources and review files need not ship on Quest.
-
-All artwork references original SolidCraft SVGs in `solidcraft/crates/look/icons/design/svg/model`. No commercial CAD artwork or third-party models were used. Exact provenance rows are in `attribution-rows.md`.
+All artwork is original and refers only to SolidCraft's own SVG icons in
+`crates/look/icons/design/svg/model`. No other product's artwork and no third-party model was
+used.

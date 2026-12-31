@@ -9,11 +9,16 @@
 //! its trigger held snaps to it, felt as a tick at each step. That trigger is the change's: it
 //! clicks, selects and draws nothing, until it is let go. Both grips stay free (the other one
 //! moves the model as ever).
+//!
+//! A size said for a field of the belt's window (`spoken_sizes::Aim::Number`: A held with the ray
+//! on it) goes the same way ([`say`]), as one change committed at once.
 
 use serde_json::{Value, json};
 use solidcraft_ui_egui::ui_kit::Literal;
 use solidcraft_ui_egui::ui_kit::hand_scrub::{ScrubDrive, ScrubField, ScrubKind};
+use solidcraft_ui_egui::vr_handles::{Round, Unit, Unsaid, in_unit, said_precision};
 use solidcraft_vr::scrub::{Felt, Quantity, Scrub};
+use solidcraft_vr::spoken::Spoken;
 use solidcraft_xr::input::{Button, HandInput, Pulse};
 
 use super::panel::Panel;
@@ -330,6 +335,52 @@ fn quantity(field: &ScrubField) -> Option<(f64, Quantity)> {
     }
 }
 
+/// The number `size` is in `field`, in the field's own unit. What a field that names no unit
+/// holds is not known here: it takes a length in the design's unit (`design_mm` millimetres big)
+/// and an angle in degrees; a count takes the number alone. A radius said for a field whose label
+/// says it holds a diameter goes in doubled, a diameter for a radius halved ([`Round`]). A bounded
+/// number field takes the nearest it can hold.
+fn said_value(field: &ScrubField, size: &Spoken, design_mm: f64) -> Result<f64, Unsaid> {
+    let unit = super::spoken_sizes::unit_said(size);
+    let own = match &field.kind {
+        ScrubKind::Formula => return Err(Unsaid::Formula),
+        ScrubKind::Literal(literal) => literal.unit.as_str(),
+        ScrubKind::Number { suffix, .. } => suffix.as_str(),
+    };
+    use solidcraft_engine::doc::expr::{Kind, unit_info};
+    let said = size.value * super::spoken_sizes::round_factor(size, Round::of_label(&field.label));
+    let value = match unit_info(own.trim()) {
+        Some((Kind::Length, mm)) => in_unit(said, unit, Unit::Length { mm }),
+        Some((Kind::Angle, radians)) => in_unit(said, unit, Unit::Angle { degrees: radians.to_degrees() }),
+        _ if field.count.is_some() => Ok(said),
+        _ if size.is_angle() => in_unit(said, unit, Unit::Angle { degrees: 1.0 }),
+        _ => in_unit(said, unit, Unit::Length { mm: design_mm }),
+    }?;
+    Ok(match &field.kind {
+        ScrubKind::Number { min, max, whole, .. } => {
+            let value = if *whole { value.round() } else { value };
+            if min <= max { value.max(*min).min(*max) } else { value }
+        }
+        _ => value,
+    })
+}
+
+/// The size said for the number `field` of `panel`'s window goes into it as typing it and Enter
+/// would. What the right controller says of it: the field's name and the value ("Length 35 mm"),
+/// or why not; `None` where the window no longer shows that field.
+pub(crate) fn say(panel: &mut Panel, field: &ScrubField, size: &Spoken, design_mm: f64) -> Option<String> {
+    // As the window drew it last: its unit may have been typed anew since the microphone opened.
+    let now = panel.fields().0.iter().find(|f| f.id == field.id && f.label == field.label)?.clone();
+    let value = match said_value(&now, size, design_mm) {
+        Ok(value) => value,
+        Err(why) => return why.words().map(str::to_string),
+    };
+    let precision = said_precision(value);
+    let words = format!("{} {}", solidcraft_ui_text::tr_label(&now.label), shown(&now, value, precision));
+    panel.drive(Some(ScrubDrive { id: now.id, value: Some(value), precision, caption: String::new(), commit: true }));
+    Some(words.trim().to_string())
+}
+
 /// How the field writes a value after its number: its unit as typed (" mm", "°"), or its suffix.
 fn unit_of(field: &ScrubField) -> Literal {
     match &field.kind {
@@ -392,6 +443,43 @@ mod tests {
         let number = ScrubKind::Number { value: 0.4, min: 0.2, max: 1.2, speed: 0.05, whole: false, suffix: String::new() };
         assert_eq!(quantity(&field(number, None)), Some((0.4, Quantity::Plain { step: 0.05, min: 0.2, max: 1.2, whole: false })));
         assert_eq!(quantity(&field(ScrubKind::Formula, None)), None);
+    }
+
+    /// A size said for a field is a number of the field's own unit; a length said to an angle and
+    /// the reverse are refused, and so is a formula; a field that names no unit takes a length in
+    /// the design's.
+    #[test]
+    fn a_size_said_is_a_number_of_the_fields_unit() {
+        let said = |text: &str| solidcraft_vr::spoken::sizes(text).into_iter().next().expect("a size");
+        let value = |f: &ScrubField, text: &str| said_value(f, &said(text), 25.4);
+        let near = |a: Result<f64, Unsaid>, b: f64| a.is_ok_and(|a| (a - b).abs() < 1e-9);
+        let length = field(literal(10.0, " mm"), None);
+        assert!(near(value(&length, "thirty five"), 35.0) && near(value(&length, "two inches"), 50.8));
+        assert_eq!(value(&length, "30 degrees"), Err(Unsaid::WantsLength));
+        let angle = field(literal(10.0, "°"), None);
+        assert!(near(value(&angle, "minus one degree"), -1.0) && near(value(&angle, "forty five"), 45.0));
+        assert_eq!(value(&angle, "5 mm"), Err(Unsaid::WantsAngle));
+        assert_eq!(value(&field(ScrubKind::Formula, None), "5"), Err(Unsaid::Formula));
+        let bare = field(literal(2.0, ""), None);
+        assert!(near(value(&bare, "3"), 3.0) && near(value(&bare, "50.8 mm"), 2.0) && near(value(&bare, "30 degrees"), 30.0));
+        assert!(near(value(&field(literal(4.0, ""), Some((1, 99))), "six"), 6.0));
+        let slider = ScrubKind::Number { value: 90.0, min: 5.0, max: 360.0, speed: 5.0, whole: false, suffix: "°".into() };
+        let slider = field(slider, None);
+        assert!(near(value(&slider, "120"), 120.0) && near(value(&slider, "500"), 360.0));
+        // A radius said for a diameter, and the reverse, where the field's label says which it is.
+        for (label, text, wanted) in [
+            ("ui.diameter", "radius five", 10.0),
+            ("Hole Diameter", "radius two inches", 101.6),
+            ("Counterbore Ø", "radius five", 10.0),
+            ("ui.radius", "diameter ten", 5.0),
+            ("End Radius", "ten diameter", 5.0),
+            ("ui.radius", "radius five", 5.0),
+            ("ui.diameter", "five", 5.0),
+            ("Length", "radius five", 5.0),
+        ] {
+            let f = ScrubField { label: label.into(), ..field(literal(1.0, " mm"), None) };
+            assert!(near(value(&f, text), wanted), "{text} for {label}: {:?}", value(&f, text));
+        }
     }
 
     /// The caption says the value as the field shows it, the level's step in the field's unit, and

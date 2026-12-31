@@ -49,6 +49,26 @@ impl Unit {
     }
 }
 
+/// How far a text that a speech recogniser gave is to be taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trust {
+    /// Still being said: it may change yet.
+    Live,
+    /// Read at a pause, or when the microphone closed.
+    Settled,
+    /// A final text that was never shown while it was said. One short word comes so, and so do the
+    /// words the headset's recogniser makes up in silence (`system_speech`): it counts only where
+    /// it is exactly a name that is listened for.
+    Doubted,
+}
+
+impl Trust {
+    /// What a recogniser tells of its text that says only whether it is settled.
+    pub fn of(settled: bool) -> Trust {
+        if settled { Trust::Settled } else { Trust::Live }
+    }
+}
+
 /// What a size is the size of, where the words said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -99,12 +119,12 @@ enum Token {
 
 /// The words in pieces: runs of digits (with one decimal point), runs of letters, and the signs
 /// that stand for a word (`"` inches, `°` degrees, `×` by, a `-` before digits minus, a `/`
-/// between digits itself: "1/2").
-fn tokens(text: &str) -> Vec<Token> {
+/// between digits itself: "1/2"); `most` of them at most.
+fn tokens(text: &str, most: usize) -> Vec<Token> {
     let chars: Vec<char> = text.chars().take(MAX_CHARS).flat_map(char::to_lowercase).collect();
     let mut out = Vec::new();
     let mut i = 0;
-    while i < chars.len() && out.len() < MAX_TOKENS {
+    while i < chars.len() && out.len() < most {
         let c = chars[i];
         let digit_next = chars.get(i + 1).is_some_and(char::is_ascii_digit);
         if c.is_ascii_digit() || (c == '.' && digit_next) {
@@ -145,7 +165,7 @@ fn tokens(text: &str) -> Vec<Token> {
 }
 
 /// Zero to nineteen.
-fn small(word: &str) -> Option<f64> {
+pub(crate) fn small(word: &str) -> Option<f64> {
     const WORDS: [&str; 20] = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
         "sixteen", "seventeen", "eighteen", "nineteen",
@@ -172,8 +192,8 @@ fn fraction(word: &str) -> Option<f64> {
 
 fn unit(word: &str) -> Option<Unit> {
     Some(match word {
-        // "millimitres": as one recogniser spells a British "millimetres".
-        "mm" | "millimetre" | "millimetres" | "millimeter" | "millimeters" | "millimitre" | "millimitres" => Unit::Millimetre,
+        // "millimitres": as one recogniser spells a British "millimetres"; "mill": "mil" said for them.
+        "mm" | "mil" | "mill" | "millimetre" | "millimetres" | "millimeter" | "millimeters" | "millimitre" | "millimitres" => Unit::Millimetre,
         "cm" | "centimetre" | "centimetres" | "centimeter" | "centimeters" | "centimitre" | "centimitres" => Unit::Centimetre,
         "m" | "metre" | "metres" | "meter" | "meters" => Unit::Metre,
         "in" | "inch" | "inches" => Unit::Inch,
@@ -500,7 +520,7 @@ fn relation_named(said: &str) -> Option<(Relation, bool)> {
 /// recogniser spells by the sound, "PERPENDICULER", "CO LINEAR"). Two words together are tried
 /// before one alone ("right angle", "mid point", "PARA LELL").
 pub fn relations(text: &str) -> Vec<(Relation, bool)> {
-    let words: Vec<String> = tokens(text)
+    let words: Vec<String> = tokens(text, MAX_TOKENS)
         .into_iter()
         .filter_map(|token| match token {
             Token::Word(word) => Some(word),
@@ -534,23 +554,50 @@ pub fn relations(text: &str) -> Vec<(Relation, bool)> {
 
 /// The sizes in the words `text`, in the order said (at most [`MAX_SIZES`]).
 pub fn sizes(text: &str) -> Vec<Spoken> {
-    let tokens = tokens(text);
+    read_sizes(&tokens(text, MAX_TOKENS), false)
+}
+
+/// The last size in the words `text`, for what takes one value: who says "make this one fifty", or
+/// says another size after the first, means the last. However much was said before it: the end of
+/// the words is read ([`MAX_CHARS`] of them).
+pub fn last_size(text: &str) -> Option<Spoken> {
+    let from = text.char_indices().rev().take(MAX_CHARS).last().map_or(0, |(at, _)| at);
+    let end = text.get(from..)?;
+    // Not from the middle of a word.
+    let end = if from == 0 { end } else { end.split_once(char::is_whitespace).map_or(end, |(_, rest)| rest) };
+    read_sizes(&tokens(end, MAX_CHARS), true).pop()
+}
+
+/// The sizes in `tokens`, in the order said: the first [`MAX_SIZES`] of them, or the `last`.
+fn read_sizes(tokens: &[Token], last: bool) -> Vec<Spoken> {
     let mut out: Vec<Spoken> = Vec::new();
     // What the next size is, as a word before it said.
     let mut naming: Option<Role> = None;
     let mut i = 0;
-    while i < tokens.len() && out.len() < MAX_SIZES {
-        if let Some((value, next)) = number(&tokens, i) {
+    while i < tokens.len() {
+        if out.len() >= MAX_SIZES {
+            if !last {
+                break;
+            }
+            out.remove(0);
+        }
+        if let Some((value, next)) = number(tokens, i) {
+            // "fifty for this one": no size.
+            let one = next == i + 1 && word(tokens, i) == Some("one") && word(tokens, next).and_then(unit).is_none();
+            if one && !out.is_empty() && i > 0 && matches!(word(tokens, i - 1), Some("this" | "that")) {
+                i = next;
+                continue;
+            }
             let mut size = Spoken { value, unit: None, role: naming.take() };
             i = next;
-            if let Some(said) = word(&tokens, i).and_then(unit) {
+            if let Some(said) = word(tokens, i).and_then(unit) {
                 size.unit = Some(said);
                 i += 1;
             } else if value.fract() != 0.0 {
                 // "half an inch", "three quarters of an inch": a part of one of the unit.
-                let article = if word(&tokens, i) == Some("of") { i + 1 } else { i };
-                if matches!(word(&tokens, article), Some("a" | "an"))
-                    && let Some(said) = word(&tokens, article + 1).and_then(unit)
+                let article = if word(tokens, i) == Some("of") { i + 1 } else { i };
+                if matches!(word(tokens, article), Some("a" | "an"))
+                    && let Some(said) = word(tokens, article + 1).and_then(unit)
                 {
                     size.unit = Some(said);
                     i = article + 2;
@@ -560,23 +607,23 @@ pub fn sizes(text: &str) -> Vec<Spoken> {
             continue;
         }
         // "a hexagon": so many sides.
-        if let Some(count) = word(&tokens, i).and_then(sided) {
+        if let Some(count) = word(tokens, i).and_then(sided) {
             out.push(Spoken { value: count, unit: None, role: Some(Role::Sides) });
             i += 1;
             continue;
         }
         // "thirty, no, forty": the size before is taken back when another one comes after, and
         // the one after has its name.
-        if word(&tokens, i).is_some_and(taken_back) && (i + 1..tokens.len()).any(|at| number(&tokens, at).is_some()) {
+        if word(tokens, i).is_some_and(taken_back) && (i + 1..tokens.len()).any(|at| number(tokens, at).is_some()) {
             if let Some(gone) = out.pop() {
                 naming = naming.or(gone.role);
             }
             i += 1;
             continue;
         }
-        let follows = number(&tokens, i + 1).is_some();
+        let follows = number(tokens, i + 1).is_some();
         // "with 30": "width", as a recogniser often hears it.
-        let named = word(&tokens, i).and_then(role).or_else(|| (word(&tokens, i) == Some("with") && follows).then_some((Role::Width, false)));
+        let named = word(tokens, i).and_then(role).or_else(|| (word(tokens, i) == Some("with") && follows).then_some((Role::Width, false)));
         if let Some((named, before)) = named {
             // A name left over ("5 mm radius"), and a word that names the size before it.
             let last = out.last_mut().filter(|size| size.role.is_none());
@@ -656,7 +703,16 @@ mod tests {
         assert_eq!(said("zero"), [(0.0, None, None)]);
         assert_eq!(said("100 and 5 mm by 60 mm."), [(105.0, Some(Millimetre), None), (60.0, Some(Millimetre), None)], "a hundred and five in digits");
         assert_eq!(said("100 and 250"), [(100.0, None, None), (250.0, None, None)], "two sizes");
+        assert_eq!(said("twenty mil, TEN MILL"), [(20.0, Some(Millimetre), None), (10.0, Some(Millimetre), None)]);
         assert_eq!(said("FORTY BY FORTY MILLIMITRES"), [(40.0, None, None), (40.0, Some(Millimetre), None)], "a recogniser's spelling");
+        // As the headset's own recogniser wrote what was said to it.
+        assert_eq!(said("1200 millimeters"), [(1200.0, Some(Millimetre), None)]);
+        assert_eq!(said("10. By 10"), [(10.0, None, None), (10.0, None, None)]);
+        assert_eq!(said(".25 inches"), [(0.25, Some(Inch), None)]);
+        assert_eq!(said("Five feet by 2 feet"), [(5.0, Some(Foot), None), (2.0, Some(Foot), None)]);
+        assert_eq!(said("Two inches by 4 inches"), [(2.0, Some(Inch), None), (4.0, Some(Inch), None)]);
+        assert_eq!(said("2 1/4 inches"), [(2.25, Some(Inch), None)]);
+        assert_eq!(said("15 millimeters at 30°"), [(15.0, Some(Millimetre), None), (30.0, Some(Degree), None)]);
     }
 
     /// Parts of one: a half, three quarters, one and three eighths.
@@ -691,6 +747,8 @@ mod tests {
         assert_eq!(said("WITH THIRTY HIGH TWENTY"), [(30.0, None, Some(Width)), (20.0, None, Some(Height))]);
         assert_eq!(said("With 30mm high-20mm."), [(30.0, Some(Millimetre), Some(Width)), (20.0, Some(Millimetre), Some(Height))]);
         assert_eq!(said("Radius 10-6 sides."), [(10.0, None, Some(Radius)), (6.0, None, Some(Sides))]);
+        assert_eq!(said("With 40 high 25"), [(40.0, None, Some(Width)), (25.0, None, Some(Height))]);
+        assert_eq!(said("With 30 millimeters height, 20 millimeters"), [(30.0, Some(Millimetre), Some(Width)), (20.0, Some(Millimetre), Some(Height))]);
         assert_eq!(said("a circle with a radius of 5"), [(5.0, None, Some(Radius))], "with before no number is no width");
         assert_eq!(said("a hexagon with radius ten"), [(6.0, None, Some(Sides)), (10.0, None, Some(Radius))], "a shape's name is its sides");
         // What was just said, taken back.
@@ -699,6 +757,26 @@ mod tests {
         assert_eq!(said("30 by 20, I mean 25"), [(30.0, None, None), (25.0, None, None)]);
         assert_eq!(said("no, thirty by twenty, sorry"), [(30.0, None, None), (20.0, None, None)], "nothing before it, and none after it");
         assert!(sizes("45 degrees")[0].is_angle() && sizes("angle 45")[0].is_angle() && !sizes("45 mm")[0].is_angle());
+    }
+
+    /// What takes one value takes the last size said, however much was said before it.
+    #[test]
+    fn the_last_size_said_is_the_one_meant() {
+        let last = |text: &str| last_size(text).map(|s| (s.value, s.unit, s.role));
+        assert_eq!(last("make this one fifty"), Some((50.0, None, None)));
+        assert_eq!(last("fifty for this one"), Some((50.0, None, None)));
+        assert_eq!(last("make this one"), Some((1.0, None, None)));
+        assert_eq!(last("thirty five millimetres, forty two"), Some((42.0, None, None)));
+        assert_eq!(last("radius five"), Some((5.0, None, Some(Role::Radius))));
+        assert_eq!(last("two inches diameter"), Some((2.0, Some(Unit::Inch), Some(Role::Diameter))));
+        assert_eq!((last("a bit more"), last("")), (None, None));
+        let many = |n: usize| (1..=n).map(|i| format!("{i} mm, ")).collect::<String>();
+        for n in [8, 9, 20, 500] {
+            assert_eq!(last(&many(n)), Some((n as f64, Some(Unit::Millimetre), None)), "{n} sizes");
+        }
+        for text in ["9".repeat(9000), "\"5".repeat(9000), "no 5 ".repeat(9000), "\u{130}\u{1f1e6} ".repeat(9000)] {
+            let _ = last_size(&text);
+        }
     }
 
     /// Words with no size in them give none, and anything at all is read without harm.

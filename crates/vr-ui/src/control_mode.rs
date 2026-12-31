@@ -24,7 +24,7 @@
 //! reliably enough in the hand.
 
 use solidcraft_ui_egui::vr_settings::ControlMode as Mode;
-use solidcraft_xr::input::{Hand, HandInput, PRESS, RELEASE};
+use solidcraft_xr::input::{Hand, HandInput, PRESS, Pulse, RELEASE};
 
 /// On trial (2026-12-06): in mode A a trigger is pressed from this far down (0 to 1), a touch of
 /// it, and let go under half of that; it then reads fully pulled or not at all, as mode B's
@@ -134,11 +134,36 @@ impl BackHold {
     }
 }
 
-/// The right A held this long in a sketch (seconds) opens the microphone (`spoken_sizes`), for as
+/// The right A held this long in a sketch opens the microphone (seconds; `spoken_sizes`), for as
 /// long as it is held; let go sooner it is A, read held for [`BACK_TAP_SECONDS`] from then.
 pub(crate) const MIC_HOLD_SECONDS: f64 = 0.12;
 
-/// The right A in a sketch, between frames ([`MicHold::apply`]).
+/// The same with the ray on a value of the running tool ([`HANDLE_SPEAKS`]), where A is above all
+/// what confirms the tool: longer, so an ordinary press of it there still confirms.
+pub(crate) const VALUE_HOLD_SECONDS: f64 = 0.3;
+
+/// Felt as the microphone opens for a tool's value: soft and long, unlike the tick of a confirm
+/// (`confirm::DID`), which that hold did not make.
+pub(crate) const LISTENS: Pulse = Pulse { amplitude: 0.25, seconds: 0.12 };
+
+/// Whether the right A held with the ray on a handle of the running tool, or on a number of its
+/// window, opens the microphone for that value (over a half: it does). Off, A confirms the tool as
+/// it goes down there too.
+pub(crate) const HANDLE_SPEAKS: f64 = 1.0;
+
+/// Whether A held on a tool's value speaks ([`HANDLE_SPEAKS`]).
+pub(crate) fn handle_speaks() -> bool {
+    solidcraft_vr::tune!(HANDLE_SPEAKS) > 0.5
+}
+
+/// How long the right A is held until it opens the microphone (seconds): on a tool's value
+/// (`value`), or in a sketch.
+pub(crate) fn hold_seconds(value: bool) -> f64 {
+    let hold = if value { solidcraft_vr::tune!(VALUE_HOLD_SECONDS) } else { solidcraft_vr::tune!(MIC_HOLD_SECONDS) };
+    hold.max(0.03)
+}
+
+/// The right A in a sketch or on a tool's value, between frames ([`MicHold::apply`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum MicHold {
     /// A is up.
@@ -152,15 +177,29 @@ pub(crate) enum MicHold {
     Tap(f64),
     /// A was held: the microphone is open until it is let go, and A presses nothing.
     Open,
+    /// What A was held for is over ([`MicHold::spend`]): the microphone is closed, and A presses
+    /// nothing until it is let go.
+    Spent,
 }
 
 impl MicHold {
+    /// Whether A going down now is a press of its own (it is up as the last frame read it).
+    pub(crate) fn up(self) -> bool {
+        matches!(self, MicHold::Up | MicHold::Tap(_))
+    }
+
+    /// What A is held for is over (the tool whose value it spoke to has ended, the headset was
+    /// taken off): it opens no microphone and presses nothing any more until it is let go.
+    pub(crate) fn spend(&mut self) {
+        *self = MicHold::Spent;
+    }
+
     /// `hands` with the right A read as a tap or a hold at `now` (seconds), where a hold of it
-    /// opens the microphone (`on`, as A goes down: in a sketch in mode A, speech on): A reads
-    /// let go while it is held, held for a moment once it is let go before
-    /// [`MIC_HOLD_SECONDS`], and not at all from then until it is let go. Whether the microphone
-    /// is held open, and whether it opened this frame.
-    pub(crate) fn apply(&mut self, mut hands: [HandInput; 2], on: bool, now: f64) -> ([HandInput; 2], bool, bool) {
+    /// opens the microphone (`on`, as A goes down: in a sketch in mode A, or with the ray on a
+    /// tool's value, speech on): A reads let go while it is held, held for a moment once it is let
+    /// go before it was held `hold` seconds ([`hold_seconds`]), and not at all from then until it
+    /// is let go. Whether the microphone is held open, and whether it opened this frame.
+    pub(crate) fn apply(&mut self, mut hands: [HandInput; 2], on: bool, hold: f64, now: f64) -> ([HandInput; 2], bool, bool) {
         let right = Hand::Right.index();
         let a = hands[right].primary;
         let mut opened = false;
@@ -182,7 +221,7 @@ impl MicHold {
             }
             MicHold::Waiting(_) if !a => MicHold::Tap(now + solidcraft_vr::tune!(BACK_TAP_SECONDS).clamp(0.02, 0.5)),
             MicHold::Waiting(since) => {
-                if now - since >= solidcraft_vr::tune!(MIC_HOLD_SECONDS).max(0.03) {
+                if now - since >= hold {
                     opened = true;
                     MicHold::Open
                 } else {
@@ -203,10 +242,17 @@ impl MicHold {
                     MicHold::Up
                 }
             }
+            MicHold::Spent => {
+                if a {
+                    MicHold::Spent
+                } else {
+                    MicHold::Up
+                }
+            }
         };
         match *self {
             MicHold::Up | MicHold::Plain => {}
-            MicHold::Waiting(_) | MicHold::Open => hands[right].primary = false,
+            MicHold::Waiting(_) | MicHold::Open | MicHold::Spent => hands[right].primary = false,
             MicHold::Tap(_) => hands[right].primary = true,
         }
         (hands, *self == MicHold::Open, opened)
@@ -344,25 +390,51 @@ mod tests {
         let r = Hand::Right.index();
         let mut hold = MicHold::default();
         // A tap: nothing while it is down, A once it is let go, for a moment.
-        let (hands, open, _) = hold.apply(a(true), true, 0.0);
+        let (hands, open, _) = hold.apply(a(true), true, MIC_HOLD_SECONDS, 0.0);
         assert!(!hands[r].primary && !open);
-        let (hands, open, _) = hold.apply(a(false), true, 0.05);
+        let (hands, open, _) = hold.apply(a(false), true, MIC_HOLD_SECONDS, 0.05);
         assert!(hands[r].primary && !open, "let go early: A");
-        let (hands, _, _) = hold.apply(a(false), true, 0.2);
+        let (hands, _, _) = hold.apply(a(false), true, MIC_HOLD_SECONDS, 0.2);
         assert!(!hands[r].primary);
         // A hold: the microphone from the hold on, A never.
-        let _ = hold.apply(a(true), true, 1.0);
-        let (hands, open, opened) = hold.apply(a(true), true, 1.0 + MIC_HOLD_SECONDS);
+        let _ = hold.apply(a(true), true, MIC_HOLD_SECONDS, 1.0);
+        let (hands, open, opened) = hold.apply(a(true), true, MIC_HOLD_SECONDS, 1.0 + MIC_HOLD_SECONDS);
         assert!(open && opened && !hands[r].primary);
-        let (hands, open, opened) = hold.apply(a(true), true, 2.0);
+        let (hands, open, opened) = hold.apply(a(true), true, MIC_HOLD_SECONDS, 2.0);
         assert!(open && !opened && !hands[r].primary);
-        let (hands, open, _) = hold.apply(a(false), true, 2.1);
+        let (hands, open, _) = hold.apply(a(false), true, MIC_HOLD_SECONDS, 2.1);
         assert!(!open && !hands[r].primary, "let go: closed, and no A");
         // Where it opens none: A as it is.
-        let (hands, open, _) = hold.apply(a(true), false, 3.0);
+        let (hands, open, _) = hold.apply(a(true), false, MIC_HOLD_SECONDS, 3.0);
         assert!(hands[r].primary && !open);
-        let (hands, open, _) = hold.apply(a(true), true, 4.0);
+        let (hands, open, _) = hold.apply(a(true), true, MIC_HOLD_SECONDS, 4.0);
         assert!(hands[r].primary && !open, "held on from outside: still A");
+    }
+
+    /// On a tool's value A confirms unless it is held longer than an ordinary press; and once the
+    /// tool has ended under it, A opens nothing and presses nothing until it is let go.
+    #[test]
+    fn a_press_on_a_tools_value_confirms_unless_it_is_held_long() {
+        let a = |down: bool| [HandInput::NONE, HandInput { primary: down, ..HandInput::NONE }];
+        let r = Hand::Right.index();
+        assert!(hold_seconds(true) > 2.0 * hold_seconds(false));
+        assert_ne!(LISTENS.bounded(), crate::confirm::DID.bounded());
+        let mut hold = MicHold::default();
+        let _ = hold.apply(a(true), true, hold_seconds(true), 0.0);
+        let (_, open, _) = hold.apply(a(true), true, hold_seconds(true), 0.25);
+        assert!(!open, "a quarter of a second is a press");
+        let (hands, open, _) = hold.apply(a(false), true, hold_seconds(true), 0.26);
+        assert!(hands[r].primary && !open, "let go: A");
+        let mut hold = MicHold::default();
+        for at in [0.0, 0.31] {
+            let _ = hold.apply(a(true), true, hold_seconds(true), at);
+        }
+        assert_eq!(hold, MicHold::Open);
+        hold.spend();
+        let (hands, open, opened) = hold.apply(a(true), true, hold_seconds(true), 1.0);
+        assert!(!hands[r].primary && !open && !opened && !hold.up(), "spent");
+        let (hands, _, _) = hold.apply(a(false), true, hold_seconds(true), 1.1);
+        assert!(!hands[r].primary && hold.up());
     }
 
     /// In a sketch in mode B the right trigger held while something is drawn is the unit snap and

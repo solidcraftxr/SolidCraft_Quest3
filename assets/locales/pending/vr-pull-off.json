@@ -1,0 +1,22 @@
+{
+  "en": {
+    "vr.context_headset": "Headset gesture: show or hide the room",
+    "vr.context_mini_ahead": "Little headset: how far in front of you (m)",
+    "vr.context_mini_below": "Little headset: how far below your eyes (m)",
+    "vr.context_mini_scale": "Little headset: its size (1 = life size)",
+    "vr.context_mini_stays": "Little headset: keep showing with this menu closed",
+    "vr.context_pull_off_both": "Left hand has an area too, mirrored",
+    "vr.context_pull_off_button": "Button that takes hold",
+    "vr.context_pull_off_either": "Either",
+    "vr.context_pull_off_feel": "Tick as a free hand comes into the area",
+    "vr.context_pull_off_forward": "Area: in front of the eyes (m, negative = behind)",
+    "vr.context_pull_off_grip": "Grip",
+    "vr.context_pull_off_pull": "Pull: how far past the area's edge it counts (m)",
+    "vr.context_pull_off_radius": "Area: radius (m)",
+    "vr.context_pull_off_side": "Area: to the side of the eyes (m)",
+    "vr.context_pull_off_trigger": "Trigger",
+    "vr.context_pull_off_up": "Area: above the eyes (m, negative = below)",
+    "vr.does_pull_off": "Pull out: show or hide the room",
+    "vr.layout_at_headset": "Beside the headset"
+  }
+}

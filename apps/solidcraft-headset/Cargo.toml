@@ -17,8 +17,9 @@ name = "solidcraft-headset-pc"
 path = "src/main.rs"
 
 # The workspace lints, except unsafe_code: denied, not forbidden, so that src/android.rs can
-# export `android_main` under its own name, which has no safe form. Keep the rest in sync with
-# [workspace.lints].
+# export `android_main` under its own name and end the process with `_exit`, and
+# src/speech/system.rs can take Android's own Java handles; none has a safe form. Keep the rest
+# in sync with [workspace.lints].
 [lints.rust]
 unsafe_code = "deny"
 
@@ -40,10 +41,16 @@ mesh-convert = ["solidcraft-engine/mesh-convert", "solidcraft-ui-egui/mesh-conve
 cadir = ["solidcraft-engine/cadir", "solidcraft-ui-egui/cadir"]
 # The store package (`cargo xtask headset build --store`): no control channel, whatever asks for it.
 store = []
-# Sizes said aloud (src/speech.rs): the microphone and the speech recogniser, on Android. The
-# recogniser's libraries are not in the repository: `cargo xtask headset build` turns this on when
-# `SOLIDCRAFT_HEADSET_SPEECH_LIBS` names their folder.
+# Sizes said aloud (src/speech.rs) with the app's own recogniser (src/speech/own.rs): the
+# microphone and the speech recogniser, on Android. The recogniser's libraries are not in the
+# repository: `cargo xtask headset build` turns this on when `SOLIDCRAFT_HEADSET_SPEECH_LIBS`
+# names their folder.
 speech = ["dep:cpal", "dep:sherpa-onnx"]
+# The same with the headset's own on-device recogniser (src/speech/system.rs), tried before the
+# app's own: `cargo xtask headset build` turns this on when it can compile and pack the app's one
+# Java class (android/java), which Android hands the recogniser's events to. The microphone is
+# the app's here too: its sound is handed to the headset's recogniser.
+speech-system = ["dep:jni", "dep:cpal"]
 
 [dependencies]
 # The window no one sees: its input (src/hidden.rs).
@@ -70,9 +77,18 @@ solidcraft-xr = { workspace = true }
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
 android_logger = { version = "0.15", default-features = false }
-# The microphone and the speech recogniser (src/speech.rs). The recogniser links its Android
-# libraries as they are (shared): `cargo xtask headset build` names their folder.
+# `_exit`, to end the process without the libraries' clean-up (src/android.rs, `leave`): the
+# version the tree has already.
+libc = "0.2"
+# The microphone (src/speech/microphone.rs), for either recogniser, and the app's own speech
+# recogniser (src/speech/own.rs), which links its Android libraries as they are (shared):
+# `cargo xtask headset build` names their folder.
 cpal = { version = "0.18", optional = true }
+# The calls into the app's one Java class (src/speech/system.rs): the version the activity's
+# crate and the microphone's use already. What that class's events mean is in the vr crate.
+jni = { version = "0.22", optional = true }
+# The rules of the headset's own recogniser, and the speech settings either recogniser reads.
+solidcraft-vr = { workspace = true }
 sherpa-onnx = { version = "2.0.3", default-features = false, features = ["shared"], optional = true }
 
 # The host's test on a computer's GPU (src/host_tests.rs) opens its device.

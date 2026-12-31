@@ -151,6 +151,10 @@ pub enum Look {
     /// opaque, `ratio_tenths` tenths as wide as tall (narrower than tall too), its corners round
     /// at any shape.
     Popup { ratio_tenths: u32, alpha: u8 },
+    /// The card of a tool called by its name (`tool_card`): on a popup's dark ground the board's
+    /// first line as its title and the words after it under that, on at most `lines` lines
+    /// ([`card_lines`]).
+    ToolCard { lines: u8 },
     /// A light popup's background (the relation list at the laser, `relation_popup`): a rounded
     /// rectangle in the board's fill, `alpha` of 255 opaque, shaped as [`Look::Popup`]. With a
     /// `feather` (percent of its shorter side, to 45) that much of it fades out at every edge,
@@ -200,6 +204,29 @@ fn shaped(ratio_tenths: u32, long: u32) -> [u32; 2] {
     if r >= 1.0 { [long, ((f64::from(long) / r).round() as u32).max(16)] } else { [((f64::from(long) * r).round() as u32).max(16), long] }
 }
 
+/// A called tool's card ([`Look::ToolCard`]) in pixels: its width, the room round its words and
+/// between the title and them, the title's and the words' font sizes, and how tall a line of either
+/// is in its font's sizes.
+const CARD_PX: u32 = 1024;
+const CARD_PAD: f32 = 52.0;
+const CARD_GAP: f32 = 14.0;
+const CARD_TITLE: f32 = 68.0;
+const CARD_FONT: f32 = 42.0;
+const CARD_ROW: f32 = 1.3;
+
+/// The most lines of words under a called tool's name.
+const CARD_LINES: u8 = 5;
+
+/// How many lines of a called tool's card `words` take, at most [`CARD_LINES`]; 0 with none. An
+/// estimate, before they are laid out: a letter is about half as wide as its font is tall, one of
+/// Chinese, Japanese or Korean as wide.
+pub fn card_lines(words: &str) -> u8 {
+    let wide: f32 = words.chars().take(1000).map(|c| if c >= '\u{2e80}' { 1.0 } else { 0.52 }).sum();
+    // Lines end at a word: about a twentieth of each stays empty.
+    let line = (CARD_PX as f32 - CARD_PAD * 2.0) / CARD_FONT * 0.95;
+    (wide / line).ceil().clamp(0.0, f32::from(CARD_LINES)) as u8
+}
+
 /// How many steps a hold's ring ([`Look::Progress`]) fills in: each is a picture painted again.
 pub const PROGRESS_STEPS: u8 = 24;
 
@@ -222,6 +249,11 @@ impl Look {
             Look::Progress { .. } | Look::RollbackDot { .. } => [128, 128],
             Look::RollbackBar { .. } => BROWSER_ROW_PX,
             Look::Popup { ratio_tenths, .. } | Look::Ground { ratio_tenths, .. } => shaped(ratio_tenths, 512),
+            Look::ToolCard { lines } => {
+                let words = f32::from(lines.min(CARD_LINES));
+                let tall = CARD_PAD * 2.0 + CARD_TITLE * CARD_ROW + if words > 0.0 { CARD_GAP + words * CARD_FONT * CARD_ROW } else { 0.0 };
+                [CARD_PX, tall.ceil() as u32]
+            }
             // 96 pixels tall, as wide as its shape.
             Look::PickerTab { ratio_tenths, .. } => [(ratio_tenths.clamp(1, 160) * 96 / 10).clamp(24, 1536), 96],
             Look::TileName { .. } => [384, 128],
@@ -269,7 +301,7 @@ const OUTLINE_SHARE: f32 = 0.09;
 const OUTLINE_INK: egui::Color32 = egui::Color32::from_rgb(13, 13, 15);
 
 /// A hovered name longer than this many characters is cut short with an ellipsis.
-const LABEL_CHARS: usize = 48;
+pub(crate) const LABEL_CHARS: usize = 48;
 
 /// The picture's format: colours as the screen shows them, multiplied by alpha (what egui draws
 /// into a format that is not sRGB). The frame's shader turns them into linear light.
@@ -599,6 +631,20 @@ impl Painter {
                     let fill = egui::Color32::from_rgba_premultiplied((16.0 * a) as u8, (18.0 * a) as u8, (22.0 * a) as u8, alpha);
                     let edge = egui::Color32::from_rgba_premultiplied(40, 40, 44, 40);
                     painter.rect(screen.shrink(short * 0.004), short * 0.09, fill, egui::Stroke::new(short * 0.004, edge), egui::StrokeKind::Inside);
+                }
+                Look::ToolCard { lines } => {
+                    let fill = egui::Color32::from_rgba_premultiplied(15, 17, 20, 238);
+                    let edge = egui::Color32::from_rgba_premultiplied(40, 40, 44, 40);
+                    painter.rect(screen.shrink(2.0), CARD_PAD * 0.8, fill, egui::Stroke::new(2.0, edge), egui::StrokeKind::Inside);
+                    let (title, words) = text.split_once('\n').unwrap_or((text, ""));
+                    let width = w as f32 - CARD_PAD * 2.0;
+                    let title = painter.layout_job(wrapped(title, CARD_TITLE, egui::Color32::WHITE, width, 1));
+                    painter.galley(egui::pos2(CARD_PAD, CARD_PAD), title, egui::Color32::WHITE);
+                    if lines > 0 {
+                        let ink = egui::Color32::from_gray(212);
+                        let words = painter.layout_job(wrapped(words, CARD_FONT, ink, width, usize::from(lines.min(CARD_LINES))));
+                        painter.galley(egui::pos2(CARD_PAD, CARD_PAD + CARD_TITLE * CARD_ROW + CARD_GAP), words, ink);
+                    }
                 }
                 Look::Ground { alpha, feather, ends, .. } => {
                     let short = (w as f32).min(h as f32);

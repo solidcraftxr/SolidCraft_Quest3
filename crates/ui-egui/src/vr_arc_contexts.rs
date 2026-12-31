@@ -240,7 +240,7 @@ pub(crate) fn palette(app: &SolveApp, context: ArcContext) -> Vec<&'static str> 
     let mut out: Vec<&'static str> = Vec::new();
     let own = context.stock().iter().flat_map(|(id, up, down)| std::iter::once(*id).chain(up.iter().copied()).chain(down.iter().copied()));
     let tab = if matches!(context, ArcContext::Sketch | ArcContext::SketchSelection) { "SKETCH" } else { "MODEL" };
-    let model = crate::vr_tools::offered(app, tab).into_iter().flat_map(|(_, commands, _)| commands).map(|c| c.id);
+    let model = crate::vr_tools::offered_ever(app, tab).into_iter().flat_map(|(_, commands, _)| commands).map(|c| c.id);
     for id in own.filter_map(|id| known(app, id)).chain(model) {
         if !out.contains(&id) {
             out.push(id);

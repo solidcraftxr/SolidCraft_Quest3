@@ -41,12 +41,12 @@ that); every one is a setting (Preferences › XR › VR, below), applied at onc
 | Left hand moved 7 cm to the left of the Browser menu's groups | Closes the Browser menu, as B does. |
 | Right menu button (on a controller that has one for apps) | Nothing. |
 | Right A, while a tool's dialog with an OK is open | Confirm: runs the dialog's OK. The feature is made and the tool closes; an OK the dialog refuses leaves it open, saying why (below). |
-| Right A, otherwise | The tool arc, held: the tab's tools in a row in front of the hand; move along it, raise or lower the hand (or tilt the controller) for the columns above and below a tool, let go to start the one under it. |
+| Right A, otherwise | The tool arc, held: with speech on, a microphone first (say a tool's name, or move left or right off it for the tools); then the tab's tools in a row in front of the hand; move along it, raise or lower the hand (or tilt the controller) for the columns above and below a tool, let go to start the one under it. |
 | Right B | Back: cancels the open dialog, or else stops the running tool; with neither, nothing (it undoes nothing; below). While the Browser menu is open: closes it, and nothing else. With something selected (and B nothing else's), a tap clears the selection and a hold of 0.3 s deletes it, the right grip held or not ("Deleting with B", below). In a sketch with nothing selected, held 0.3 s it finishes the sketch. |
 | Left menu (three lines), while the tool arc is open | Arrange the tool arc; again, keep the layout and close it (below). |
 | Left Y | Undo: the last step undone, one a press (held, it undoes no more). While the right trigger draws a shape it is the drawing's instead: the drawing tool before ("Drawing a sketch", below), and nothing is undone. |
 | Left X | While the Browser menu is open: accepts what the left hand is on (a row's button is pressed, an item selected), and nothing else reads it. While the right trigger draws a shape: the next drawing tool ("Drawing a sketch", below). Otherwise left free, but for the X above. Redo is in the belt's Edit (with Undo), and can be given a button in Preferences. |
-| Right grip closed beside the headset, pulled away | Passthrough on, or off: the real room around the model (below). |
+| A grip closed in the area beside the headset, pulled out of it | Passthrough on, or off: the real room around the model (below). |
 
 **Confirm and Back.** The right hand's two buttons end what a tool started, without pointing at
 the tools window.
@@ -177,6 +177,17 @@ drawing tool instead, and while a shape is drawn, and for two seconds after the 
 tool, its up and down pick the way of drawing it and size nothing: "Drawing a sketch", below). With the stick's labels on (off by
 default), "Smaller" and "Bigger" are written beside the stick while it sizes the ball.
 
+**The tool arc's microphone.** With speech on, the right A held outside a sketch first shows a
+microphone alone, where the arc's middle is. In the accent it listens: say a tool's name ("extrude",
+"open the fillet tool"), the words standing under it, and the tool starts, its card over where the
+arc was; "close" closes both. Move the hand left or right off it (1.9 cm, or 10° of the wrist) and the
+arc's row comes up round it, the hand on the tool beside it: to the left the one the arc opens on
+(below), to the right the next (the other way about where that is the row's last). The
+microphone stays the row's middle item, dark and deaf until the hand is back on it. Let go on it with
+no name said, the arc closes and nothing starts. "Tool arc: opens on the microphone alone" in the
+headset's settings switches it off: the arc then opens on that tool with the whole row and listens
+while it is held. So it opens, but without listening, while speech is off or no recogniser is ready.
+
 **The tool arc.** Hold the right A (while no dialog with an OK is open: then A confirms it,
 above): the tools of the tab the tools window shows (the one chosen
 there, else the ribbon's; while a sketch is open, the sketch's tools, "The tool arc's contexts",
@@ -185,9 +196,15 @@ hand (where the controller's aim starts, ahead of the grip), as icons alone (no 
 controller's ray, so the icon it opens on is where the controller points, the row curved with a
 radius of 62.5 cm), opening on the tool
 that is open (else the one last
-started from the arc, else the one the tab's arranged arc opens on). They are the ribbon's front
-buttons in its order, every panel's first and then the rest while the row has room (twelve at
-most); a sketch family is one icon, the variant last used. The icons pop in over 0.22 s with a
+started from the arc, else the one the tab's arranged arc opens on, else New Sketch in MODEL's
+arc, else the first that can start). Each icon of the row (twelve at most) stands for one kind of
+work and is the tool of it used most; the rest of that kind are in its columns (below). MODEL's row
+is, from left to right: Axis and point, Plane, Sketch, Solid (Extrude), Hole and joint, Edge
+(Fillet), Face (Press Pull), Wall (Shell), Body (Combine), Move and copy, Measure, Design
+(Parameters): what a sketch stands on to the left of it, what is done after it to the right. The
+other tabs are laid out the same way (`LAID_ARCS` in `crates/ui-egui/src/vr_tools.rs`), and so is
+the All preset, the common tools of every tab in twelve kinds. Form's tab and a drawing's, which
+hold few tools, show the ribbon's front buttons in its order. The icons pop in over 0.22 s with a
 slight overshoot, each 0.025 s after its neighbour nearer the middle. The pick is a true pointer:
 where the controller's ray crosses the row (move the hand along it, turn the controller left or
 right, or both), and the icons slide twice that the other way, so the next ones come under the
@@ -224,11 +241,17 @@ apart, standing at a fixed three-quarter turn (25°) without turning or swinging
 grows to 1.4 times. Moving sideways with a column open moves to the neighbour's column at the same height, with
 a tick at every change. What stands there (each column eight at most):
 
-- **Below** a tool: the rest of its panel, the tools the ribbon puts in the panel's menu (and its
-  front buttons the row had no room for).
-- **Above** a tool: its sketch family's other variants, then the tab's tools from the other panels
-  that are not in the row, the nearest panel first (the one to its right before the one to its
-  left). So every tool of the tab is a lift or a lowering away somewhere along the row.
+- **Below** a tool: more of the same kind of work, the likelier nearest the row (below Extrude:
+  Revolve, Sweep, Loft and so on).
+- **Above** a tool: what is closest to that kind of work (above Extrude the ready shapes, Box
+  first; above Move the mirror and the patterns). Many tools have nothing above them.
+
+Every tool the tab shows is in its arc once; a tool added to a tab later stands at the end of a
+column with room. MODEL's arc also has the five tools of INSPECT for measuring a part. A way out
+(Finish and Cancel of annotating, the parent of the active component) is there only while there is
+something to leave, as on the ribbon and in the tools window. Where the arc shows the ribbon's
+order, below a tool is the rest of its panel, above it the other panels' tools that are not in the
+row, the nearest panel first.
 
 Let go to start it, exactly as its button in the tools window does: a tool, a dialog or a new
 sketch, and a dialog turns the window beside the belt to the tools. Its icon flies into the
@@ -326,7 +349,7 @@ the arc closes. There is no cancel: leaving keeps what was done, also when the h
 off or another design is shown meanwhile. The layout is kept for the tab of the tools (one each,
 in Preferences › XR › VR › Tool arc, with the preferences): the arc of that tab shows it from then
 on, and opens on the tool marked with the dot when no tool is open and none was taken from it yet.
-A tab without one shows its own tools as the ribbon has them; a layout that is the tab's own keeps
+A tab without one shows its own layout (above); a layout that is the tab's own keeps
 none, and a command a newer SolidCraft no longer offers in the tab is left out. "Reset tool arc
 layouts" there gives every tab its own again.
 
@@ -340,10 +363,16 @@ body, ending there (right-aligned for the right hand; the left hand's is mirrore
 they face the point between the eyes along the line from where the controller's aim starts, kept upright,
 then turned 12.5° inward about their own up (the far end toward you) and rolled 9.5° about the
 line to the eyes (starting values, tunable live). The name is painted again only when it changes. Closing, it goes.
+On MODEL's and SURFACE's arcs and a preset's, the kind of work the tool is for stands up and to
+the right of the row's item, its 3D icon (3.5 cm) with its name to the right of it, clear of the item's
+column. While the arc is arranged, or with "Tool arc: show the kind of work beside the tool" off in the
+headset's settings, it comes before the tool's name instead ("Face · Offset Face"); the name then
+stands alone where the two are the same word, or are longer than 48 characters together.
 
 **The tool arc's icons.** An item whose tool's icon has a model among the user's sculpted 3D icons
 (`assets/Icons-3D/sculpted/exports`: `icons.json` maps each icon id, aliases too, to its colour
-parts, one GLB each) shows the model in its place, its longest side the item's size (4.5 cm on a
+parts, one GLB each) shows the model in its place (a tool's own, `tool_` and the command's id with an
+underscore for each dot, before its icon's, which tools can share), its longest side the item's size (4.5 cm on a
 row at rest, 3.2 cm in a column): facing the way the row does, its top tipped back 14°, lit as the
 room is. The hovered row icon swings gently about its up (above); a column's stands at the
 column's three-quarter turn; a tool that cannot start is greyed. Each part is painted by its role, its file
@@ -353,7 +382,7 @@ ink (light the furthest from the body, so they stand out in a light theme and a 
 until the models are read and on the GPU, shows its flat icon at the same size, without a
 background (a tool with no icon at all, its name).
 `assets/Icons-3D/sculpted/missing-in-app.md` lists the tools the arc can show (every tab's row,
-columns and arranging palette) whose icon has no model; it is generated, and rewritten after
+columns and arranging palette) with no model, neither their own nor their icon's; it is generated, and rewritten after
 models are added with `SOLIDCRAFT_WRITE_MISSING_3D=1 cargo test -p solidcraft-ui-egui
 the_missing_3d_icons_list_is_current` (without the variable that test fails when the list is out
 of date). The log says once, as the models arrive, how many of the arc's tools have one.
@@ -1445,16 +1474,29 @@ Room). Where neither way is there, or Meta's fails to start (the log says
 why), nothing changes. The log says at the start of each session which blend modes the VR
 software offers and whether and how the real room can be shown.
 
-**Pull the headset off** to turn it on or off with no menu: close the right grip with the
-controller beside the headset (its grip within 0.30 m of between your eyes), feel a light tick,
-and pull the hand 0.12 m farther away, whichever way, as if taking the headset off: a stronger
-buzz, and the room changes. It arms only on the frame the grip goes on (the buttons' own
-thresholds: held from 0.6, let go below 0.4), with the right hand holding nothing (the model,
-the belt, the section, the menus, a part), its grab sphere on nothing of the design and the left grip not
-held; while armed the grip grabs nothing. Letting go of the grip before the pull, or closing the
-left grip, gives it up without a word, and the right grip then does nothing until it is let go.
-It changes the same Passthrough setting (kept, and shown in Preferences); where the room cannot
-be shown, a short tick is all it does.
+**Pull the headset off** to turn it on or off with no menu, as glasses are taken off: bring a
+hand into the area beside the headset (a very light tick says it is in), close its grip there (a
+light tick), and pull the hand out of the area, whichever way: a stronger buzz, and the room
+changes. The area is a ball fixed to the head, 0.065 m in radius, its middle 0.115 m to the
+hand's side of the middle of the eyes, 0.015 m below them and 0.055 m in front of them; the pull
+counts 0.015 m past its surface. The left hand has the same area mirrored, and both hands may take hold at once: the
+first to pull out counts, once. It arms only on the frame the grip goes on (the buttons' own
+thresholds: held from 0.6, let go below 0.4), with the hand holding nothing (the model, the
+belt, the section, the menus, a part), its grab sphere on nothing of the design and the other
+hand not grabbing something of its own; while armed the grip grabs nothing. Letting go before
+the pull, or the other hand's grab, gives it up without a word, and the grip then does nothing
+until it is let go. It changes the same Passthrough setting (kept, and shown in Preferences);
+where the room cannot be shown, a short tick is all it does.
+
+**The little headset** shows that area, which nobody can see beside their own head. Open the
+settings menu (the left menu button) on "Headset gesture" (pick it in the menu's list, or press
+the menu button with the right hand in the area): a small headset stands in front of you, turned
+as your head is, with the area and the ball the pull counts at as glass balls on it and a dot
+where each hand is round your head. The area lights up with a hand in it, more once it is held,
+and flashes as the room changes. The menu's rows set, at once and kept: the area's place (to the
+side, up, forward) and radius, how far the pull goes, which button takes hold (the grip, the
+trigger or either), whether the left hand takes part, whether coming into the area is felt, and
+the little headset's size and place and whether it stays with the menu closed.
 
 **Settings** (Preferences › XR › VR, applied at once, also with the headset on, where the belt's
 Options shows the same page): which inputs
@@ -1626,9 +1668,10 @@ missing, which is ours to fix and not the VR software's.
   at the controller (`label_place`), `icon_models.rs` the tool arc's 3D icons read into meshes
   and packed for the GPU, and where one stands
   (`crates/vr-ui/src/arc_icons.rs` reads them beside the frame, sends them to the GPU and draws
-  them), `pull_off.rs` when the
-  "pull the headset off" gesture arms, counts and is given up (`crates/vr-ui/src/pull_off.rs`
-  runs it in the frame, before anything else reads the grip), `display.rs` dynamic resolution's
+  them), `pull_off.rs` the
+  "pull the headset off" gesture's area on the head and when it arms, counts and is given up
+  (`crates/vr-ui/src/pull_off.rs` runs it in the frame, before anything else reads the grip),
+  `headset_mini.rs` the little headset that shows that area and the hands round the head, `display.rs` dynamic resolution's
   steps, the frame-rate counter's numbers and where its sign stands (`crates/vr-ui/src/display.rs`
   applies the display settings to the session each frame and puts up the sign), `grab_sphere.rs` the grab sphere:
   where it rides, its sizes and how the stick steps them, how see-through it is, and the touch
@@ -1817,8 +1860,13 @@ asset manager; signed with the Android debug key into `target/headset/solidcraft
 On Android the xr crate opens the loader as the app's own library and gives it and the runtime
 the app's Java VM and activity (`XR_KHR_loader_init_android`, `XR_KHR_android_create_instance`);
 the rest of the session (the runtime's Vulkan device handed to wgpu, the pictures, the
-controllers) is the computer's. The activity is Android's own NativeActivity (android-activity);
-there is no Java code.
+controllers) is the computer's. The activity is Android's own NativeActivity (android-activity).
+The app's only Java is one small class, `OnDeviceSpeech`
+(`apps/solidcraft-headset/android/java`): Android hands a speech recogniser's events to a Java
+interface, which native code cannot be, so the headset's own on-device recogniser is reached
+through it. `cargo xtask headset build` compiles it with the JDK's `javac` and the build-tools'
+`d8` and packs it as `classes.dex`; with no JDK it leaves it out, says so, and the app keeps its
+own recogniser.
 
 It runs SolidCraft itself (`SolveApp`) on a window that is never shown (`SolveApp::chrome_hidden`:
 only the design view over the whole window and the open dialog's logic are laid out, no
@@ -1867,7 +1915,9 @@ with the desktop's limits, and the headset's own:
   is `dialog` while one with an OK is open, else null, its press being the tool arc's; `back` is
   `dialog`, `tool`, or null when it would do nothing; `waiting`, the hand whose OK the dialog
   has not answered yet; `last`, `applied` or `refused`),
-  the tool arc (`tool_arc`: the hand, whether it is open, what the hand is on, its tab, its
+  the tool arc (`tool_arc`: the hand, whether it is open, what the hand is on (`microphone` on
+  that), whether the microphone it opened on shows alone (`mic_alone`: null without one) and listens
+  (`listening`), the kind of work standing beside the item (`kind`), its tab, its
   context (`corners`, `edges`, `faces`, `profiles`, `parts`, `mixed`, or null for the tab's arc), whether its
   row was arranged in the headset (`custom`), the tool it opens on, its row with each tool's
   columns, the name shown at the controller (`label`: null while it is closed), and while it is
@@ -1896,8 +1946,9 @@ with the desktop's limits, and the headset's own:
   handles on the model (`handles`: "Handles on the model", above), drawing a sketch with the
   right trigger (`sketch_draw`: "Drawing a sketch", above), the section, the
   real room (`passthrough`: how it is shown, `none` where it cannot be, whether it is wanted and
-  shown) and the gesture that turns it on and off (`pull_off`: idle, armed or spent, the right
-  grip's distance from the head), each hand's controller fit (`hands.*.controller_fit`: metres
+  shown) and the gesture that turns it on and off (`pull_off`: its button and its area as set,
+  each hand's gesture idle, armed or spent and its distance from the middle of its area, and
+  whether the little headset shows), each hand's controller fit (`hands.*.controller_fit`: metres
   along the grip's right, up and back, degrees, the scale), the controllers' models, the display (`display`: the rate it
   runs at and the ones it offers, the frame budget, each eye's pixels, the scale, the render
   setting's mode and the counter's words), and how the frames go (the numbers the log gives

@@ -1,0 +1,28 @@
+{
+  "en": {
+    "vr.call_unheard": "No tool's name heard",
+    "vr.context_arc_listens": "Tool arc: say a tool's name while it is held",
+    "vr.context_arc_mic_first": "Tool arc: opens on the microphone alone",
+    "vr.context_arc_mic_step": "Tool arc: this far off the microphone brings the tools (in tools)",
+    "vr.context_call_after": "Tool arc: held this long before it listens (s)",
+    "vr.context_call_said": "Tool arc: wait for the last words this long at most (s)",
+    "vr.context_card_icon": "Card of a tool called by name: icon size",
+    "vr.context_card_icon_lift": "Card of a tool called by name: icon's height above it",
+    "vr.context_card_lift": "Card of a tool called by name: height above the arc's row",
+    "vr.context_card_shows": "Card of a tool called by name",
+    "vr.context_card_stays": "Card of a tool called by name: seconds it stays after the tool",
+    "vr.context_card_width": "Card of a tool called by name: width",
+    "vr.context_handle_speaks": "A held on a tool's handle or number: say its value",
+    "vr.context_trigger_call_hold": "Trigger all the way on the model: held this long before it listens (s)",
+    "vr.context_trigger_calls": "Trigger all the way on the model: say a tool's name",
+    "vr.context_value_hold": "Hold A this long on a tool's value to say it (s)",
+    "vr.does_arc_leave_mic": "Move aside for the tools (release closes)",
+    "vr.does_arc_say": "Say a tool's name to open it, or \"close\"",
+    "vr.does_say_value": "On a tool's handle or number: say its value",
+    "vr.does_tool_arc_mic": "Tool arc: say a tool's name, or move aside",
+    "vr.does_trigger_call": "On the model, pulled all the way: say a tool's name",
+    "vr.layout_voice": "Voice",
+    "vr.say_tool": "Say a tool's name",
+    "vr.say_value": "Say a value"
+  }
+}

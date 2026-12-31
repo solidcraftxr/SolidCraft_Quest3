@@ -597,6 +597,7 @@ mod vr_sketch_draw_tests;
 pub mod vr_sketch_edit;
 #[cfg(test)]
 mod vr_sketch_edit_tests;
+pub mod vr_tool_call;
 pub mod vr_tools;
 #[cfg(test)]
 mod vr_tools_tests;

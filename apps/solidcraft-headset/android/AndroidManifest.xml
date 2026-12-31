@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The standalone headset app's Android package (docs/vr.md, "Standalone headsets"), packed by
-     `cargo xtask headset`: no Java code, the activity is Android's NativeActivity running
-     libsolidcraft_headset.so. -->
+     `cargo xtask headset`: the activity is Android's NativeActivity running
+     libsolidcraft_headset.so. Its only Java is one class (android/java), the listener of the
+     headset's own speech recogniser; the build packs it where it can compile it. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.tangencylabs.solidcraft.headset">
 
@@ -26,8 +27,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Sizes said aloud (src/speech.rs): the microphone, open only while the press that starts
-         a shape is held or the right thumb is on its rest. What it hears is read on the headset
-         and goes nowhere else. -->
+         a shape is held or the right thumb is on its rest. What it hears is read on the headset:
+         by the headset's own on-device recogniser where there is one (the app asks for that one
+         only, never for the one that may use a server), else by the app's own. The app sends it
+         nowhere. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- The Khronos OpenXR loader finds the headset's runtime through its broker (as the
@@ -42,8 +45,15 @@
         <intent>
             <action android:name="org.khronos.openxr.OpenXRApiLayerService" />
         </intent>
+        <!-- The headset's own speech recogniser (src/speech/system.rs): Android shows an app a
+             recognition service only when the app asks to see it here. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
+    <!-- `hasCode` is "false" here; the build writes "true" into the manifest it packs when the
+         Java class is in the package (Android refuses a package where the two disagree). -->
     <application
         android:allowBackup="false"
         android:extractNativeLibs="false"

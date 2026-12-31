@@ -41,9 +41,12 @@
 //! both run it, so what the controllers do is written once: a change here is in both. The crate
 //! is empty where the xr crate has no OpenXR session (macOS, the browser).
 #![cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
+// The control channel's state is one `json!` of some forty entries (`remote.rs`, `Vr::state`).
+#![recursion_limit = "256"]
 
 mod arc_blur;
 mod arc_icons;
+mod arc_mic;
 mod arc_workings;
 mod belt;
 mod browser_menu;
@@ -58,6 +61,7 @@ mod gaze;
 mod grab_sphere;
 mod handles;
 mod inputs;
+mod kind_sign;
 mod labels;
 mod laser_tip;
 mod model_depth;
@@ -80,6 +84,9 @@ mod sketch_pick;
 mod sphere_veil;
 mod spoken_sizes;
 mod switches;
+mod tool_call;
+mod tool_card;
+mod trigger_call;
 mod tune;
 mod window_frame;
 
@@ -270,6 +277,23 @@ pub struct Vr {
     /// The command last taken from the tool arc: the arc opens on it next time, when no tool is
     /// open.
     arc_last: Option<String>,
+    /// A tool called by its name while the arc is held open (`tool_call`), and the card of the
+    /// one last called while it stands (`tool_card`).
+    tool_call: tool_call::ToolCall,
+    /// The right trigger's press on the model outside a sketch, watched for the full pull that
+    /// listens for a tool's name (`trigger_call`).
+    trigger_call: trigger_call::TriggerCall,
+    tool_card: Option<tool_card::Card>,
+    /// What was under the hand as the arc was let go with something said to it: taken after all
+    /// where the words name no tool.
+    arc_left: Option<Left>,
+    /// What stands over the work of what is said aloud ([`VoiceLine`]).
+    voice_line: Option<VoiceLine>,
+    /// Where the arc's microphone stands (`arc_mic`) while the hand is on it, and after it is let go
+    /// there while the last words are waited for: the words stand under it.
+    mic_stood: Option<[f64; 3]>,
+    /// The kind of work of the tool the hand is on in the arc, as a sign beside it (`kind_sign`).
+    kind_sign: kind_sign::KindSign,
     /// The active tool's icon on the front of the right controller ([`ToolInHand`]).
     tool_in_hand: ToolInHand,
     /// Each hand's ray as the laser pointer's settings made it this frame ([`adjust_aims`]);
@@ -301,6 +325,10 @@ pub struct Vr {
     /// it holds it open now.
     mic_hold: control_mode::MicHold,
     mic_open: bool,
+    /// The value of the running tool A went down on (a handle on the model, a number of its
+    /// window): what is said while it is held is for that. And that tool: with it, the hold ends.
+    value_held: Option<spoken_sizes::Aim>,
+    value_tool: Option<&'static str>,
     /// The hold has the microphone listen now: all through it, or with the microphone among
     /// the relations on the sketch only while that is the one lit (`relation_row`).
     mic_listens: bool,
@@ -652,6 +680,8 @@ struct ArcOpen {
     /// The hand has been on another entry than the one the arc opened on: letting go is a pick,
     /// not just a look.
     moved: bool,
+    /// The voice's level (0 to 1) while the microphone it opened on listens (`arc_mic`).
+    mic: Option<f64>,
     /// How far along this hand's ray the design pointer stopped when the arc opened (metres):
     /// where the drawing cursor is, which the chosen card flies to. `None` when it was not this
     /// hand's (the hand holding the arc is not the design's pointer while it does).
@@ -707,6 +737,7 @@ impl ArcOpen {
             arc,
             entries: entries.into_iter().map(|e| (e.id, e)).collect(),
             moved: false,
+            mic: None,
             reach,
             tab: None,
             custom: false,
@@ -730,7 +761,7 @@ impl ArcOpen {
 
     /// After the arc's update: whether the hand has left the entry the arc opened on.
     fn follow(&mut self) {
-        if self.arc.is_open() && self.arc.hovered() != Some(tool_arc::Entry::Item(self.arc.focus())) {
+        if self.arc.is_open() && self.arc.hovered() != Some(self.arc.opened_on()) {
             self.moved = true;
         }
     }
@@ -1226,6 +1257,20 @@ fn hand_free(grab_down: bool, section: Section, arc_hand: Option<usize>, i: usiz
     !grab_down && section != Section::Held(i) && arc_hand != Some(i)
 }
 
+/// The value of the running tool hand `i`'s ray is on, as the last frame found it: a number of the
+/// belt's window (`on_window`: where on it the ray is), else a handle on the model.
+fn pointed_value(
+    on_window: Option<([f64; 2], f64)>,
+    window: Option<&panel::Panel>,
+    handles: &handles::Handles,
+    i: usize,
+) -> Option<spoken_sizes::Aim> {
+    if let Some((at, _)) = on_window {
+        return window?.field_over(at).cloned().map(spoken_sizes::Aim::Number);
+    }
+    handles.pointed(i).map(|(field, label)| spoken_sizes::Aim::Handle { field, label })
+}
+
 /// Whether hand `i`'s ray is on the interface, as the last frame found it: on the belt (a bubble
 /// or its handle), on the Browser's window or its controls, or on the Options window or its
 /// controls. Its Grab going on then takes hold of the belt or the window.
@@ -1270,36 +1315,77 @@ const ARC_FLY_AHEAD: f64 = 0.25;
 /// selected something while the arc was up) and whether it started, and the pulse. Only looked
 /// at ([`ArcOpen::only_looked`]), it closes where it is and nothing starts.
 fn take_arc(app: &mut SolveApp, open: &mut ArcOpen, fly_to: [f64; 3]) -> (Option<(&'static str, String, bool)>, Option<Pulse>) {
-    if open.only_looked() {
-        let (_, pulse) = open.arc.close([f64::NAN; 3]);
-        return (None, pulse);
+    let looked = open.only_looked();
+    let left = Left::of(app, open);
+    let (_, pulse) = open.arc.close(if looked { [f64::NAN; 3] } else { fly_to });
+    (left.take(app), pulse)
+}
+
+/// What the hand was on as the tool arc was let go: taken at once ([`take_arc`]), or, with something
+/// said to the arc, once the words have named no tool (`tool_call::Called::Unnamed`).
+struct Left {
+    /// The command and its card as the arc showed it; `None` where letting go takes nothing: past
+    /// an end of the row, on its microphone, or only looked at ([`ArcOpen::only_looked`]).
+    entry: Option<(&'static str, solidcraft_ui_egui::vr_tools::ToolEntry)>,
+    /// The arc's tab, and what a hand was on as it opened ([`ArcOpen::hover`]).
+    tab: Option<&'static str>,
+    hover: Option<ArcHover>,
+    /// The tool open then.
+    tool: Option<&'static str>,
+}
+
+impl Left {
+    /// What letting `open` go now takes. The arc is closed by the caller, after this.
+    fn of(app: &SolveApp, open: &ArcOpen) -> Left {
+        let hovered = open.arc.hovered().filter(|_| !open.only_looked() && !open.arc.is_pinned() && open.arc.leaving() <= 0.0);
+        let entry = hovered.and_then(|entry| picked(open.arc.items(), entry)).and_then(|id| open.entries.get_key_value(id));
+        Left {
+            entry: entry.map(|(id, entry)| (*id, entry.clone())),
+            tab: open.tab,
+            hover: open.hover.clone(),
+            tool: solidcraft_ui_egui::vr_tools::active_tool(app),
+        }
     }
-    let (entry, pulse) = open.arc.close(fly_to);
-    let Some(id) = entry.and_then(|e| picked(open.arc.items(), e)).and_then(|id| open.entries.get_key_value(id)).map(|(id, _)| *id) else {
-        return (None, pulse);
-    };
-    // One of the presets' entries: no command starts; the preset is the arc that opens next.
-    if solidcraft_ui_egui::vr_tools::is_preset(id) {
-        let said = solidcraft_ui_egui::vr_tools::choose_preset(app, id, open.tab, ARC_ROW, tool_arc::MAX_COLUMN);
-        return (said.map(|said| (id, said, false)), pulse);
+
+    /// Whether it can still be taken a moment later: no arc is open again (`arc`), no sketch either,
+    /// and the tool that was open is.
+    fn holds(&self, app: &SolveApp, arc: Option<&ArcOpen>) -> bool {
+        !arc.is_some_and(|open| open.arc.is_open())
+            && !solidcraft_ui_egui::vr_sketch_edit::in_sketch(app)
+            && solidcraft_ui_egui::vr_tools::active_tool(app) == self.tool
     }
-    let now = solidcraft_engine::find_command(id).map(|c| solidcraft_ui_egui::vr_tools::entry(app, c));
-    let Some(e) = now.as_ref().or_else(|| open.entries.get(id)) else { return (None, pulse) };
-    let (mut said, mut enabled) = (if e.enabled { e.label.clone() } else { e.why.clone().unwrap_or_else(|| e.label.clone()) }, e.enabled);
-    // From a context's arc opened on something not yet selected: that is selected first, so the
-    // tool begins with it, as one started on the desktop after a click does.
-    if let Some(hover) = open.hover.take()
-        && solidcraft_ui_egui::vr_arc_contexts::preselect(app, &hover)
-        && let Some(e) = solidcraft_engine::find_command(id).map(|c| solidcraft_ui_egui::vr_tools::entry(app, c))
-    {
-        (said, enabled) = (if e.enabled { e.label } else { e.why.unwrap_or(e.label) }, e.enabled);
+
+    /// It is taken: as [`take_arc`] says.
+    fn take(self, app: &mut SolveApp) -> Option<(&'static str, String, bool)> {
+        let (id, shown) = self.entry?;
+        // One of the presets' entries: no command starts; the preset is the arc that opens next.
+        if solidcraft_ui_egui::vr_tools::is_preset(id) {
+            let said = solidcraft_ui_egui::vr_tools::choose_preset(app, id, self.tab, ARC_ROW, tool_arc::MAX_COLUMN);
+            return said.map(|said| (id, said, false));
+        }
+        let e = solidcraft_engine::find_command(id).map_or(shown, |c| solidcraft_ui_egui::vr_tools::entry(app, c));
+        let (mut said, mut enabled) = (if e.enabled { e.label } else { e.why.unwrap_or(e.label) }, e.enabled);
+        // From a context's arc opened on something not yet selected: that is selected first, so the
+        // tool begins with it, as one started on the desktop after a click does.
+        if let Some(hover) = self.hover
+            && solidcraft_ui_egui::vr_arc_contexts::preselect(app, &hover)
+            && let Some(e) = solidcraft_engine::find_command(id).map(|c| solidcraft_ui_egui::vr_tools::entry(app, c))
+        {
+            (said, enabled) = (if e.enabled { e.label } else { e.why.unwrap_or(e.label) }, e.enabled);
+        }
+        start_tool(app, id);
+        Some((id, said, enabled))
     }
+}
+
+/// The tool `id` starts, taken from the tool arc by hand ([`take_arc`]) or called by its name while
+/// the arc is held open (`tool_call::start`).
+fn start_tool(app: &mut SolveApp, id: &str) {
     // Dimension in an open sketch is the headset's own tool (`SketchEdit::arm_dimension`), which
     // the caller arms; the window's would wait for clicks the headset does not make.
     if !(id == SKETCH_DIMENSION && solidcraft_ui_egui::vr_sketch_edit::open(app).is_some()) {
         app.start(id);
     }
-    (Some((id, said, enabled)), pulse)
 }
 
 /// The Dimension command of the sketch's arc.
@@ -1617,6 +1703,13 @@ impl Vr {
             selecting: select::Selecting::default(),
             arc: None,
             arc_last: None,
+            tool_call: tool_call::ToolCall::default(),
+            trigger_call: Default::default(),
+            tool_card: None,
+            arc_left: None,
+            voice_line: None,
+            mic_stood: None,
+            kind_sign: Default::default(),
             tool_in_hand: ToolInHand::default(),
             pointer_adjust: [None, None],
             ring_settings: [0.0; 7],
@@ -1630,6 +1723,8 @@ impl Vr {
             sketch_keys: Default::default(),
             mic_hold: Default::default(),
             mic_open: false,
+            value_held: None,
+            value_tool: None,
             mic_listens: false,
             y_was: false,
             y_dimension: false,
@@ -1871,8 +1966,9 @@ impl Vr {
     /// session ends): the model and the belt are let go, the Browser menu and the tool arc close (taking
     /// nothing), the Browser's window
     /// lets go of its press and its pointer, and what the rays and the window lit in the design
-    /// (on the desktop too) goes out.
+    /// (on the desktop too) goes out. The microphone closes first ([`Vr::hush`]).
     fn let_go(&mut self, app: &mut SolveApp) {
+        self.hush();
         self.view_glide = None;
         self.grab.release();
         self.pointer.clear(app);
@@ -1887,6 +1983,7 @@ impl Vr {
         self.options.let_go(app);
         self.browser_frame.let_go();
         leave_arc(app, &mut self.arc);
+        self.tool_card = None;
         self.browser_menu.let_go(app);
         self.belt.held = None;
         self.belt.hover = [None, None];
@@ -1900,23 +1997,46 @@ impl Vr {
         self.head_watch.pause();
     }
 
+    /// The microphone closes, whatever holds it open, and nothing said to it counts: called wherever
+    /// a frame ends before the controllers are read (the headset taken off, no frame to draw), since
+    /// the button that holds it is not seen coming up then, and as the app closes. What held it holds
+    /// nothing any more; the next hold opens it as ever.
+    fn hush(&mut self) {
+        self.spoken.close();
+        self.tool_call.forget();
+        self.trigger_call.forget();
+        self.mic_hold.spend();
+        (self.mic_open, self.mic_listens, self.size_hold) = (false, false, false);
+        (self.mic, self.mic_turned, self.said_until) = (None, 0.0, 0.0);
+        (self.value_held, self.value_tool, self.relation_row) = (None, None, None);
+        (self.arc_left, self.voice_line, self.mic_stood) = (None, None, None);
+    }
+
     /// The words a speech recogniser hears come through `words` from now on, each message what
     /// was said in one go: in a sketch the sizes in them go into the shape being drawn
-    /// (`spoken_sizes`); a message's flag says its words are settled (read at a pause or at the
-    /// end), and until then they are only shown as they are said; its number is which opening of
-    /// the microphone they were said in (the first is 1). The recogniser runs on its own
-    /// thread; the frame only reads what is
-    /// there, and tells that thread through `listen` when to open the microphone (true: a press
-    /// draws, or the right thumb is on its rest) and when to close it and read what was said
-    /// (false). `level` is the microphone's level as that thread hears it (the bits of an `f32`,
-    /// the root mean square of its sound), shown on the right controller while it is open.
-    pub fn hear(&mut self, words: std::sync::mpsc::Receiver<(String, bool, u32)>, listen: std::sync::mpsc::Sender<bool>, level: std::sync::Arc<std::sync::atomic::AtomicU32>) {
+    /// (`spoken_sizes`); a message says whether its words are settled (read at a pause or at the
+    /// end), and until then they are only shown as they are said, or doubted, and then they count
+    /// only as exactly a tool's name where one is listened for; its number is which opening of
+    /// the microphone they were said in (the first is 1). An empty settled message says that nothing
+    /// more comes of that opening (what waits for its words waits no longer). The recogniser runs on
+    /// its own thread; the frame only reads what is there, and tells that thread through `listen`
+    /// when to open the microphone (true: a press draws, or the right thumb is on its rest) and when
+    /// to close it and read what was said (false). `level` is the microphone's level as that thread
+    /// hears it (the bits of an `f32`, the root mean square of its sound), shown on the right
+    /// controller while it is open.
+    pub fn hear(
+        &mut self,
+        words: std::sync::mpsc::Receiver<(String, solidcraft_vr::spoken::Trust, u32)>,
+        listen: std::sync::mpsc::Sender<bool>,
+        level: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    ) {
         self.spoken.listen(words, listen, level);
     }
 
     /// The app is closing: the session is asked to end (for at most half a second, so a runtime
     /// that does not answer cannot hold the app open), then goes before the window's device does.
     pub fn shut_down(&mut self) {
+        self.hush();
         if let Some(session) = self.session.as_mut() {
             session.request_exit();
             let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
@@ -1969,6 +2089,7 @@ impl Vr {
         // Not before the viewport's pipelines are in use: they compile on a thread of their own,
         // and the runtime shares the device's queue from its first frame.
         if app.viewport.gpu.is_none() {
+            self.hush();
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
             return Ok(());
         }
@@ -2004,7 +2125,10 @@ impl Vr {
         // Waits for the headset's next frame: this is what paces the window while VR runs.
         let waiting = std::time::Instant::now();
         // STAGE: session poll, wait for the frame
-        let Some(frame) = session.begin_frame()? else { return Ok(()) };
+        let Some(frame) = session.begin_frame()? else {
+            self.hush();
+            return Ok(());
+        };
         self.times.waited = waiting.elapsed();
         // The controllers' rays where the settings move and turn them (once, before anything
         // reads the aims; not a scripted hand's own aim), then the hands scripted in their place
@@ -2146,13 +2270,50 @@ impl Vr {
         // With a selection that fits a relation the hold lays the relations on the sketch
         // (`relation_row`), speech on or off: asked only as A is down (it is read as A goes
         // down).
-        let mic_on = in_sketch
-            && control == settings::ControlMode::A
-            && !self.sketch_draw.stroking()
-            && self.relation_popup.is_none()
-            && (app.preferences.vr.speech || (swapped[Hand::Right.index()].primary && self.sketch_draw.relating(app)));
+        // With a tool's dialog open and the ray on one of its values (a handle on the model, or a
+        // number of the tools window, as the frame before found it) A is a tap or a hold too, in
+        // both control modes: let go it confirms the tool as ever, held longer than an ordinary
+        // press (`control_mode::VALUE_HOLD_SECONDS`) it opens the microphone for that value
+        // (`spoken_sizes::Aim`) and confirms nothing. Not where A is something else's: a question's,
+        // the Browser menu's, the open arc's (as for the right B's Delete above).
+        if swapped[Hand::Right.index()].primary && self.mic_hold.up() {
+            let speaks = app.preferences.vr.speech
+                && self.spoken.ready()
+                && control_mode::handle_speaks()
+                && solidcraft_ui_egui::vr_tools::confirmable(app)
+                && self.save_question.is_none()
+                && self.hand_delete.is_none()
+                && !self.browser_menu.holds(browser_menu::HAND)
+                && arc_held(self.arc.as_ref()).is_none()
+                && matches!(self.section, Section::Off)
+                && self.scrub.hand().is_none();
+            self.value_held = speaks
+                .then(|| pointed_value(self.window_hover[Hand::Right.index()], self.panel.as_ref(), &self.handles, Hand::Right.index()))
+                .flatten();
+            self.value_tool = solidcraft_ui_egui::vr_tools::active_tool(app);
+        }
+        // Its tool has ended under the hold (cancelled, confirmed at the desktop, another one open):
+        // the microphone closes, what was said to it counts for nothing, and A is no press of
+        // anything else until it is let go. (The ray may leave the value meanwhile.)
+        if self.value_held.is_some()
+            && !self.mic_hold.up()
+            && !(solidcraft_ui_egui::vr_tools::confirmable(app) && solidcraft_ui_egui::vr_tools::active_tool(app) == self.value_tool)
+        {
+            if self.mic_open {
+                self.spoken.cancel();
+            }
+            self.mic_hold.spend();
+            self.value_held = None;
+        }
+        let mic_on = self.value_held.is_some()
+            || (in_sketch
+                && control == settings::ControlMode::A
+                && !self.sketch_draw.stroking()
+                && self.relation_popup.is_none()
+                && (app.preferences.vr.speech || (swapped[Hand::Right.index()].primary && self.sketch_draw.relating(app))));
         let held_at = self.clock.elapsed().as_secs_f64();
-        let (swapped, mic_open, mic_opened) = self.mic_hold.apply(swapped, mic_on, held_at);
+        let hold = control_mode::hold_seconds(self.value_held.is_some());
+        let (swapped, mic_open, mic_opened) = self.mic_hold.apply(swapped, mic_on, hold, held_at);
         let mic_closed = self.mic_open && !mic_open;
         self.mic_open = mic_open;
         // The relations on the sketch (`relation_row`): for as long as A is held and the
@@ -2164,7 +2325,7 @@ impl Vr {
         // the one lit: the laser moved off it closes it, and what was being said is nothing
         // said (`SpokenSizes::cancel`).
         if mic_open {
-            let offered = (in_sketch && !self.trim_hold && !self.sketch_edit.live()).then(|| self.sketch_draw.relations_offered(app)).flatten();
+            let offered = (in_sketch && self.value_held.is_none() && !self.trim_hold && !self.sketch_edit.live()).then(|| self.sketch_draw.relations_offered(app)).flatten();
             match (offered, self.relation_row.as_mut()) {
                 (Some((list, _)), Some(row)) => {
                     if !row.holds(app) {
@@ -2195,13 +2356,17 @@ impl Vr {
         // While the row lies on the sketch, what the laser passes over under it is not lit.
         self.sketch_edit.quiet(self.relation_row.is_some());
         if mic_opened {
-            session.pulse(Hand::Right, Pulse::TICK);
+            // On a tool's value not the tick a confirm gives: this hold confirmed nothing.
+            session.pulse(Hand::Right, if self.value_held.is_some() { control_mode::LISTENS } else { Pulse::TICK });
             // Opened with the sphere or the laser on a dimension or a curve, or with one or two
             // curves selected: the size said is that dimension's value, made where there is
             // none yet (`spoken_sizes::aim_at`); not with a shape under way, which takes it.
-            let aim = (!self.sketch_draw.busy())
-                .then(|| spoken_sizes::aim_at(app, self.sketch_edit.dimension_on(), self.sketch_edit.curve_on()))
-                .flatten();
+            // Opened on a value of the running tool: that one.
+            let aim = self.value_held.clone().or_else(|| {
+                (!self.sketch_draw.busy())
+                    .then(|| spoken_sizes::aim_at(app, self.sketch_edit.dimension_on(), self.sketch_edit.curve_on()))
+                    .flatten()
+            });
             self.spoken.aim(aim);
         }
         // In an open sketch in mode A the left trigger held frees what is drawn or dragged of the
@@ -2248,6 +2413,7 @@ impl Vr {
             on_sketch: self.sketch_hovered.is_some(),
             selecting: self.sketch_draw.selecting(app),
             on_options: self.options.on(Hand::Left.index()) || self.options.on(Hand::Right.index()),
+            at_head: self.pull_off.at_head(),
         };
         // STAGE: context menu (left menu button)
         let (swapped, context_asked) = self.context_menu.read(app, swapped, around, self.clock.elapsed().as_secs_f64());
@@ -2348,18 +2514,24 @@ impl Vr {
         }
         app.services.vr_controller_inputs.now = Some(inputs::inputs(&shown, session.interaction_profiles(), session.input_extensions()));
         // STAGE: pull-the-headset-off gesture
-        // The "pull the headset off" gesture reads the right grip before anything else does; while
-        // it holds the grip, the rest of the frame reads it let go (`pull_off`). While the right
-        // hand's grab sphere is on something of the design, the grip is the sphere's (`select`).
+        // The "pull the headset off" gesture reads each hand's button (the grip, unless set
+        // otherwise) before anything else does, where the hand is in the gesture's area beside
+        // the head; while it holds the button, the rest of the frame reads it let go
+        // (`pull_off`). While the right hand's grab sphere is on something of the design, the
+        // grip is the sphere's (`select`).
         let right = Hand::Right.index();
-        // A grip that a handle on the model has is not the gesture's either. Nor is one that goes
-        // on with the right ray on the belt or a window: it takes hold of that (the belt at the
-        // top stands within the gesture's reach of the head).
-        let taken = self.window_pressed[right]
-            || self.handles.holds_grip(right)
-            || on_interface(&self.belt, &self.window_hover, &self.options, &self.browser_frame, right);
-        let holds = pull_off::right_holds(&self.buttons[right], &self.belt, self.section, self.arc.as_ref(), taken);
-        let hands = pull_off::step(&mut self.pull_off, app, session, frame.eyes.as_ref(), hands, holds, self.grab_sphere.touching(), set.haptics);
+        // A button that a handle on the model has is not the gesture's either. Nor is one that
+        // goes on with the hand's ray on the belt or a window: it takes hold of that (the belt
+        // at the top may stand in the gesture's area).
+        let holds = [0, 1].map(|i| {
+            let taken = self.window_pressed[i]
+                || self.handles.holds_grip(i)
+                || on_interface(&self.belt, &self.window_hover, &self.options, &self.browser_frame, i);
+            pull_off::hand_holds(i, &self.buttons[i], &self.belt, self.section, self.arc.as_ref(), taken)
+        });
+        let touches = [false, self.grab_sphere.touching()];
+        let gesture_now = self.clock.elapsed().as_secs_f64();
+        let hands = pull_off::step(&mut self.pull_off, app, session, frame.eyes.as_ref(), hands, holds, touches, set.haptics, gesture_now);
         // The right trigger pulled all the way on a finished sketch (`sketch_pick`) is that
         // pull's until it is let go, and the right stick the list's while the list shows: the
         // rest of the frame reads them at rest.
@@ -2394,6 +2566,19 @@ impl Vr {
                 browser_menu: self.browser_menu.holds(Hand::Left.index()),
                 context_menu: app.services.vr_context.shown,
                 arc: arc_held(self.arc.as_ref()),
+                arc_listens: app.preferences.vr.speech
+                    && self.spoken.ready()
+                    && tool_call::ToolCall::on()
+                    && self.arc.as_ref().is_none_or(|open| arc_mic::listens(&open.arc))
+                    && !solidcraft_ui_egui::vr_sketch_edit::in_sketch(app),
+                arc_mic: match self.arc.as_ref().filter(|open| open.arc.is_open()) {
+                    Some(open) => open.arc.on_mic(),
+                    None => arc_mic::first(Hand::Right.index(), app.preferences.vr.speech && self.spoken.ready()),
+                },
+                trigger_calls: control == settings::ControlMode::A
+                    && app.preferences.vr.speech
+                    && self.spoken.ready()
+                    && trigger_call::TriggerCall::on(),
                 on_window: [0, 1].map(|i| on_interface(&self.belt, &self.window_hover, &self.options, &self.browser_frame, i)),
                 scrub: self.scrub.hand(),
                 pull: [0, 1].into_iter().find(|i| self.handles.pulls(*i)),
@@ -2422,6 +2607,7 @@ impl Vr {
                 dimension_hold: self.sketch_edit.dimension_hold(),
                 mic: self.mic_listens && app.preferences.vr.speech,
                 speech: app.preferences.vr.speech,
+                value_speaks: app.preferences.vr.speech && self.spoken.ready() && control_mode::handle_speaks(),
                 grid_pull: self.grid_pull,
                 origin_plane: self.origin_selected.is_some(),
                 on_sketch: self.sketch_hovered.is_some(),
@@ -2432,6 +2618,9 @@ impl Vr {
                     Section::Held(hand) => Some(hand),
                     Section::Off => None,
                 },
+                headset_hands: [solidcraft_vr::pull_off::both_hands(), true],
+                headset_grip: solidcraft_vr::pull_off::Press::tuned().grip(),
+                headset_trigger: solidcraft_vr::pull_off::Press::tuned().trigger(),
             })
         });
         let dt = (now - std::mem::replace(&mut self.last_frame, now)).clamp(0.0, 0.1);
@@ -2569,6 +2758,11 @@ impl Vr {
                 answers[i] = std::array::from_fn(|k| down[k] && !was[k]);
                 self.buttons[i] = Default::default();
             }
+            // The card of a tool called by its name (`tool_card`): a Select press with the ray not on
+            // it closes it. The press is never the card's: it goes on to what it is on.
+            if self.tool_card.as_mut().is_some_and(|card| card.closes(i, action_value(&hands[i], &set.select, i))) {
+                self.tool_card = None;
+            }
             // The right grip pressed with the grab sphere on a finished sketch's line or point
             // (outside a sketch): that whole sketch is selected (with the left grip held, added or
             // taken out), and the press is that, until let go: it grabs nothing.
@@ -2588,6 +2782,13 @@ impl Vr {
                     } else {
                         self.sketch_grip = false;
                     }
+                }
+            }
+            // The right trigger's press is the microphone's (`trigger_call`): the right A opens no arc
+            // and accepts nothing until it is let go.
+            if i == grab_sphere::HAND && self.trigger_call.takes() {
+                for k in [CONFIRM, TOOL_ARC] {
+                    self.buttons[i][k].pressed = false;
                 }
             }
             // The right A while the right trigger or grip holds something whose release takes its
@@ -3675,6 +3876,14 @@ impl Vr {
                 && !arc_held(self.arc.as_ref()).is_some_and(|(_, pinned)| pinned)
                 && let Some(open) = self.arc.as_mut()
             {
+                // Something said to it: the words decide, and nothing is taken by hand yet
+                // (`tool_call`; its last words come in a moment). What the hand was on is kept for
+                // when they name no tool.
+                let waits = i == grab_sphere::HAND && self.tool_call.let_go(self.spoken.spoke(), now);
+                if waits {
+                    self.arc_left = Some(Left::of(app, open));
+                    open.arc.dismiss();
+                }
                 // The chosen card flies to where the drawing cursor is: as far along this
                 // hand's ray as the design pointer stopped when the arc opened, else a little
                 // ahead of the controller.
@@ -3684,7 +3893,7 @@ impl Vr {
                     .as_ref()
                     .and_then(|aim| Some((aim.position, aim.axes()?)))
                     .map_or([f64::NAN; 3], |(at, [_, _, back])| [0, 1, 2].map(|k| at[k] - back[k] * reach));
-                let (taken, pulse) = take_arc(app, open, fly_to);
+                let (taken, pulse) = if waits { (None, None) } else { take_arc(app, open, fly_to) };
                 if let Some(pulse) = pulse {
                     buzz(session, hand, pulse);
                 }
@@ -3814,8 +4023,14 @@ impl Vr {
                 let mut arc = ToolArc::new(arc_items(&tools.items), tools.focus, arc_workings::settings(&set.arc_tuning));
                 let head_forward = frame.eyes.as_ref().and_then(|e| e[0].pose.axes()).map(|[_, _, back]| back.map(|v| -v));
                 // The hand the arc follows is where the aim starts, ahead of the grip: where the
-                // controller is reached from (`controller_fit::Controller::reach_from`).
-                if let Some(pulse) = arc.open(&aim, &aim, head_forward) {
+                // controller is reached from (`controller_fit::Controller::reach_from`). Where it
+                // listens for a tool's name it opens on its microphone alone (`arc_mic`).
+                let opened = if arc_mic::first(i, set.speech && self.spoken.ready()) {
+                    arc.open_on_mic(&aim, &aim, head_forward)
+                } else {
+                    arc.open(&aim, &aim, head_forward)
+                };
+                if let Some(pulse) = opened {
                     buzz(session, hand, pulse);
                     let reach = self.design_pointer.reach.filter(|_| self.design_pointer.hand == i);
                     let mut open = ArcOpen::new(i, arc, tools.entries, reach);
@@ -3875,7 +4090,17 @@ impl Vr {
                     let part = self.pointer.pointed[i].as_ref().map(|p| &*p.part);
                     // The Select other ring's choice, where it shows one.
                     self.selecting.choice = self.pick_ring.as_ref().and_then(PickRing::choice);
-                    self.selecting.press(
+                    // The right one, pulled on all the way, listens for a tool's name for what it is
+                    // on (`trigger_call`; not on a finished sketch, whose press opens it): what was
+                    // selected before it is kept for that.
+                    let calls = i == grab_sphere::HAND
+                        && set.control_mode == settings::ControlMode::A
+                        && set.speech
+                        && self.spoken.ready()
+                        && trigger_call::TriggerCall::on()
+                        && self.sketch_hovered.is_none();
+                    let was = calls.then(|| (app.session.selection.clone(), self.selecting.adding(i)));
+                    let on = self.selecting.press(
                         app,
                         &mut self.design_pointer,
                         part,
@@ -3885,6 +4110,9 @@ impl Vr {
                         set.select_filter,
                         now,
                     );
+                    if let Some(((before, add), sel)) = was.zip(on) {
+                        self.trigger_call.press(trigger_call::Pressed { sel, before, add }, trigger_call::design(app));
+                    }
                 }
                 buzz(session, hand, Pulse::TICK);
             }
@@ -4102,15 +4330,107 @@ impl Vr {
             // The right A held in a sketch holds it open as the thumb's rest did (`mic_listens`:
             // with the microphone among the relations on the sketch, only while that is lit);
             // the rest itself no longer does, out of the box (`SPOKEN_THUMB_REST`).
-            let rest = self.mic_listens || self.size_hold || (spoken_sizes::SpokenSizes::thumb_opens() && sensors.is_on(Control::ThumbrestTouch));
-            let elsewhere = elsewhere && !self.mic_listens && !self.size_hold;
+            // The tool arc held open by the right hand's button outside a sketch listens for a
+            // tool's name (`tool_call`), not while it is arranged; one that opened on its
+            // microphone only while the hand is on that (`arc_mic`).
+            let calls = set.speech
+                && self.spoken.ready()
+                && !sketching
+                && arc_held(self.arc.as_ref()) == Some((grab_sphere::HAND, false))
+                && self.arc.as_ref().is_some_and(|open| open.picker.is_none() && arc_mic::listens(&open.arc));
+            let calls = self.tool_call.listens(calls, now);
+            // The hand gone from the microphone into the row: what was said there counts for nothing,
+            // and the next opening (the hand back on it) waits for none of it.
+            if self.tool_call.holds() && self.arc.as_ref().is_some_and(|open| open.arc.is_open() && !arc_mic::listens(&open.arc)) {
+                self.spoken.give_up();
+            }
             // In control mode A (where a touch of the trigger is its press) the microphone opens
             // once the trigger is pulled all the way while it draws, and stays open until it is
             // let go; in mode B with the press that starts a shape, as before.
-            let full = self.spoken.pulled(f64::from(self.trigger_pull), hands[Hand::Right.index()].trigger >= 0.5);
+            let r = grab_sphere::HAND;
+            // Outside a sketch a scripted hand's trigger counts as pulled as far as it is given
+            // (`vr.hands`), so that press can be scripted; in one it never opened the microphone.
+            let scripted = !sketching && self.virtual_hands.get(r).is_some();
+            let pull = if scripted { hands[r].trigger } else { self.trigger_pull };
+            let full = self.spoken.pulled(f64::from(pull), hands[r].trigger >= 0.5);
+            // The same full pull of the press on the model, outside a sketch, listens for a tool's
+            // name (`trigger_call`): the press is the microphone's from there until it is let go, and
+            // no drag or pull comes of it.
+            let did = if self.trigger_call.idle() {
+                trigger_call::Did::Nothing
+            } else {
+                let free = set.speech
+                    && self.spoken.ready()
+                    && trigger_call::TriggerCall::on()
+                    && set.control_mode == settings::ControlMode::A
+                    && !sketching
+                    && !vr_point::wanted(app)
+                    && !solidcraft_ui_egui::vr_tools::dialog_open(app)
+                    && !self.sketch_draw.holding()
+                    && self.arc.as_ref().is_none_or(|open| !open.arc.is_open())
+                    && !self.browser_menu.holds(browser_menu::HAND)
+                    && self.save_question.is_none()
+                    && self.hand_delete.is_none()
+                    && self.sketch_pick.is_none()
+                    && self.section != Section::Held(r);
+                self.trigger_call.step(trigger_call::Read { free, down: self.buttons[r][SELECT].down, full, design: trigger_call::design(app), now })
+            };
+            match did {
+                trigger_call::Did::Takes => self.sketch_draw.drop_press(),
+                // Asked before the microphone closes, below: only then is it known.
+                trigger_call::Did::LetGo if !self.tool_call.let_go(self.spoken.spoke(), now) => self.trigger_call.done(),
+                // Nothing of it is read, so the next opening waits for nothing.
+                trigger_call::Did::Short => self.spoken.give_up(),
+                trigger_call::Did::Dropped => {
+                    self.tool_call.forget();
+                    self.spoken.give_up();
+                }
+                _ => {}
+            }
+            let pressed = self.trigger_call.takes();
+            let rest = self.mic_listens
+                || self.size_hold
+                || calls
+                || pressed
+                || (spoken_sizes::SpokenSizes::thumb_opens() && sensors.is_on(Control::ThumbrestTouch));
+            let elsewhere = elsewhere && !self.mic_listens && !self.size_hold && !calls && !pressed;
             let drawing = if set.control_mode == settings::ControlMode::A { full && self.sketch_draw.busy() } else { self.sketch_draw.pressing() };
             self.spoken.hold(set.speech && drawing, set.speech && rest, elsewhere, now);
-            self.mic = self.spoken.level(now);
+            match self.arc.as_ref().filter(|_| calls).zip(calls.then(|| self.spoken.for_tools()).flatten()) {
+                Some((open, opening)) => self.tool_call.hold(app, open, opening),
+                None if self.trigger_call.listens() => {}
+                None => self.tool_call.rest(),
+            }
+            if pressed && let Some(opening) = self.spoken.for_tools() {
+                // Nothing shows until the pull has been held for a moment: it may be a firm click.
+                self.spoken.unseen(!self.trigger_call.listens());
+                if let trigger_call::Did::Listens(on) = did {
+                    // It listens: felt, and seen over where the ray (or the grab sphere) was on it.
+                    buzz(session, Hand::Right, control_mode::LISTENS);
+                    let aim = hands[r].aim.as_ref();
+                    let ball = self.grab_sphere.over().and_then(|_| self.grab_sphere.ball()).map(|(centre, _)| centre);
+                    let reach = self.design_pointer.reach.filter(|_| self.design_pointer.hand == r);
+                    let reach = reach.or(self.pointer.pointed[r].as_ref().map(|part| part.reach));
+                    let at = ball.or_else(|| marks::ray_end(aim?, reach, f64::from(set.ray_length)));
+                    self.trigger_call.stand(at);
+                    let shown = solidcraft_ui_egui::vr_arc_contexts::ArcContext::of_sel(&on.sel)
+                        .map(|context| solidcraft_ui_egui::vr_tools::context_arc(app, context, ARC_ROW, tool_arc::MAX_COLUMN, None).entries)
+                        .unwrap_or_default();
+                    let card = aim.zip(at).map(|(aim, at)| trigger_call::card_place(aim.position, at));
+                    // An arc let go just before this waits for its words no more.
+                    self.arc_left = None;
+                    self.tool_call.hold_press(app, on, shown.iter().map(|entry| entry.id).collect(), card, opening);
+                }
+            }
+            self.mic = self.spoken.level(now).filter(|_| !self.spoken.is_unseen());
+            if let Some(open) = self.arc.as_mut() {
+                open.mic = self.mic.filter(|_| calls);
+            }
+            match self.arc.as_ref().filter(|open| open.arc.on_mic()).and_then(|open| open.arc.stand()) {
+                Some((at, _)) => self.mic_stood = Some(at),
+                None if !self.tool_call.waits() => self.mic_stood = None,
+                None => {}
+            }
             self.mic_turned = self.spoken.turned(now);
         }
         // STAGE: sticks: windows, belt, snap level, tool ring, undo/redo, polygon sides, line alignment
@@ -4529,6 +4849,16 @@ impl Vr {
             let on = belt_hits[i].map(|(_, t)| t).or(window_hits[i].map(|(_, t)| t)).or(options_hits[i].map(|(_, t)| t));
             on.map_or(f64::from(set.ray_length), |t| t.min(f64::from(set.ray_length)))
         });
+        // The card of a tool called by its name takes no ray (`tool_card`): the rays go on to what
+        // is behind it. It is only told which free hand's ray passes over it before it ends on the
+        // belt or a window: the next press of that hand does not close it.
+        if let Some(card) = self.tool_card.as_mut() {
+            let on: [bool; 2] = std::array::from_fn(|i| {
+                let ray = hands[i].aim.as_ref().filter(|_| free[i]).and_then(|aim| Some((aim.position, aim.axes()?)));
+                ray.and_then(|(from, [_, _, back])| card.hit(from, back.map(|v| -v))).is_some_and(|t| t < ray_length[i])
+            });
+            card.hovered(on);
+        }
         // While a tool, a dialog's picks or an open sketch want the design's pointer, the ray of
         // the hand that last selected in the design is it (`vr_point`), unless that ray is on the
         // belt or the window; the rays light no parts meanwhile.
@@ -4626,7 +4956,7 @@ impl Vr {
         let drawn = self.sketch_draw.step(app, &mut self.design_pointer, &mut self.handles, draw);
         // A relation named while the right A holds the microphone open in a sketch (and just
         // after) is applied to the selection, where it fits it (`relation_row`).
-        let named = (self.mic_listens || now < self.said_until) && !self.sketch_edit.live();
+        let named = (self.mic_listens || now < self.said_until) && self.value_held.is_none() && !self.sketch_edit.live();
         let offered = named.then(|| self.sketch_draw.relations_offered(app)).flatten().map(|(list, _)| list);
         self.spoken.offer(offered.unwrap_or_default());
         // STAGE: spoken words applied
@@ -4636,6 +4966,76 @@ impl Vr {
             buzz(session, Hand::Right, Pulse::TICK);
             // The microphone the pointer opened on a value takes the first size heard only.
             self.sketch_edit.pointed_done();
+        }
+        // A size said for a number of the running tool's window goes into its field there
+        // (`number_scrub::say`).
+        if let Some((field, size)) = self.spoken.take_number()
+            && let Some(said) =
+                self.panel.as_mut().and_then(|panel| number_scrub::say(panel, &field, &size, solidcraft_ui_egui::vr_sketch_draw::unit_mm(app)))
+        {
+            self.pointer.say(Hand::Right.index(), said);
+            buzz(session, Hand::Right, Pulse::TICK);
+        }
+        // A tool's name said to the tool arc held open, or with the trigger pulled all the way on the
+        // model (`trigger_call`): that tool starts, the arc closes and its card stands over where the
+        // arc's row was, or by what was pressed on; "close" closes the card and the arc, and starts
+        // nothing; words that name none, the arc let go, leave it to the hand as ever, and where
+        // that was on nothing to take, say so (`tool_call`, `tool_card`).
+        let (called, shown) = self.tool_call.read(self.spoken.take_called(), now);
+        if let Some(words) = shown {
+            self.spoken.show(words, now);
+        }
+        if let Some(called) = called {
+            self.trigger_call.done();
+            let left = self.arc_left.take();
+            // Said on the arc's microphone: what there is to say of it stands under that.
+            let under = self.mic_stood.take();
+            if called != tool_call::Called::Unnamed {
+                if let Some(open) = self.arc.as_mut() {
+                    open.arc.dismiss();
+                }
+                self.tool_card = None;
+            }
+            let mut unheard = false;
+            match called {
+                tool_call::Called::Close => buzz(session, Hand::Right, confirm::DID),
+                tool_call::Called::Tools(ids) => match tool_call::start(app, &ids, self.tool_call.arc()) {
+                    Some(entry) => {
+                        if entry.enabled {
+                            self.arc_last = Some(entry.id.to_string());
+                        }
+                        let said = entry.why.clone().filter(|_| !entry.enabled).unwrap_or_else(|| entry.label.clone());
+                        self.pointer.say(Hand::Right.index(), said);
+                        buzz(session, Hand::Right, if entry.enabled { confirm::DID } else { confirm::REFUSED });
+                        self.tool_card = self.tool_call.arc().middle.zip(head).and_then(|(row, head)| {
+                            tool_card::Card::open(&entry, &solidcraft_ui_egui::vr_tool_call::help(entry.id), row, head, now)
+                        });
+                    }
+                    None => unheard = true,
+                },
+                // Something else goes on by now (the arc is open again, a sketch, another tool): the
+                // hand's pick is out of date, and there is nothing to say of it.
+                tool_call::Called::Unnamed if !left.as_ref().is_some_and(|left| left.holds(app, self.arc.as_ref())) => {}
+                tool_call::Called::Unnamed => match left.and_then(|left| left.take(app)) {
+                    Some((id, said, started)) => {
+                        if started {
+                            self.arc_last = Some(id.to_string());
+                        }
+                        self.pointer.say(Hand::Right.index(), said);
+                        buzz(session, Hand::Right, Pulse::TICK);
+                    }
+                    None => unheard = true,
+                },
+            }
+            if unheard {
+                buzz(session, Hand::Right, confirm::NOTHING);
+                let text = solidcraft_ui_text::tr("vr.call_unheard").to_string();
+                let at = under.or(self.tool_call.arc().middle);
+                self.voice_line = at.map(|at| VoiceLine { text, at, under: under.is_some(), until: Some(now + VOICE_LINE_SECONDS) });
+            }
+        }
+        if self.tool_card.as_mut().is_some_and(|card| !card.stands(app, now)) {
+            self.tool_card = None;
         }
         for (id, mode) in self.spoken.take_related() {
             if let Some((said, applied)) = self.sketch_draw.apply_named(app, id, mode, false) {
@@ -4670,7 +5070,9 @@ impl Vr {
                 || solidcraft_ui_egui::vr_tools::dialog_open(app)
                 || !free[r]
                 || self.browser_menu.holds(browser_menu::HAND)
-                || self.arc.as_ref().is_some_and(|a| a.arc.is_open());
+                || self.arc.as_ref().is_some_and(|a| a.arc.is_open())
+                // The press under way is the microphone's.
+                || self.trigger_call.takes();
             let pressing = [SELECT, GRAB, CONFIRM].iter().any(|b| self.buttons[r][*b].down);
             match forward.filter(|_| on_model && !busy) {
                 Some(way) => match self.pick_ring.as_mut() {
@@ -5280,6 +5682,9 @@ impl Vr {
             // STAGE: tool arc boards; view name; origin plane names
             arc_boards(&mut boards, open, set.fade, held.as_ref().zip(head.zip(head_up)));
         }
+        // The kind of work of the tool the hand is on, beside its item (`kind_sign`).
+        self.kind_sign.step(self.arc.as_ref(), dt);
+        boards[KIND_NAME] = self.kind_sign.name();
         // What the controller still says while a hand changes a value or draws, where the tool
         // arc's name stands (which has the place while the arc is open): at the right controller,
         // or at the left one while the left hand pulls a handle. The values themselves stand at
@@ -5345,6 +5750,16 @@ impl Vr {
         if let Some(open) = &self.arc {
             let room = arc_icons::MAX_SHOWN.saturating_sub(icon_draws.len());
             icon_draws.extend(picker_boards(&mut boards, open, icon_models, room));
+        }
+        if icon_draws.len() < arc_icons::MAX_SHOWN {
+            icon_draws.extend(icon_models.and_then(|icons| self.kind_sign.icon(icons)));
+        }
+        // The card of a tool called by its name, its 3D icon over it (`tool_card`).
+        if let Some(card) = &self.tool_card {
+            boards[TOOL_CARD] = Some(card.board());
+            if icon_draws.len() < arc_icons::MAX_SHOWN {
+                icon_draws.extend(icon_models.and_then(|icons| card.icon(icons, now)));
+            }
         }
         // The standard view's name under the model where the view put it (`view_snap`): upright,
         // facing the head, as big to the eye at any distance, over everything; for
@@ -5850,6 +6265,12 @@ impl Vr {
             }
             _ => (Vec::new(), Vec::new()),
         };
+        // The little headset (`pull_off`, `headset_mini`): while the settings menu is on the
+        // "pull the headset off" gesture's own settings, or it is set to stay.
+        let (mini_marks, mini_solid) = {
+            let shows = solidcraft_vr::headset_mini::stays() || context_menu::on_headset(app);
+            pull_off::mini(&mut self.pull_off, shows, &pull_off::colours(accent.color), now)
+        };
         // The gaze's ring and cross on the true gaze, as far as the right ray stops (`gaze`):
         // drawn with the widget's lines, after them.
         origin_marks.truncate(origin_widget::MAX_LINES);
@@ -5983,6 +6404,31 @@ impl Vr {
                 self.tool_named = None;
             }
         }
+        // The line over the work of what is said aloud ([`VoiceLine`]): while the right A holds the
+        // microphone open for a tool's value, "Say a value" and then the words as they are heard, over
+        // the place its laser was on as it opened (the ray may drift, the words stay).
+        if self.value_held.is_some() && self.mic_listens {
+            let r = Hand::Right.index();
+            let at = self.voice_line.take().filter(|line| line.until.is_none()).map(|line| line.at);
+            let at = at.or_else(|| marks::ray_end(boxed[r].aim.as_ref()?, reach[r], ray_length));
+            let text = self.spoken.live(now).unwrap_or_else(|| solidcraft_ui_text::tr("vr.say_value").to_string());
+            self.voice_line = at.map(|at| VoiceLine { text, at, under: false, until: None });
+        } else if let Some(at) = self.trigger_call.line() {
+            // The same while the trigger pulled all the way on the model listens for a tool's name;
+            // let go, only the words, until they have named one or none (`trigger_call`).
+            let ask = self.trigger_call.listens().then(|| solidcraft_ui_text::tr("vr.say_tool").to_string());
+            self.voice_line = self.spoken.live(now).or(ask).map(|text| VoiceLine { text, at, under: false, until: None });
+        } else if let Some(at) = self.mic_stood {
+            // Under the arc's microphone, the words alone as they are heard; let go there, until they
+            // have named a tool or none.
+            let heard = self.spoken.live(now).filter(|_| self.mic.is_some() || self.tool_call.waits());
+            self.voice_line = heard.map(|text| VoiceLine { text, at, under: true, until: None });
+        } else if self.voice_line.as_ref().is_some_and(|line| line.until.is_none_or(|until| now > until)) {
+            self.voice_line = None;
+        }
+        if let Some((line, head)) = self.voice_line.as_ref().zip(head) {
+            boards[VOICE_LINE] = Some(line.board(head));
+        }
         // STAGE: relation list and row boards
         // The relation list at the right laser (`relation_popup`): it stands where the laser
         // ended as it opened, and the hand's way sideways goes through it.
@@ -6056,6 +6502,8 @@ impl Vr {
             sketch: sketch_marks,
             origin: origin_marks,
             origin_fills,
+            mini: mini_marks,
+            mini_solid,
             cursors,
             sketch_laser: solidcraft_ui_egui::vr_sketch_edit::in_sketch(app),
             snap_guides: match self.transform.as_ref() {
@@ -6943,12 +7391,13 @@ const ARC_SLOTS: usize = READOUT + 1;
 
 /// How a board's slot is drawn, in this order: 0, in the room writing depth (the belt and the
 /// windows, [`BELT`] to [`JOINTS`]); 1, in the room writing none (the tool arc's cards: flat icons,
-/// "+", rings, see-through boards, after its 3D icons' glass); 2, over everything (the rest: what
+/// "+", rings, see-through boards, after its 3D icons' glass, and the card of a tool called by its
+/// name); 2, over everything (the rest: what
 /// a ray points at, the arc's hovered name, the joints, the frame rate, the Browser menu).
 fn board_depth(slot: usize) -> usize {
     if (BELT..JOINTS).contains(&slot) {
         0
-    } else if (ARC_SLOTS..ARC_LABEL).contains(&slot) || (PLANE_LABELS..AXIS_LETTERS + 3).contains(&slot) {
+    } else if (ARC_SLOTS..ARC_LABEL).contains(&slot) || (PLANE_LABELS..AXIS_LETTERS + 3).contains(&slot) || slot == TOOL_CARD {
         1
     } else {
         2
@@ -7079,12 +7528,28 @@ const JOINT_MAX: f64 = 0.08;
 /// How many signs there can be: two pointed at, two said, four stick directions, the scale, the
 /// tool arc's cards, the belt and its window, the joints, the frame rate,
 /// the tool arc's workings, an open sketch's dimensions' values, the measurements standing at
-/// what they measure, the two signs over the sticks and the Browser menu's cards.
-const BOARDS: usize = SKETCH_WORDS + 2;
+/// what they measure, the two signs over the sticks, the Browser menu's cards, the card of a tool
+/// called by its name, the line of what is said aloud and the name of a kind of work.
+const BOARDS: usize = KIND_NAME + 1;
+
+/// Where the name of the kind of work beside the tool arc's item under the hand is among the boards
+/// (`kind_sign`), over everything.
+const KIND_NAME: usize = VOICE_LINE + 1;
+
+/// Where the line over the work of what is said aloud is among the boards ([`VoiceLine`]), over
+/// everything.
+const VOICE_LINE: usize = TOOL_CARD + 1;
+
+/// How long that line says that no tool's name was heard (seconds).
+const VOICE_LINE_SECONDS: f64 = 1.5;
+
+/// Where the card of a tool called by its name is among the boards (`tool_card`): in the room's
+/// depth writing none, as the tool arc's cards it stands in place of ([`board_depth`]).
+const TOOL_CARD: usize = SKETCH_WORDS + 2;
 
 /// Where the words lying on the open sketch at the right laser's point are among the boards:
 /// the name of the tool just picked ([`SURFACE_NAME`]), then what is said to the right hand
-/// ([`SURFACE_SAID`]). Last, over everything.
+/// ([`SURFACE_SAID`]). Over everything.
 const SKETCH_WORDS: usize = RELATION_ROW + relation_row::SLOTS;
 
 /// Whether the name of the tool just picked lies on the sketch over the tool's figure at the
@@ -7246,6 +7711,40 @@ struct Board {
     axes: Option<[[f64; 3]; 2]>,
 }
 
+/// A line over the work about what is said aloud, where the eyes are and not at the controller: that
+/// the microphone is open for a tool's value or name and what it hears, or that no tool's name was
+/// heard.
+struct VoiceLine {
+    text: String,
+    /// The place it stands over (the room), or, being the tool arc's microphone, under (`arc_mic`).
+    at: [f64; 3],
+    under: bool,
+    /// Until when (the frame's time); `None`: while the microphone is open for it.
+    until: Option<f64>,
+}
+
+impl VoiceLine {
+    /// Its board, facing `head`: as tall, and as far over its place, as what is said on an open
+    /// sketch ([`SURFACE_SAID`]); under the arc's microphone, clear of it.
+    fn board(&self, head: [f64; 3]) -> Board {
+        let t = solidcraft_theme::Tokens::get();
+        let measure = laser_tip::measure(head, self.at);
+        let height = solidcraft_vr::tune!(SURFACE_SAID_SIZE).clamp(1.0, 40.0) * measure;
+        let lift = if self.under { -arc_mic::words_down(height) } else { solidcraft_vr::tune!(SURFACE_SAID_LIFT).clamp(0.0, 80.0) * measure };
+        Board {
+            text: self.text.clone(),
+            at: [self.at[0], self.at[1] + lift, self.at[2]],
+            height: Some(height),
+            factor: 1.0,
+            look: sign::Look::Sign,
+            fill: t.nav_tip,
+            ink: t.nav_tip_ink,
+            bend: None,
+            axes: None,
+        }
+    }
+}
+
 /// The belt's bubbles into `out` ([`BELT`] on): its groups (the open one lit), and the open
 /// group's items above it; the one a ray points at bigger. `speech`: the microphone is open (or
 /// has just closed), at this level (0 to 1), with these words said so far, the resting circle
@@ -7389,8 +7888,9 @@ fn picked(items: &[tool_arc::Item], entry: tool_arc::Entry) -> Option<&str> {
 }
 
 /// The name of what the hand is on along the open tool arc (the tool it carries while arranged):
-/// a tool's name, "+" for a "+", Reset's word for Reset. `None` while the arc is not open (closing
-/// too) or the hand is on nothing.
+/// a tool's name after what the arc is of or what the tool is for (unless that stands beside it,
+/// `kind_sign`), "+" for a "+", Reset's word for Reset. `None` while the arc is not open (closing too)
+/// or the hand is on nothing, or on its microphone.
 fn arc_label(open: &ArcOpen) -> Option<String> {
     use tool_arc::Entry;
     if !open.arc.is_open() {
@@ -7411,6 +7911,7 @@ fn arc_label(open: &ArcOpen) -> Option<String> {
     let name = match entry {
         Entry::Add { .. } | Entry::ColumnAdd { .. } => Some("+".to_string()),
         Entry::Reset => Some(solidcraft_ui_text::tr("vr.arc_reset").to_string()),
+        Entry::Mic => None,
         Entry::Item(_) | Entry::Column { .. } => {
             let e = open.arc.tool_of(entry).and_then(|id| open.entries.get(id))?;
             // A preset's entry (not the presets' item itself) says that it is one.
@@ -7425,8 +7926,25 @@ fn arc_label(open: &ArcOpen) -> Option<String> {
             let word = solidcraft_ui_text::tr(context.words()).to_string();
             solidcraft_ui_text::format("vr.arc_context_caption", &[("context", &word), ("name", &name)])
         }
-        None => name,
+        // A tab's says what the tool's item is for ("Face · Offset Face"), where its items have it
+        // and it does not stand beside the item (`kind_sign`).
+        None => {
+            let kind = open.tab.zip(open.arc.tool_of(entry)).filter(|_| !kind_sign::on(open));
+            let kind = kind.and_then(|(tab, id)| solidcraft_ui_egui::vr_tools::arc_kind(tab, id));
+            match kind {
+                Some(kind) => with_kind(&solidcraft_ui_text::tr(kind), name),
+                None => name,
+            }
+        }
     })
+}
+
+/// A tool's `name` after `kind`, what its item of the arc is for ("Face · Offset Face"): the name
+/// alone where the two are the same word (Measure), or are too long for the board together.
+fn with_kind(kind: &str, name: String) -> String {
+    let both = solidcraft_ui_text::format("vr.arc_context_caption", &[("context", kind), ("name", &name)]);
+    let same = kind.trim().to_lowercase() == name.trim().to_lowercase();
+    if same || both.chars().count() > sign::LABEL_CHARS { name } else { both }
 }
 
 /// How tall the name's board is (metres): its picture's height, its letters [`tool_arc::LABEL_EM`].
@@ -7455,6 +7973,11 @@ fn arc_boards(out: &mut [Option<Board>; BOARDS], open: &ArcOpen, fade: f32, at: 
     let arranged = open.arc.is_pinned();
     for card in open.arc.cards() {
         let Some(slot) = arc_slot(card.place) else { continue };
+        // Its microphone, where there is no 3D model of it ([`arc_models`]).
+        if card.entry == tool_arc::Entry::Mic {
+            out[slot] = Some(arc_mic::flat(&card, open.mic));
+            continue;
+        }
         // What it shows: a command's icon, or the arranging's own "+" and Reset.
         let (text, icon, enabled) = match card.entry {
             tool_arc::Entry::Add { .. } | tool_arc::Entry::ColumnAdd { .. } => (String::new(), Some(sign::PLUS_ICON), !card.marks.spent),
@@ -7600,11 +8123,20 @@ fn arc_models(out: &mut [Option<Board>; BOARDS], open: &ArcOpen, icons: &arc_ico
         // The item its slot shows (a column closing shares its places with one opening).
         let Some(slot) = arc_slot(card.place) else { continue };
         let Some(board) = out[slot].as_mut().filter(|b| b.at == card.at) else { continue };
+        // The microphone it opened on.
+        if card.entry == tool_arc::Entry::Mic {
+            if let Some(draw) = arc_mic::model(&card, icons, open.mic) {
+                draws.push(draw);
+                out[slot] = None;
+            }
+            continue;
+        }
         // The arranging's "+" is a plus made in code, alone: no flat plus, no box, no ring.
         let plus = matches!(card.entry, tool_arc::Entry::Add { .. } | tool_arc::Entry::ColumnAdd { .. });
-        // The tool's icon id, whose own colour in SolidCraft's icon set its accent parts take.
-        let named = if plus { None } else { open.arc.tool_of(card.entry).and_then(|id| open.entries.get(id)).and_then(|e| e.icon) };
-        let model = if plus { icons.of(icon_models::PLUS) } else { named.and_then(|i| icons.of(i)) };
+        // The tool, and its icon id, whose own colour in SolidCraft's icon set its accent parts take.
+        let tool = if plus { None } else { open.arc.tool_of(card.entry).and_then(|id| open.entries.get(id)) };
+        let named = tool.and_then(|e| e.icon);
+        let model = if plus { icons.of(icon_models::PLUS) } else { tool.and_then(|e| icons.tool(e.id, e.icon)) };
         let tint = named.map_or(arc_icons::NO_TINT, arc_icons::tint_of);
         let Some(icon) = model else { continue };
         let sign::Look::ArcIcon { icon: shown, fade, ring, home } = &mut board.look else { continue };
@@ -7656,7 +8188,7 @@ fn picker_boards(out: &mut [Option<Board>; BOARDS], open: &ArcOpen, icons: Optio
         let share = carry.fading.map_or(1.0, |left| (left / tool_picker::drop_fade().max(1e-3)).clamp(0.0, 1.0));
         let side = tool_arc::CARD_SIZE * 1.2 * share;
         let Some(e) = open.entries.get(carry.id.as_str()) else { return draws };
-        let model = icons.filter(|_| room > 0).and_then(|l| e.icon.and_then(|icon| l.of(icon)));
+        let model = icons.filter(|_| room > 0).and_then(|l| l.tool(e.id, e.icon));
         match model.zip(solidcraft_vr::icon_models::placement(carry.at, carry.axes, side, 0.0)) {
             Some((model, world)) => {
                 let tint = e.icon.map_or(arc_icons::NO_TINT, arc_icons::tint_of);
@@ -7718,7 +8250,7 @@ fn picker_boards(out: &mut [Option<Board>; BOARDS], open: &ArcOpen, icons: Optio
         out[names + i % TILE_SLOTS] = Some(board(e.label.clone(), name, [uv[0], uv[1] - look.name_down], text_out, name_height));
         // The 3D icon above it, grown and toward the head where the ray is; a tool with no model
         // its flat icon, no box.
-        let model = icons.filter(|_| draws.len() < room).and_then(|l| e.icon.and_then(|icon| l.of(icon)));
+        let model = icons.filter(|_| draws.len() < room).and_then(|l| l.tool(e.id, e.icon));
         match model.zip(solidcraft_vr::icon_models::placement(picker.point(icon_at, icon_out + lift), [right, up, outward], side, 0.0)) {
             Some((model, world)) => {
                 let tint = e.icon.map_or(arc_icons::NO_TINT, arc_icons::tint_of);
@@ -7806,7 +8338,7 @@ impl ToolInHand {
         let axes = [right, back.map(|v| -v), up];
         self.pose = Some((at, axes, width));
         let icon = solidcraft_ui_egui::vr_sketch_draw::icon(tool);
-        if let Some(model) = icons.and_then(|l| icon.and_then(|i| l.of(i)))
+        if let Some(model) = icons.and_then(|l| l.tool(tool, icon))
             && let Some(world) = solidcraft_vr::icon_models::placement(at, axes, width, 0.0)
         {
             let tint = icon.map_or(arc_icons::NO_TINT, arc_icons::tint_of);
@@ -7865,7 +8397,7 @@ fn log_arc_icons(app: &SolveApp, icons: &arc_icons::Loaded) {
     let mut tools: Vec<(&str, bool)> = solidcraft_ui_egui::vr_tools::arc_catalog(app)
         .into_iter()
         .flat_map(|(_, entries)| entries)
-        .map(|e| (e.id, e.icon.is_some_and(|i| icons.of(i).is_some())))
+        .map(|e| (e.id, icons.tool(e.id, e.icon).is_some()))
         .collect();
     tools.sort_unstable();
     tools.dedup();
@@ -8304,6 +8836,11 @@ struct Scene<'a> {
     /// hold that edits a face's feature), and its see-through fills.
     origin: Vec<marks::Vertex>,
     origin_fills: Vec<marks::Vertex>,
+    /// The little headset that shows the "pull the headset off" gesture's area (`pull_off`,
+    /// `headset_mini`), while it shows: its solid triangles first (`mini_solid` vertices of
+    /// them), then its see-through ones, drawn in front of everything but the lasers.
+    mini: Vec<marks::Vertex>,
+    mini_solid: usize,
     /// Each hand's cursor ring (left first): where it stands, which way it lies and whether it is
     /// solid (`Cursor`).
     cursors: [Cursor; 2],
@@ -8580,6 +9117,18 @@ fn vs_mark_over(@location(0) at: vec3<f32>, @location(1) colour: vec4<f32>) -> P
     return o;
 }
 
+// The little headset (`headset_mini`), drawn after everything but the lasers: in front of all
+// that, its depth squeezed into the nearest hundredth of the range, where its own parts still
+// hide one another as they stand.
+@vertex
+fn vs_mark_near(@location(0) at: vec3<f32>, @location(1) colour: vec4<f32>) -> P {
+    var o: P;
+    o.pos = m.view_proj * vec4<f32>(at, 1.0);
+    o.pos.z = o.pos.z * 0.01;
+    o.colour = colour;
+    return o;
+}
+
 // The same lasers, lighter where the model is in front of them: each fragment's own distance
 // from the eye against the model's depth picture (`model_depth`, as the window's renderer drew
 // it with the room's projection) at its place in the eye's picture.
@@ -8799,7 +9348,8 @@ const MARK_VERTICES: usize = marks::MAX_VERTICES
     + laser_tip::DASH_VERTICES
     + laser_tip::SNAP_VERTICES
     + laser_tip::REACH_VERTICES
-    + laser_tip::GUIDE_VERTICES;
+    + laser_tip::GUIDE_VERTICES
+    + solidcraft_vr::headset_mini::MAX_VERTICES;
 
 /// The Origin widget's selected plane stops the right laser where it is this much nearer
 /// (metres) than what the laser stops on in the design: on the plane's own square the two are as
@@ -8863,6 +9413,10 @@ struct Gpu {
     /// The lasers and what is at their ends drawn last, over everything but the controllers
     /// (`switches::LASER_OVER`): at the nearest depth, behind only the controllers' stamp.
     marks_over: wgpu::RenderPipeline,
+    /// The little headset (`headset_mini`), in front of everything but the lasers: its solid
+    /// triangles writing depth (squeezed nearest, `vs_mark_near`), then its see-through ones.
+    marks_near: wgpu::RenderPipeline,
+    marks_near_glass: wgpu::RenderPipeline,
     /// The same, lighter where the model is in front of them (`fs_mark_over_model`,
     /// `laser_tip::LASER_HIDDEN_LIGHTER`): what they bind and their pipeline, for a model's depth
     /// picture of one sample a pixel, then of several; and their uniform.
@@ -9159,6 +9713,38 @@ impl Gpu {
             multiview_mask: None,
             cache: None,
         });
+        // The little headset (`headset_mini`): its depth squeezed in front of everything
+        // (`vs_mark_near`). Its solid triangles write depth, so its own parts hide one another;
+        // its see-through ones are tested against that and write none.
+        let near_pipeline = |label: &'static str, write: bool| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&marks_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_mark_near"),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: MARK_VERTEX,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &MARK_ATTRIBUTES,
+                    })],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_mark"),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Back), front_face: wgpu::FrontFace::Ccw, ..Default::default() },
+                depth_stencil: Some(controllers::depth_state(write, wgpu::CompareFunction::LessEqual)),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let marks_near = near_pipeline("sc_vr_marks_near", true);
+        let marks_near_glass = near_pipeline("sc_vr_marks_near_glass", false);
         // The same, lighter where the model is in front of them (`fs_mark_over_model`): they read
         // the model's depth picture, of one sample a pixel (binding 7) or several (8), and where
         // they are in the eye's picture (binding 9).
@@ -9331,6 +9917,8 @@ impl Gpu {
             marks_widget_fills,
             marks_through,
             marks_over,
+            marks_near,
+            marks_near_glass,
             marks_over_model,
             over_uniform,
             sphere: grab_sphere::SphereGpu::new(device, format),
@@ -9536,9 +10124,16 @@ impl Gpu {
         }
         let fills_from = vertices.len().min(MARK_VERTICES);
         vertices.extend(scene.origin_fills.iter().take(origin_widget::MAX_FILLS));
-        let count = vertices.len().min(MARK_VERTICES);
-        if count > 0 {
-            rs.queue.write_buffer(&self.mark_vertices, 0, &mark_bytes(&vertices[..count]));
+        // The little headset (`headset_mini`) last, apart from the rest: its solid triangles,
+        // then its see-through ones. The buffer keeps room for it past all the other marks.
+        let mini_room = solidcraft_vr::headset_mini::MAX_VERTICES;
+        let count = vertices.len().min(MARK_VERTICES - mini_room);
+        vertices.truncate(count);
+        vertices.extend(scene.mini.iter().take(mini_room));
+        let mini_to = vertices.len();
+        let mini_glass_from = (count + scene.mini_solid).min(mini_to);
+        if mini_to > 0 {
+            rs.queue.write_buffer(&self.mark_vertices, 0, &mark_bytes(&vertices));
         }
         let signs = self.place_signs(rs, scene);
         // The controllers in their own paint, each part lighter and glowing in its colour while it
@@ -9862,6 +10457,21 @@ impl Gpu {
                 }
                 if let Some(end) = self.ray_ends.get(browser_menu::HAND).filter(|_| menu_ray.is_some()) {
                     end.draw(&mut pass);
+                }
+                // The little headset (`headset_mini`) in front of all that: the headset and the
+                // hands' dots, then the gesture's areas, see-through, over them. The lasers,
+                // after this, still go over it.
+                if mini_to > count {
+                    pass.set_bind_group(0, &self.mark_bind, &[]);
+                    pass.set_vertex_buffer(0, self.mark_vertices.slice(..));
+                    if mini_glass_from > count {
+                        pass.set_pipeline(&self.marks_near);
+                        pass.draw(count as u32..mini_glass_from as u32, 0..1);
+                    }
+                    if mini_to > mini_glass_from {
+                        pass.set_pipeline(&self.marks_near_glass);
+                        pass.draw(mini_glass_from as u32..mini_to as u32, 0..1);
+                    }
                 }
                 // Last of all, the lasers and what is at their ends over everything, as a mouse's
                 // pointer is; but not over the controllers and what is drawn with them (the tools'
@@ -11325,6 +11935,156 @@ mod tests {
         assert_eq!(shared[ARC_SLOTS], Some(big), "the bigger item in a shared slot stays");
     }
 
+    /// On a tab's arc what the tool's item is for stands beside the item, icon and name, and the
+    /// name at the controller is the tool's alone; with that switched off, or while the arc is
+    /// arranged, the name says it first, but where the two are the same word or do not fit the board
+    /// together. A tab without such words has neither, nor has an arc of a context.
+    #[test]
+    fn the_hovered_name_says_what_its_item_is_for() {
+        const SWITCH: &str = "solidcraft_vr_ui::kind_sign::KIND_SIGN";
+        solidcraft_ui_egui::i18n::install();
+        let mut open = open_arc();
+        for _ in 0..50 {
+            open.arc.update(0.01, &ARC_HAND, &ARC_HAND);
+        }
+        open.tab = Some("MODEL");
+        assert_eq!(arc_label(&open).as_deref(), Some("solid.extrude"));
+        let mut sign = kind_sign::KindSign::default();
+        for _ in 0..50 {
+            sign.step(Some(&open), 0.01);
+        }
+        let icons = arc_icons::Loaded {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            spans: vec![solidcraft_vr::icon_models::Span::default()],
+            ids: [("kind_solid".to_string(), 0)].into_iter().collect(),
+            edges: Vec::new(),
+        };
+        let name = sign.name().expect("the kind's name");
+        let icon = sign.icon(&icons).expect("the kind's icon");
+        assert_eq!((name.text.as_str(), icon.icon, icon.tint), ("Solid", 0, arc_icons::NO_TINT));
+        // Up and to the right of the item, its words to the right of its icon; clear of every place a
+        // card of the item's column can have, at its biggest, and of the cards beside it.
+        let item = open.arc.cards().into_iter().find(|c| c.entry == tool_arc::Entry::Item(0)).expect("the item");
+        let place = |p: [f64; 3]| [0, 1].map(|a| (0..3).map(|k| (p[k] - item.at[k]) * item.axes[a][k]).sum::<f64>());
+        let at = place([0, 1, 2].map(|k| icon.world[3][k]));
+        let half = kind_sign::KIND_ICON * 0.5;
+        assert!(at[0] - half > tool_arc::COLUMN_CARD_SIZE * 1.4 * 0.5 && at[0] - half > tool_arc::CARD_SIZE * 1.2 * 0.5, "{at:?}");
+        assert!(at[1] - half > tool_arc::CARD_SIZE * 0.5 + 0.005, "over the cards beside it: {at:?}");
+        let height = name.height.expect("a height");
+        let starts = place(name.at)[0] - 0.5 * height * f64::from(sign::LABEL_PX[0]) / f64::from(sign::LABEL_PX[1]);
+        assert!(starts + 0.3 * kind_sign::KIND_ICON * 0.4 > at[0] + half, "the words after the icon");
+        // Switched off: the name says it.
+        assert!(solidcraft_vr::tune::set(SWITCH, Some(0.0)));
+        assert_eq!(arc_label(&open).as_deref(), Some("Solid · solid.extrude"));
+        assert!(kind_sign::kind_of(&open).is_none());
+        for _ in 0..50 {
+            sign.step(Some(&open), 0.01);
+        }
+        assert!(sign.name().is_none() && sign.icon(&icons).is_none(), "it went away");
+        solidcraft_vr::tune::set(SWITCH, None);
+        open.tab = Some("VIEW");
+        assert_eq!(arc_label(&open).as_deref(), Some("solid.extrude"));
+        assert!(kind_sign::kind_of(&open).is_none());
+        open.tab = Some("MODEL");
+        open.context = Some(ArcContext::Faces);
+        assert!(kind_sign::kind_of(&open).is_none(), "a context's arc says its context at the controller");
+        open.context = None;
+        assert!(open.arc.pin(Vec::new(), Vec::new(), 0));
+        assert_eq!(arc_label(&open).as_deref(), Some("Solid · solid.extrude"), "arranged");
+        assert!(kind_sign::kind_of(&open).is_none());
+        assert_eq!(with_kind("Measure", "measure".into()), "measure");
+        let fits = "x".repeat(sign::LABEL_CHARS - "Face · ".chars().count());
+        assert_eq!(with_kind("Face", fits.clone()), format!("Face · {fits}"));
+        assert_eq!(with_kind("Face", format!("{fits}x")), format!("{fits}x"));
+    }
+
+    /// The arc opened on its microphone listens there alone, shows that and says nothing at the
+    /// controller; let go there with no word heard, nothing starts and nothing is felt, and with
+    /// words that name no tool there is nothing to take either. A step to the left the row is up,
+    /// the hand on the tool the arc would have opened on: it listens no more, and let go takes that.
+    #[test]
+    fn the_arc_on_its_microphone_listens_there_alone_and_let_go_there_starts_nothing() {
+        const SWITCH: &str = "solidcraft_vr_ui::arc_mic::MIC_FIRST";
+        let r = Hand::Right.index();
+        assert!(arc_mic::first(r, true) && !arc_mic::first(r, false) && !arc_mic::first(Hand::Left.index(), true));
+        assert!(solidcraft_vr::tune::set(SWITCH, Some(0.0)));
+        assert!(!arc_mic::first(r, true), "switched off");
+        solidcraft_vr::tune::set(SWITCH, None);
+
+        let mut h = solidcraft_ui_egui::scenario::Harness::new();
+        h.app.run("solid.box", json!({"length": 20, "width": 10, "height": 5})).unwrap();
+        h.settle();
+        let on_mic = |h: &solidcraft_ui_egui::scenario::Harness| {
+            let tools = solidcraft_ui_egui::vr_tools::arc_tools(&h.app, None, ARC_ROW, tool_arc::MAX_COLUMN, Some("solid.fillet"));
+            let mut open = ArcOpen::new(1, ToolArc::new(arc_items(&tools.items), tools.focus, tool_arc::Settings::default()), tools.entries, None);
+            open.tab = tools.tab;
+            assert!(open.arc.open_on_mic(&ARC_HAND, &ARC_HAND, None).is_some());
+            for _ in 0..30 {
+                open.arc.update(0.01, &ARC_HAND, &ARC_HAND);
+                open.follow();
+            }
+            open
+        };
+        let mut open = on_mic(&h);
+        assert!(arc_mic::listens(&open.arc) && !open.moved && arc_label(&open).is_none() && kind_sign::kind_of(&open).is_none());
+        // Dark until the microphone is open, then lit with the voice; flat where there is no model.
+        let icons = arc_icons::Loaded {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            spans: vec![solidcraft_vr::icon_models::Span::default()],
+            ids: [("microphone".to_string(), 0)].into_iter().collect(),
+            edges: Vec::new(),
+        };
+        let mut seen = Vec::new();
+        for level in [None, Some(0.0), Some(1.0)] {
+            open.mic = level;
+            let mut out: [Option<Board>; BOARDS] = std::array::from_fn(|_| None);
+            arc_boards(&mut out, &open, 0.2, Some((&arc_controller(), EYES)));
+            let flat: Vec<sign::Look> = out.iter().flatten().map(|b| b.look).collect();
+            assert!(matches!(flat[..], [sign::Look::RowMic { .. }]), "the microphone alone: {flat:?}");
+            let draws = arc_models(&mut out, &open, &icons);
+            assert!(out.iter().all(Option::is_none), "the model in the flat one's place");
+            assert_eq!(draws.len(), 1);
+            seen.push((draws[0].tint == arc_icons::NO_TINT, draws[0].glow));
+        }
+        assert_eq!(seen.iter().map(|s| s.0).collect::<Vec<_>>(), [false, true, true], "the accent only while it listens");
+        assert!(seen[0].1 == 0.0 && seen[1].1 > 0.0 && seen[2].1 > seen[1].1, "{seen:?}");
+        open.mic = None;
+        let left = Left::of(&h.app, &open);
+        assert!(left.entry.is_none() && left.holds(&h.app, None));
+        assert_eq!(left.take(&mut h.app), None, "words that name no tool leave nothing to take");
+        assert_eq!(take_arc(&mut h.app, &mut open, [0.0, 1.0, -0.5]), (None, None));
+        h.settle();
+        assert!(!open.arc.is_open() && !solidcraft_ui_egui::vr_tools::dialog_open(&h.app) && h.app.tool.is_none(), "nothing started");
+
+        let mut open = on_mic(&h);
+        let aside = Pose { position: [ARC_HAND.position[0] - tool_arc::SPACING / 3.0, ARC_HAND.position[1], ARC_HAND.position[2]], ..ARC_HAND };
+        for _ in 0..40 {
+            open.arc.update(0.01, &aside, &aside);
+            open.follow();
+        }
+        assert!(open.moved && open.arc.has_mic() && !arc_mic::listens(&open.arc), "off it, it does not listen");
+        assert_eq!(arc_label(&open), Some(open.entries["solid.fillet"].label.clone()));
+        let (taken, pulse) = take_arc(&mut h.app, &mut open, [0.0, 1.0, -0.5]);
+        assert!(taken.is_some_and(|(id, _, started)| id == "solid.fillet" && started));
+        assert_eq!(pulse, Some(tool_arc::ITEM_PULSE));
+        h.settle();
+        assert!(solidcraft_ui_egui::vr_tools::dialog_open(&h.app), "Fillet's dialog is open");
+    }
+
+    /// The line of what is said to the arc's microphone stands under it, clear of it at its biggest;
+    /// any other over its place.
+    #[test]
+    fn the_words_stand_under_the_arcs_microphone() {
+        let at = [0.1, 1.2, -0.4];
+        let line = |under| VoiceLine { text: "fillet".into(), at, under, until: None }.board([0.0, 1.6, 0.0]);
+        let (under, over) = (line(true), line(false));
+        let top = under.at[1] + under.height.expect("a height") * 0.5;
+        assert!(at[1] - top > tool_arc::CARD_SIZE * 1.2 * 0.5 + 0.004 && at[1] - top < 0.06, "{top}");
+        assert!(over.at[1] >= at[1] && (under.at[0], under.at[2]) == (at[0], at[2]));
+    }
+
     /// While the arc is open, the name of what the hand is on stands at the controller holding
     /// it: words alone (no background) on one line, as tall as their em asks, ending at
     /// [`tool_arc::label_place`]'s anchor and running inward, facing as it says; the left hand's
@@ -11385,6 +12145,14 @@ mod tests {
         let flat = out.clone();
         let draws = arc_models(&mut out, &open, &icons);
         assert_eq!(draws.len(), 2, "Extrude and Fillet: {draws:?}");
+        // A tool with a model of its own shows that, not its icon's; one whose icon has none too.
+        let own: HashMap<String, usize> = [("fillet", 0), ("tool_solid_extrude", 1), ("tool_solid_shell", 2)].map(|(id, k)| (id.to_string(), k)).into();
+        let with_own = arc_icons::Loaded { ids: own, vertices: Vec::new(), indices: Vec::new(), spans: vec![Default::default(); 3], edges: Vec::new() };
+        let mut shown = flat.clone();
+        let mut drawn: Vec<usize> = arc_models(&mut shown, &open, &with_own).iter().map(|d| d.icon).collect();
+        drawn.sort_unstable();
+        assert_eq!(drawn, [0, 1, 2], "Fillet by its icon, Extrude and Shell their own");
+        assert_eq!((with_own.tool("solid.extrude", Some("fillet")), with_own.tool("solid.rib", Some("rib")), with_own.tool("solid.rib", None)), (Some(1), None, None));
         for card in &open.arc.cards() {
             let slot = arc_slot(card.place).expect("a slot");
             if card.entry == tool_arc::Entry::Item(2) {
@@ -11518,6 +12286,46 @@ mod tests {
         assert!(!open.only_looked());
         let (taken, _) = take_arc(&mut h.app, &mut open, [0.0, 1.0, -0.5]);
         assert!(taken.is_some_and(|(id, _, started)| id == "solid.fillet" && started), "picked again");
+    }
+
+    /// Let go with something said to it, the arc closes with nothing taken, and what the hand was on
+    /// waits for the words. They name no tool: it starts then, as it would have at once. It is out of
+    /// date where another arc is open by then, or another tool, or a sketch; and a hand that only
+    /// looked had nothing to take, which is told.
+    #[test]
+    fn what_the_hand_was_on_waits_for_the_words() {
+        let mut h = solidcraft_ui_egui::scenario::Harness::new();
+        h.app.run("solid.box", json!({"length": 20, "width": 10, "height": 5})).unwrap();
+        h.settle();
+        let let_go = |h: &solidcraft_ui_egui::scenario::Harness| {
+            let mut open = opened_arc(h);
+            let left = Left::of(&h.app, &open);
+            assert!(open.arc.dismiss());
+            (left, open)
+        };
+        let (left, closing) = let_go(&h);
+        let id = left.entry.as_ref().expect("the hand is on a tool").0;
+        assert!(left.holds(&h.app, None) && left.holds(&h.app, Some(&closing)), "the arc it came from is closing");
+        assert!(!left.holds(&h.app, Some(&opened_arc(&h))), "another arc is open");
+        let (taken, _, started) = left.take(&mut h.app).expect("taken");
+        h.settle();
+        assert!(taken == id && started, "{taken}");
+
+        // Another tool is open by the time the words are read: the pick is out of date.
+        let mut h = solidcraft_ui_egui::scenario::Harness::new();
+        h.app.run("solid.box", json!({"length": 20, "width": 10, "height": 5})).unwrap();
+        h.settle();
+        let (left, _) = let_go(&h);
+        h.app.start("solid.fillet");
+        h.settle();
+        assert!(!left.holds(&h.app, None), "another tool is open");
+        // Only looked at with that tool open: there is nothing to take, and nothing starts.
+        let tools = solidcraft_ui_egui::vr_tools::arc_tools(&h.app, None, ARC_ROW, tool_arc::MAX_COLUMN, None);
+        let mut open = ArcOpen::new(1, ToolArc::new(arc_items(&tools.items), tools.focus, tool_arc::Settings::default()), tools.entries, None);
+        assert!(open.arc.open(&ARC_HAND, &ARC_HAND, None).is_some() && open.only_looked());
+        let left = Left::of(&h.app, &open);
+        assert!(left.entry.is_none() && left.holds(&h.app, None));
+        assert_eq!(left.take(&mut h.app), None);
     }
 
     /// One menu at a time: the Browser menu shown while the tool arc is open closes the arc with
@@ -12084,25 +12892,30 @@ mod tests {
         let by = [0, 1, 2].map(|k| moved.panel.middle[k] - layout.panel.middle[k]);
         assert!((by[0] - 0.1).abs() < 1e-9 && (by[1] - 0.05).abs() < 1e-9 && by[2].abs() < 1e-9, "it went with the hand: {by:?}");
 
-        // The right hand reaching up to a belt at the top is within the "pull the headset off"
-        // gesture's reach of the head: its grip going on with its ray on the belt is the belt's,
-        // not the gesture's, which would keep it from everything else.
-        use solidcraft_vr::pull_off::{PullOff, Reach, Step};
+        // The right hand reaching up to a belt at the top may be in the "pull the headset off"
+        // gesture's area beside the head: its grip going on with its ray on the belt is the
+        // belt's, not the gesture's, which would keep it from everything else.
+        use solidcraft_vr::pull_off::{HandReach, PullOff, Reach, Zone};
         let free: [Button; ACTIONS] = Default::default();
-        let near = Some([head[0] + 0.15, head[1] + 0.05, head[2] - 0.2]);
+        // The right grip going on in the middle of its area: whether the gesture armed.
         let grips = |gesture: &mut PullOff, holds: bool| {
-            gesture.step(&Reach { squeeze: [0.0, 0.0], hand: near, head: Some(head), holds, touches: false });
-            gesture.step(&Reach { squeeze: [0.0, 1.0], hand: near, head: Some(head), holds, touches: false })
+            let frame = |press: f32| Reach {
+                hands: [HandReach::default(), HandReach { press, grip: press, away: Some(0.0), holds, touches: false }],
+                radius: Zone::DEFAULT.radius,
+                pull: Zone::DEFAULT.pull,
+            };
+            gesture.step(&frame(0.0));
+            gesture.step(&frame(1.0)).armed[1]
         };
         vr.belt.held = None;
         vr.belt.hover = [None, None];
         let taken = on_interface(&vr.belt, &vr.window_hover, &vr.options, &vr.browser_frame, 1);
-        let holds = pull_off::right_holds(&free, &vr.belt, Section::Off, None, taken);
-        assert_eq!(grips(&mut PullOff::default(), holds), Step::Armed, "beside the head with its ray on nothing: the gesture's");
+        let holds = pull_off::hand_holds(1, &free, &vr.belt, Section::Off, None, taken);
+        assert!(grips(&mut PullOff::default(), holds), "beside the head with its ray on nothing: the gesture's");
         vr.belt.hover[1] = on_handle;
         let taken = on_interface(&vr.belt, &vr.window_hover, &vr.options, &vr.browser_frame, 1);
-        let holds = pull_off::right_holds(&free, &vr.belt, Section::Off, None, taken);
-        assert_eq!(grips(&mut PullOff::default(), holds), Step::Nothing, "with its ray on the belt: the belt's");
+        let holds = pull_off::hand_holds(1, &free, &vr.belt, Section::Off, None, taken);
+        assert!(!grips(&mut PullOff::default(), holds), "with its ray on the belt: the belt's");
     }
 
     /// Put in front of the user, the belt is centred on the way they face and square to it, at

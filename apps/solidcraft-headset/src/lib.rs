@@ -10,8 +10,9 @@
 //! - `control` (the same): the desktop's control channel, with the headset's own `vr.*`
 //!   requests, so a program on a computer drives and tests the app in the headset.
 //! - [`hidden`]: that window's size and input.
-//! - [`speech`]: the microphone and the speech recogniser for sizes said aloud (Android, with
-//!   the `speech` feature).
+//! - [`speech`]: the microphone and the speech recognisers for sizes said aloud (Android): the
+//!   headset's own on-device one (the `speech-system` feature), and the app's own behind it
+//!   (the `speech` feature).
 //! - [`storage`]: where the app keeps its preferences, autosaves and saved designs.
 //! - `android`: the entry point Android calls, and the log.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]

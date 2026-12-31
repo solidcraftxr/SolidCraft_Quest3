@@ -31,6 +31,14 @@ pub(crate) struct State {
     pub context_menu: bool,
     /// The hand holding the tool arc open, and whether the arc is pinned to be arranged.
     pub arc: Option<(usize, bool)>,
+    /// The tool arc held open by the right hand listens for a tool's name (`tool_call`).
+    pub arc_listens: bool,
+    /// The right hand is on the open arc's microphone, or, with none open, the arc opens on it
+    /// (`arc_mic`).
+    pub arc_mic: bool,
+    /// The right trigger pulled all the way on the model, outside a sketch, listens for a tool's name
+    /// (`trigger_call`).
+    pub trigger_calls: bool,
     /// Each hand's ray is on the belt or a window.
     pub on_window: [bool; 2],
     /// The hand changing a window's number by moving.
@@ -78,6 +86,8 @@ pub(crate) struct State {
     pub speech: bool,
     /// The right trigger held on a curve or a dimension opens the microphone for its size.
     pub quick_speak: bool,
+    /// The right A held with the ray on a value of the running tool opens it for that value.
+    pub value_speaks: bool,
     /// In a sketch the left trigger adds to the selection and the left Y holds the Dimension
     /// tool (control mode A); else the left trigger holds the tool and the left Y accepts.
     pub trigger_adds: bool,
@@ -93,6 +103,11 @@ pub(crate) struct State {
     pub selection: bool,
     /// The hand holding the section plane.
     pub section: Option<usize>,
+    /// The "pull the headset off" gesture (`pull_off`): the hands that have an area beside the
+    /// headset, and whether the grip and the trigger take hold there.
+    pub headset_hands: [bool; 2],
+    pub headset_grip: bool,
+    pub headset_trigger: bool,
 }
 
 /// The layout being put together.
@@ -174,6 +189,19 @@ pub(crate) fn layout(s: &State) -> Layout {
         model(&mut b, s);
     }
     over(&mut b, s);
+    // The "pull the headset off" gesture (`pull_off`) reads its button before all of that, where
+    // the hand is in its area beside the headset and its ray is on no window.
+    for hand in [L, R] {
+        if !s.headset_hands[hand] || s.on_window[hand] {
+            continue;
+        }
+        if s.headset_grip {
+            b.set(hand, Grip, With("vr.layout_at_headset"), "vr.does_pull_off");
+        }
+        if s.headset_trigger {
+            b.set(hand, Input::Trigger, With("vr.layout_at_headset"), "vr.does_pull_off");
+        }
+    }
     if s.mode_b {
         // Each hand's trigger and lower face button change places.
         b.within("vr.ctx_mode_b");
@@ -199,7 +227,7 @@ fn model(b: &mut Build, s: &State) {
     b.set(L, Trigger, With("vr.layout_right_grip"), "vr.does_select_add");
     b.set(R, Trigger, Press, "vr.does_select");
     b.set(R, Trigger, With("vr.layout_left_grip"), "vr.does_select_add");
-    b.set(R, Lower, Hold, "vr.does_tool_arc");
+    b.set(R, Lower, Hold, if s.arc_mic { "vr.does_tool_arc_mic" } else { "vr.does_tool_arc" });
     if s.selection {
         b.set(R, Upper, Press, "vr.does_clear_selection");
         b.set(R, Upper, Hold, "vr.does_delete_selection");
@@ -224,6 +252,9 @@ fn model(b: &mut Build, s: &State) {
         b.set(R, Trigger, Hold, "vr.does_edit_sketch");
         b.set(R, Trigger, Drag, "vr.does_draw_new_sketch");
     }
+    if s.trigger_calls && !(s.on_sketch || s.dialog || s.picks || s.browser_menu || s.section == Some(R)) {
+        b.add(R, Trigger, With("vr.layout_voice"), "vr.does_trigger_call");
+    }
     if s.origin_plane {
         b.within("vr.ctx_plane");
         b.only(R, Lower, Press, "vr.does_new_sketch");
@@ -240,6 +271,9 @@ fn dialog(b: &mut Build, s: &State) {
     if s.dialog {
         b.within("vr.ctx_dialog");
         b.only(R, Lower, Press, "vr.does_ok");
+        if s.value_speaks {
+            b.add(R, Lower, How::Hold, "vr.does_say_value");
+        }
         b.only(L, Upper, Press, "vr.does_ok");
         b.only(R, Upper, Press, "vr.does_cancel");
     } else if s.tool_running {
@@ -397,7 +431,7 @@ fn sketch(b: &mut Build, s: &State) {
 
 /// What is over the model or the sketch and takes inputs first.
 fn over(b: &mut Build, s: &State) {
-    use How::{Drag, Hold, Press};
+    use How::{Drag, Hold, Press, With};
     use Input::{Grip, Lower, Menu, StickClick, StickDown, StickLeft, StickRight, StickUp, Trigger, Upper};
     if s.question {
         b.within("vr.ctx_question");
@@ -442,7 +476,10 @@ fn over(b: &mut Build, s: &State) {
             b.at(hand, "vr.ctx_arc");
             b.free(hand, &[Trigger, Grip, Upper, StickClick]);
             b.free(hand, &STICK);
-            b.only(hand, Lower, Hold, "vr.does_arc_release");
+            b.only(hand, Lower, Hold, if s.arc_mic { "vr.does_arc_leave_mic" } else { "vr.does_arc_release" });
+            if hand == R && s.arc_listens {
+                b.add(R, Lower, With("vr.layout_voice"), "vr.does_arc_say");
+            }
             b.only(L, Menu, Press, "vr.does_arc_arrange");
         }
     }
@@ -519,6 +556,8 @@ mod tests {
         assert_eq!(does(&plain, R, Input::Trigger, How::Press), Some("vr.does_select"));
         assert_eq!(does(&plain, L, Input::StickLeft, How::Press), Some("vr.does_undo"));
         assert_eq!(does(&plain, R, Input::Lower, How::Hold), Some("vr.does_tool_arc"));
+        let mic = layout(&State { arc_mic: true, ..State::default() });
+        assert_eq!(does(&mic, R, Input::Lower, How::Hold), Some("vr.does_tool_arc_mic"), "it opens on its microphone");
         assert!(plain.hands[R].iter().all(|u| u.input != Input::Upper), "B is free");
         assert!(plain.hands[L].iter().all(|u| u.input != Input::Upper), "Y is free");
         let idle = layout(&State { idle: true, ..State::default() });
@@ -527,6 +566,29 @@ mod tests {
         let chosen = layout(&State { selection: true, ..State::default() });
         assert_eq!(does(&chosen, R, Input::Upper, How::Press), Some("vr.does_clear_selection"));
         assert_eq!(does(&chosen, R, Input::Upper, How::Hold), Some("vr.does_delete_selection"));
+    }
+
+    /// Beside the headset the gesture's button shows or hides the room: on the hands that have
+    /// an area, by the grip or the trigger as it is set, not for a hand whose ray is on a window;
+    /// in mode B its trigger is the lower button, as every trigger is.
+    #[test]
+    fn the_pull_the_headset_off_gestures_uses() {
+        let at_headset = How::With("vr.layout_at_headset");
+        assert_eq!(does(&layout(&State::default()), R, Input::Grip, at_headset), None, "no hand has an area");
+        let grip = State { headset_hands: [false, true], headset_grip: true, ..State::default() };
+        let plain = layout(&grip);
+        assert_eq!(does(&plain, R, Input::Grip, at_headset), Some("vr.does_pull_off"));
+        assert_eq!(does(&plain, L, Input::Grip, at_headset), None, "the right hand alone");
+        assert_eq!(does(&plain, R, Input::Trigger, at_headset), None);
+        assert_eq!(does(&plain, R, Input::Grip, How::Hold), Some("vr.does_move_model"), "the grip's other uses stay");
+        let both = layout(&State { headset_hands: [true, true], headset_trigger: true, ..grip });
+        assert_eq!(does(&both, L, Input::Grip, at_headset), Some("vr.does_pull_off"));
+        assert_eq!(does(&both, L, Input::Trigger, at_headset), Some("vr.does_pull_off"));
+        let on_window = layout(&State { on_window: [false, true], ..grip });
+        assert_eq!(does(&on_window, R, Input::Grip, at_headset), None, "the ray on a window: the grip takes hold of that");
+        let mode_b = layout(&State { mode_b: true, headset_grip: false, headset_trigger: true, ..grip });
+        assert_eq!(does(&mode_b, R, Input::Lower, at_headset), Some("vr.does_pull_off"));
+        assert_eq!(does(&mode_b, R, Input::Trigger, at_headset), None);
     }
 
     /// In a sketch with the Select tool the right trigger selects and drags a box, B with the
@@ -553,6 +615,41 @@ mod tests {
         let trim = layout(&State { trim_hold: true, trim_tool: true, ..select });
         assert_eq!(trim.contexts.last(), Some(&"vr.ctx_trim_hold"));
         assert_eq!(does(&trim, R, Input::Upper, How::Drag), Some("vr.does_trim_path"));
+    }
+
+    /// The full pull that listens for a tool's name is said where it does: outside a sketch, with no
+    /// dialog or pick, menu or window taking the trigger, and not on a finished sketch.
+    #[test]
+    fn the_full_pull_is_said_where_it_listens() {
+        let model = State { trigger_calls: true, ..State::default() };
+        let voice = How::With("vr.layout_voice");
+        assert_eq!(does(&layout(&model), R, Input::Trigger, voice), Some("vr.does_trigger_call"));
+        assert_eq!(does(&layout(&model), R, Input::Trigger, How::Press), Some("vr.does_select"));
+        for other in [
+            State { trigger_calls: false, ..model },
+            State { sketch: true, ..model },
+            State { on_sketch: true, ..model },
+            State { dialog: true, ..model },
+            State { picks: true, ..model },
+            State { browser_menu: true, ..model },
+            State { question: true, ..model },
+            State { on_window: [false, true], ..model },
+            State { arc: Some((R, false)), ..model },
+        ] {
+            assert_eq!(does(&layout(&other), R, Input::Trigger, voice), None, "{other:?}");
+        }
+    }
+
+    /// On the arc's microphone the button held is for saying a tool's name or moving off to the tools;
+    /// off it, for a tool, with no name to say; an arc that opened without one is for both.
+    #[test]
+    fn the_arcs_microphone_changes_what_its_button_does() {
+        let voice = How::With("vr.layout_voice");
+        let open = State { arc: Some((R, false)), ..State::default() };
+        let says = |s: State| (does(&layout(&s), R, Input::Lower, How::Hold), does(&layout(&s), R, Input::Lower, voice));
+        assert_eq!(says(State { arc_mic: true, arc_listens: true, ..open }), (Some("vr.does_arc_leave_mic"), Some("vr.does_arc_say")));
+        assert_eq!(says(open), (Some("vr.does_arc_release"), None));
+        assert_eq!(says(State { arc_listens: true, ..open }), (Some("vr.does_arc_release"), Some("vr.does_arc_say")));
     }
 
     /// What is over the sketch takes its inputs: a ray on a window makes that hand's trigger
