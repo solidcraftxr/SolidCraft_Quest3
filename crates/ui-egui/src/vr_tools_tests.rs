@@ -434,7 +434,7 @@ fn the_recovery_offer_is_a_card_at_the_top_of_the_tools_listing_what_the_desktop
     h.app.recoverable = vec![offered_entry("a", "Bracket"), offered_entry("b", "Housing")];
     h.frames(4);
     assert!(crate::vr_tools::recovery_offered(&h.app));
-    let desktop: Vec<String> = crate::recovery_ui::offered(&h.app).into_iter().map(|o| o.name).collect();
+    let desktop: Vec<String> = crate::recovery_ui::listed(&h.app).into_iter().map(|o| o.name).collect();
     assert_eq!(desktop, ["Bracket", "Housing"]);
     for name in &desktop {
         assert!(crate::scenario::handle_at(&format!("dialog:cell:{name}")).is_some(), "the desktop's window lists {name}");
@@ -451,7 +451,7 @@ fn the_recovery_offer_is_a_card_at_the_top_of_the_tools_listing_what_the_desktop
     assert!(later.y < at("vr_tool:solid.fillet").y, "above the tools");
     // As many as the desktop's window lists, and no more.
     h.app.recoverable = (0..25).map(|i| offered_entry(&format!("e{i}"), &format!("Design {i}"))).collect();
-    assert_eq!(crate::recovery_ui::offered(&h.app).len(), 20);
+    assert_eq!(crate::recovery_ui::listed(&h.app).len(), 20);
     fresh_pass(&mut h, &ctx, &mut tools);
     assert!(crate::scenario::handle_at("vr_recovery:19:recover").is_some());
     assert!(crate::scenario::handle_at("vr_recovery:20:recover").is_none());

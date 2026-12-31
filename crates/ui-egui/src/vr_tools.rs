@@ -123,7 +123,7 @@ fn recovery(app: &mut SolveApp, ui: &mut egui::Ui) {
     let mut choice = None;
     match prompt {
         crate::recovery_ui::Prompt::List => {
-            let list = crate::recovery_ui::offered(app);
+            let list = crate::recovery_ui::listed(app);
             card(ui, t.accent, |ui| {
                 card_title(ui, "restore", solidcraft_ui_text::tr_label("Recover unsaved design?"));
                 let intro = solidcraft_ui_text::tr_label("SolidCraft closed before these designs were saved. Their last autosave can be opened.");

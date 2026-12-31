@@ -343,10 +343,7 @@ pub fn state(app: &SolveApp, entry: &Entry) -> State {
             visible: Some(!s.occurrence_hidden(path)),
             selected: s.selection.iter().any(|x| matches!(x, Sel::Occurrence { path: p } if p == path)),
         },
-        What::Section { id } => {
-            let cutting = s.section.iter().any(|c| c.id == *id);
-            State { visible: Some(crate::browser::section_plane_shown(app, *id, cutting)), selected: false }
-        }
+        What::Section { id } => State { visible: Some(crate::browser::section_plane_shown(app, *id)), selected: false },
         What::Bar => State { visible: None, selected: false },
     }
 }
