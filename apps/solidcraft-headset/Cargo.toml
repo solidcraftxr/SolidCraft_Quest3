@@ -70,6 +70,9 @@ solidcraft-ui-egui = { workspace = true }
 # The design view's standard views, and the device features its pipelines use.
 solidcraft-viewport = { workspace = true }
 solidcraft-viewport-gpu = { workspace = true }
+# What was said and how far it is trusted (src/speech.rs, on every platform), the rules of the
+# headset's own recogniser, and the speech settings either recogniser reads.
+solidcraft-vr = { workspace = true }
 solidcraft-vr-ui = { workspace = true }
 solidcraft-xr = { workspace = true }
 
@@ -87,8 +90,6 @@ cpal = { version = "0.18", optional = true }
 # The calls into the app's one Java class (src/speech/system.rs): the version the activity's
 # crate and the microphone's use already. What that class's events mean is in the vr crate.
 jni = { version = "0.22", optional = true }
-# The rules of the headset's own recogniser, and the speech settings either recogniser reads.
-solidcraft-vr = { workspace = true }
 sherpa-onnx = { version = "2.0.3", default-features = false, features = ["shared"], optional = true }
 
 # The host's test on a computer's GPU (src/host_tests.rs) opens its device.
