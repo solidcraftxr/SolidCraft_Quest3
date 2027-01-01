@@ -68,6 +68,11 @@ pub fn run(
     speech: Option<crate::speech::Speech>,
     mut life: impl FnMut() -> Option<Life>,
 ) -> Result<(), solidcraft_xr::Error> {
+    // First of all, as every program must: the first look at a command panics without it. (Up to
+    // 0.68 `SolveApp::new` did it.)
+    solidcraft_engine_app::install();
+    // The models design files keep are trusted only from the source this program computes with.
+    solidcraft_engine::io::set_evaluation_source(env!("SOLIDCRAFT_EVALUATION_SOURCE"));
     solidcraft_engine::kernel::start();
     // As the desktop app: each design's work runs with its own "Certify geometry" (off for new
     // designs, several times faster blends); without it every design certifies.
@@ -209,7 +214,7 @@ impl Host {
                 log::warn!("SolidCraft headset: no exports folder at {}: {e}", dirs.exports().display());
             }
         }
-        let mut app = SolveApp::new(solidcraft_engine::Session::default(), services(dirs));
+        let mut app = SolveApp::new(solidcraft_engine::Session::new_design("Untitled"), services(dirs));
         // A rebuild goes on beside the frames, which the headset needs on time: the frame never
         // waits for it (the desktop waits up to `APPLY_AT_ONCE` so a quick one shows no computing
         // state; in the headset that wait is frames dropped). Its result is taken in a later frame.
@@ -447,6 +452,8 @@ fn services(dirs: Option<&Dirs>) -> Services {
 /// check uses the queue, which the runtime shares from then on), with the desktop's depth and the
 /// anti-aliasing the preferences ask for where the device draws it.
 fn install_view(app: &mut SolveApp, rs: &egui_wgpu::RenderState) {
+    // The light of the 3D look the preferences keep is built here, not in the first frame.
+    solidcraft_ui_egui::gpu::expect_look(&app.preferences);
     let depth_bits = if rs.device.features().contains(solidcraft_viewport_gpu::FLOAT_DEPTH_STENCIL) { 32 } else { 24 };
     let depth = egui_wgpu::depth_format_from_bits(depth_bits, STENCIL_BITS);
     let supported = solidcraft_ui_egui::gpu::supported_msaa_samples(&rs.adapter, &rs.device, rs.target_format, depth);

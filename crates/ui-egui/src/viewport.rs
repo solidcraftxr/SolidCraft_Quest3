@@ -15091,7 +15091,10 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
         let ao_samples = ao_samples(app, ui.ctx(), paint_vp.to_f32(), size_px);
         let dragged = layered || joint_motions::world(app).is_some();
         let picture = (key, app.viewport.hl_key);
-        let ao_radius = if shades_contacts(app, ui.ctx(), occlusion, picture, dragged, crate::now_ms() / 1000.0) { ao_radius(app) } else { 0.0 };
+        // Not in a window nobody sees: the headset's eyes have none (`stereo::Source::new`), and it
+        // would only cost them time.
+        let shades = !app.chrome_hidden && shades_contacts(app, ui.ctx(), occlusion, picture, dragged, crate::now_ms() / 1000.0);
+        let ao_radius = if shades { ao_radius(app) } else { 0.0 };
         let edge_px = edge_px(app, ui.ctx(), paint_vp.to_f32(), size_px);
         let (clip, clip_hatch) = section_clip(app);
         let mut images = crate::ref_images::gpu_images(app);

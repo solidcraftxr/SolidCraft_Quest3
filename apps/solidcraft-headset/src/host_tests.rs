@@ -117,6 +117,8 @@ fn the_app_runs_on_the_hidden_window_with_the_sample_in_its_design_view() {
     };
     let dir = scratch("host");
     let dirs = Dirs::under(&dir);
+    // As the program does before its first command (`host::run`).
+    solidcraft_engine_app::install();
     let mut host = Host::new(solidcraft_xr::Gpu { instance, adapter, device, queue }, Some(&dirs));
     assert!(host.app.viewport.gpu.is_some(), "the 3D view has its pipelines");
     assert_eq!(host.app.session.doc.name, "Sample Plate");
@@ -133,7 +135,7 @@ fn the_app_runs_on_the_hidden_window_with_the_sample_in_its_design_view() {
     // handed back a pass or two later, the window's size.
     let (tx, shot) = std::sync::mpsc::channel();
     host.ctx.request_screenshot(move |image| {
-        let _ = tx.send(image.size);
+        let _ = tx.send(image.resolution());
     });
     let mut size = None;
     for _ in 0..200 {
@@ -358,6 +360,8 @@ fn the_channel_answers_vr_requests_itself_and_hands_the_rest_to_the_app() {
     use std::io::{BufRead, BufReader, Write};
     let dir = scratch("control");
     assert!(keep_tokens_in(dir.clone()), "the only test that names the token folder");
+    // As the program does before its first command (`host::run`).
+    solidcraft_engine_app::install();
     let mut app = solidcraft_ui_egui::SolveApp::new(Default::default(), Default::default());
     // Any free port, as a launch's `--control` would name one.
     let mut control = Control::start(&mut app, Options { port: Some(0), listen_file: None });

@@ -50,6 +50,7 @@ Recipes (also loadable as skills once you work in this folder):
 
 | User sees / does | File(s) | Names to grep |
 |---|---|---|
+| The headset app's start: what every program hands the engine before its first command | app/host.rs, apps/solidcraft-headset/build.rs | `solidcraft_engine_app::install` (the commands that live in crates of their own; without it the first look at a command panics), `set_evaluation_source` (without it the models design files keep are not trusted), `expect_look`; log 3.73 |
 | Frame loop | app/host.rs, vr-ui/lib.rs | `run` calls `vr.frame(`; `Vr::frame`; `Vr::step` |
 | Raw buttons, sticks, poses | xr/input.rs, xr/session.rs | `HandInput` (`primary` = A/X, `secondary` = B/Y, `menu`, `stick_click`), `Button::next`, `PRESS`/`RELEASE`, `Session::hands` |
 | Which input is which action | ui/vr_settings.rs, vr-ui/lib.rs | `VrSettings`, `Binding::of(left, right)`, `action_value`, action indices `GRAB` … `ACTIONS`, `let bindings = [&set.grab` |

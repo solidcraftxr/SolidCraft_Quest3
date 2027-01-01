@@ -36,7 +36,7 @@ default = ["solidcore", "mesh-convert", "cadir"]
 # solidcore, the kernel we ship, and what still needs it outside the kernel router, as the desktop
 # app turns them on: the workspace takes the engine and the app crate without their defaults, so
 # without these the headset would build on the kernel stub, which models nothing.
-solidcore = ["solidcraft-engine/solidcore", "solidcraft-ui-egui/solidcore"]
+solidcore = ["solidcraft-engine/solidcore", "solidcraft-engine-app/solidcore", "solidcraft-ui-egui/solidcore"]
 mesh-convert = ["solidcraft-engine/mesh-convert", "solidcraft-ui-egui/mesh-convert"]
 cadir = ["solidcraft-engine/cadir", "solidcraft-ui-egui/cadir"]
 # The store package (`cargo xtask headset build --store`): no control channel, whatever asks for it.
@@ -66,6 +66,8 @@ egui-wgpu = { workspace = true }
 serde_json = { workspace = true }
 solidcraft-control = { workspace = true }
 solidcraft-engine = { workspace = true }
+# Every command family: `install` hands the engine those that live in crates of their own.
+solidcraft-engine-app = { workspace = true }
 solidcraft-ui-egui = { workspace = true }
 # The design view's standard views, and the device features its pipelines use.
 solidcraft-viewport = { workspace = true }
@@ -91,6 +93,10 @@ cpal = { version = "0.18", optional = true }
 # crate and the microphone's use already. What that class's events mean is in the vr crate.
 jni = { version = "0.22", optional = true }
 sherpa-onnx = { version = "2.0.3", default-features = false, features = ["shared"], optional = true }
+
+# The key of the models design files keep (build.rs), as the other programs stamp it.
+[build-dependencies]
+sha2 = { workspace = true }
 
 # The host's test on a computer's GPU (src/host_tests.rs) opens its device.
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dev-dependencies]

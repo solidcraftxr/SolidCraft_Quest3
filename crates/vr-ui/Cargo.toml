@@ -28,3 +28,6 @@ solidcraft-xr = { workspace = true }
 # crate without its defaults, which would leave them on the kernel stub.
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))'.dev-dependencies]
 solidcraft-ui-egui = { workspace = true, features = ["solidcore"] }
+# Every command family installed when the test binary loads, as the app's own tests have it
+# (src/lib.rs names it, so that it is linked).
+solidcraft-engine-app = { workspace = true, features = ["test-support"] }

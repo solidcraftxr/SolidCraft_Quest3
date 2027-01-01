@@ -222,9 +222,9 @@ impl Kind {
     /// The kind of what `hit` is on.
     pub fn of(hit: &Hit) -> Kind {
         match hit {
-            Hit::Vertex { .. } => Kind::Corner,
-            Hit::Edge { .. } => Kind::Edge,
-            Hit::Face { .. } => Kind::Face,
+            Hit::Vertex { .. } | Hit::CutVertex { .. } => Kind::Corner,
+            Hit::Edge { .. } | Hit::CutEdge { .. } => Kind::Edge,
+            Hit::Face { .. } | Hit::CutFace { .. } => Kind::Face,
             Hit::Profile { .. } => Kind::Profile,
             Hit::Plane { .. } => Kind::Plane,
             Hit::Axis { .. } => Kind::Axis,
@@ -236,7 +236,8 @@ impl Kind {
             | Hit::ConstructionPoint { .. }
             | Hit::PointCloudPoint { .. }
             | Hit::MemberEnd { .. }
-            | Hit::PatternOpening { .. } => Kind::Point,
+            | Hit::PatternOpening { .. }
+            | Hit::TsplineMarker { .. } => Kind::Point,
         }
     }
 
@@ -420,7 +421,7 @@ pub fn click(app: &mut SolveApp, picker: &mut RayPicker, origin: [f64; 3], direc
         let candidate = crate::viewport::candidate(app, &hits);
         if app.dialog.as_ref().is_some_and(|d| d.wants_picks()) {
             match candidate {
-                Some((hit, sel)) => crate::viewport::dialog_pick(app, &hit, sel),
+                Some((hit, sel)) => crate::viewport::dialog_pick_with_add(app, &hit, sel, false),
                 // A pick field waiting says what it is for when the click is not one (#10428).
                 None => {
                     if let Some(dialog) = app.dialog.as_mut().filter(|d| d.awaiting_pick) {
@@ -708,11 +709,11 @@ fn idle_over(
 pub fn corners(app: &SolveApp) -> (Option<[f64; 3]>, Vec<[f64; 3]>) {
     let at = |p: &Vec3| p.is_finite().then_some([p.x, p.y, p.z]);
     let hovered = match app.viewport.hover.as_ref().filter(|_| app.viewport.stereo.pointing) {
-        Some(Hit::Vertex { point, .. } | Hit::PointCloudPoint { point, .. }) => at(point),
+        Some(Hit::Vertex { point, .. } | Hit::CutVertex { point, .. } | Hit::PointCloudPoint { point, .. }) => at(point),
         _ => None,
     };
     let corner = |s: &Sel| match s {
-        Sel::Vertex { point, .. } | Sel::PointCloudPoint { point, .. } => at(point),
+        Sel::Vertex { point, .. } | Sel::CutVertex { point, .. } | Sel::PointCloudPoint { point, .. } => at(point),
         _ => None,
     };
     // Asked every headset frame: the selection is read where it is, and nothing is made for one
@@ -811,12 +812,22 @@ fn stop(app: &SolveApp, proj: &Proj, at: Pos2) -> Option<Vec3> {
             | Hit::Vertex { point, .. }
             | Hit::Edge { point, .. }
             | Hit::Face { point, .. }
+            | Hit::CutVertex { point, .. }
+            | Hit::CutEdge { point, .. }
+            | Hit::CutFace { point, .. }
             | Hit::Plane { point, .. }
             | Hit::PointCloudPoint { point, .. }
             | Hit::MemberEnd { point, .. },
         ) => Some(*point),
         Some(Hit::Profile { sketch, .. }) => plane_of(*sketch).and_then(|plane| plane.intersect_ray(o, d)),
-        Some(Hit::ConstructionPoint { .. } | Hit::Axis { .. } | Hit::Centreline { .. } | Hit::PatternOpening { .. }) | None => None,
+        Some(
+            Hit::ConstructionPoint { .. }
+            | Hit::Axis { .. }
+            | Hit::Centreline { .. }
+            | Hit::PatternOpening { .. }
+            | Hit::TsplineMarker { .. },
+        )
+        | None => None,
     };
     on.and_then(ahead).or_else(|| active.and_then(plane_of).and_then(|plane| plane.intersect_ray(o, d)).and_then(ahead))
 }

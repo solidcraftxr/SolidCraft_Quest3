@@ -714,7 +714,16 @@ const MODEL_ARC: &[Laid] = &[
     Laid {
         kind: "vr.arc_kind_solid",
         id: "solid.extrude",
-        down: &["solid.revolve", "solid.sweep", "solid.loft", "solid.pipe", "solid.rib", "solid.web", "solid.emboss"],
+        down: &[
+            "solid.revolve",
+            "solid.sweep",
+            "solid.loft",
+            "solid.pipe",
+            "solid.rib",
+            "solid.web",
+            "solid.emboss",
+            "form.prototype.create",
+        ],
         up: &["solid.box", "solid.cylinder", "solid.sphere", "solid.cone", "solid.torus", "solid.wedge", "solid.coil", "solid.bounding_solid"],
     },
     Laid {
@@ -784,8 +793,17 @@ const SURFACE_ARC: &[Laid] = &[
     Laid {
         kind: "vr.arc_kind_form",
         id: "form.prototype.create",
-        down: &["form.surface", "form.pipe", "form.refined_weld", "form.blend.import", "form.blend.export"],
-        up: &[],
+        down: &[
+            "form.extrude",
+            "form.revolve",
+            "form.edit_face",
+            "form.surface",
+            "form.pipe",
+            "form.refined_weld",
+            "form.blend.import",
+            "form.blend.export",
+        ],
+        up: &["surface.tspline"],
     },
     Laid {
         kind: "vr.arc_kind_mesh",
@@ -800,7 +818,7 @@ const SURFACE_ARC: &[Laid] = &[
 const SHEET_ARC: &[Laid] = &[
     Laid { kind: "", id: "sketch.create", down: &[], up: &[] },
     Laid { kind: "", id: "sheet.flange", down: &["sheet.path_flange", "sheet.hem", "sheet.tab"], up: &[] },
-    Laid { kind: "", id: "sheet.fold", down: &["sheet.jog", "sheet.corner_join"], up: &[] },
+    Laid { kind: "", id: "sheet.fold", down: &["sheet.jog", "sheet.corner_join", "solid.fillet", "solid.chamfer"], up: &[] },
     Laid { kind: "", id: "sheet.perforate", down: &["sheet.hardware"], up: &[] },
     Laid { kind: "", id: "sheet.unfold", down: &["sheet.refold"], up: &[] },
     Laid { kind: "", id: "sheet.flat_pattern", down: &["sheet.export_dxf", "sheet.export_bend_table"], up: &[] },
@@ -1012,7 +1030,16 @@ const ALL_ARC: &[Laid] = &[
     Laid {
         kind: "vr.arc_kind_form_mesh",
         id: "form.prototype.create",
-        down: &["form.surface", "form.pipe", "form.refined_weld", "form.blend.import", "form.blend.export"],
+        down: &[
+            "form.extrude",
+            "form.revolve",
+            "form.edit_face",
+            "form.surface",
+            "form.pipe",
+            "form.refined_weld",
+            "form.blend.import",
+            "form.blend.export",
+        ],
         up: &[
             "mesh.convert",
             "mesh.reduce",

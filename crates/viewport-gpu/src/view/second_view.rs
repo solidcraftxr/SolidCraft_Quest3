@@ -123,7 +123,7 @@ impl Renderer {
             if !see_through {
                 self.pic.moving.sort_glass(queue, local_direction(&mv.transform, frame.back));
             }
-            queue.write_buffer(&self.moving_uniform, 0, &uniform_bytes_placing(frame, w, h, self.linear_out, reversed, mv.transform));
+            queue.write_buffer(&self.moving_uniform, 0, &uniform_bytes_placing(frame, w, h, self.linear_out, reversed, self.slope_gain, mv.transform));
         }
         // Bodies drawn moved (a joint drag) are drawn and culled where the frame moves them, as in
         // the window; the table is written only when the motions changed since the window's.
@@ -145,7 +145,7 @@ impl Renderer {
             None,
             frame.hover_body.as_deref(),
         );
-        queue.write_buffer(&self.uniform, 0, &uniform_bytes(frame, w, h, self.linear_out, reversed));
+        queue.write_buffer(&self.uniform, 0, &uniform_bytes(frame, w, h, self.linear_out, reversed, self.slope_gain));
 
         let [sx, sy] = [scissor[0].min(size[0]), scissor[1].min(size[1])];
         let [sw, sh] = [scissor[2].min(size[0] - sx), scissor[3].min(size[1] - sy)];

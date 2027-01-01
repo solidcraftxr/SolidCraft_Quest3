@@ -7026,7 +7026,7 @@ impl VrRow {
 
     /// Its eye as it is now.
     pub(crate) fn visible(&self, app: &SolveApp) -> bool {
-        self.entry.is_visible(app)
+        self.entry.is_visible(app, None)
     }
 
     pub(crate) fn selected(&self, app: &SolveApp) -> bool {

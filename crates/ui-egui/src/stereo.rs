@@ -91,6 +91,8 @@ pub(crate) fn test_frame() -> Frame {
         slot: none(),
         sketch_key: 3,
         sketch_slot: none(),
+        grid_key: 0,
+        grid_slot: none(),
         hl_key: 0,
         hl_slot: none(),
         hover_body: None,

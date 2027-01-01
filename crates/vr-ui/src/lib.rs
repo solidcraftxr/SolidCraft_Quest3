@@ -10913,6 +10913,10 @@ impl Reason {
     }
 }
 
+// Linked for what it does as the test binary loads: every command family is installed.
+#[cfg(test)]
+use solidcraft_engine_app as _;
+
 #[cfg(test)]
 mod tests {
     use super::*;

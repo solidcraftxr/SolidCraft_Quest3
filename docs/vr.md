@@ -1719,7 +1719,7 @@ missing, which is ours to fix and not the VR software's.
   by the headset's frame only.
 - `crates/ui-egui/src/vr_tools.rs`: the tools window, and what the tool arc offers
   (`arc_tools`), both from one filter over the ribbon's panels, so the two never disagree. The
-  recovery offer's card there lists `recovery_ui::offered` and answers through
+  recovery offer's card there lists `recovery_ui::listed` and answers through
   `recovery_ui::choose`, as the desktop's window does.
 - `crates/ui-egui/src/vr_options.rs`: the Options window's content: Preferences' pages
   (`prefs::host_page`) but those it leaves out (`LEFT_OUT`, with why), drawn and reset through the
@@ -1767,14 +1767,13 @@ would have asked for, wraps both for wgpu (`wgpu-hal`'s `from_raw` constructors)
 to the window's runner as an existing device. The window, the viewport and the headset then share
 one device, and the model is uploaded once.
 
-The runner is SolidCraft's own (`crates/window-gpu`, the desktop's default since 0.53); eframe's
-runs instead with `SOLIDCRAFT_WINDOW_RUNNER=eframe`, and VR works the same on both: the
-headset's frame runs in the window's logic pass, and either runner gives a minimized window a
-pass at most every 100 ms (the known limit below). A lost graphics device is replaced in-process
-on our own runner (`device_recovery`), but not when the window draws on the device the VR
+The runner is SolidCraft's own (`crates/window-gpu`, the only one since upstream took eframe's out
+between 0.68 and 0.79): the headset's frame runs in the window's logic pass, and the runner gives
+a minimized window a pass at most every 100 ms (the known limit below). A lost graphics device is
+replaced in-process (`device_recovery`), but not when the window draws on the device the VR
 runtime made (`Vr::runtime_device`), session open or ended: the window's device setup names that
 device (and a session lives on it), so no new one can be made from it. The app then closes and
-starts again, as it always did on eframe's runner.
+starts again.
 
 Those calls have no safe API. They are in `crates/xr/src/session/interop.rs`, one function each
 with its `SAFETY` note, and so are the controllers' models (`XR_EXT_render_model`), which the

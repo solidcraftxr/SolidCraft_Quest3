@@ -1495,8 +1495,9 @@ impl ModelSnaps {
                         Model::End | Model::Vertex => (SnapKind::Corner, Some(format!("vertex:{},{},{}", p.at.x, p.at.y, p.at.z))),
                         Model::Middle => (SnapKind::EdgeMiddle, None),
                         Model::Centre => (SnapKind::EdgeCentre, None),
-                        // A face's area centre is worked out on its mesh: no snap.
-                        Model::FaceCentre => continue,
+                        // A face's area centre is worked out on its mesh: no snap. An axis's middle is a
+                        // round face's, never a flat one's.
+                        Model::FaceCentre | Model::AxisMiddle => continue,
                     };
                     let local = plane.to_local(p.at);
                     if self.points.len() < MAX_SNAP_POINTS && local.is_finite() {

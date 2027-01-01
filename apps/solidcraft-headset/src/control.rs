@@ -373,7 +373,7 @@ fn open(listen: Listen, shared: &Arc<Mutex<Shared>>, hub: &Arc<Hub>) -> Result<S
     let token_file = HEADSET.token_path(port);
     match &token_file {
         // Where it is, never the token.
-        Some(path) => match HEADSET.write_token_file(path, &token) {
+        Some(path) => match HEADSET.write_token_file(path, &token, true) {
             Ok(()) => {
                 log::info!("SolidCraft headset: control channel on 127.0.0.1:{port} (token in {})", path.display());
                 lock(shared).files.push((path.clone(), token.clone()));

@@ -848,6 +848,7 @@ const NOT_IN_ALL: &[&str] = &[
     "sheet.jog",
     "sheet.recognize",
     "surface.offset_curve",
+    "surface.tspline",
     "timeline.dependents",
     "timeline.play",
     "view.apply",

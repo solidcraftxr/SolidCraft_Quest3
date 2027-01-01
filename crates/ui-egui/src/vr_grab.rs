@@ -73,7 +73,7 @@ pub fn distance(body: &ModelBody, at: [f64; 3]) -> Option<f64> {
         let corner = |k: u32| mesh.positions.get(k as usize).copied();
         mesh.triangles
             .iter()
-            .filter_map(|[a, b, c]| Some(solidcraft_engine::geom::compare::closest_on_triangle(p, corner(*a)?, corner(*b)?, corner(*c)?).dist(p)))
+            .filter_map(|[a, b, c]| Some(cad_geom::simplify::closest_on_triangle(p, corner(*a)?, corner(*b)?, corner(*c)?).dist(p)))
             .fold(f64::INFINITY, f64::min)
     } else {
         let faces: Vec<usize> = (0..body.body.face_count()).collect();
@@ -232,7 +232,7 @@ pub fn touched(
         let nearest = mesh
             .triangles
             .iter()
-            .filter_map(|[a, b, c]| Some(solidcraft_engine::geom::compare::closest_on_triangle(p, corner(*a)?, corner(*b)?, corner(*c)?)))
+            .filter_map(|[a, b, c]| Some(cad_geom::simplify::closest_on_triangle(p, corner(*a)?, corner(*b)?, corner(*c)?)))
             .map(|q| (q, q.dist(p)))
             .filter(|(_, d)| d.is_finite())
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
